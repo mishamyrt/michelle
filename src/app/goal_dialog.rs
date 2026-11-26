@@ -228,7 +228,6 @@ impl Michelle {
             .on_action(cx.listener(|michelle, _: &DismissGoalDialog, window, cx| {
                 michelle.close_goal_dialog(window, cx);
             }))
-            .bg(theme.composer)
             .on_dismiss(cx, |this, window, cx| this.close_goal_dialog(window, cx))
             .header(
                 div()
@@ -238,8 +237,7 @@ impl Michelle {
                     .flex()
                     .items_center()
                     .gap(px(9.0))
-                    .text_size(sp(14.0))
-                    .text_color(theme.text)
+                    .text_style(TextStyle::HEADLINE)
                     .child(icon("scope", 15.0, theme.text))
                     .child(div().child(tr!("goal.title")))
                     .when_some(status_line, |header, (label, color, usage)| {
@@ -251,7 +249,7 @@ impl Michelle {
                                     .py(px(2.0))
                                     .rounded(px(9.0))
                                     .bg(theme.overlay)
-                                    .text_size(sp(12.0))
+                                    .text_style(TextStyle::CALL_OUT)
                                     .text_color(color)
                                     .child(label),
                             )
@@ -260,7 +258,7 @@ impl Michelle {
                                     div()
                                         .min_w_0()
                                         .truncate()
-                                        .text_size(sp(12.0))
+                                        .text_style(TextStyle::CALL_OUT)
                                         .text_color(theme.text_secondary)
                                         .child(usage),
                                 )
@@ -279,27 +277,27 @@ impl Michelle {
                 div()
                     .px(px(20.0))
                     .pb(px(10.0))
-                    .text_size(sp(12.5))
-                    .line_height(sp(16.0))
+                    .text_style(TextStyle::BODY)
                     .text_color(theme.warning)
                     .child(tr!("goal.replace_notice")),
             );
         }
         let save = ActionRow::new("goal-dialog-save", save_label)
             .track_focus(&dialog.save_focus)
+            .primary()
             .icon("checkmark")
             .disabled(!can_save)
             .trailing(
-                KeyHint::new(crate::platform::primary_shortcut("⌘↩", "Ctrl+Enter")).text_color(
-                    if can_save {
-                        theme.text_secondary
+                KeyHint::new(crate::platform::primary_shortcut("⌘↩", "Ctrl+Enter"))
+                    .bg(gpui::transparent_black())
+                    .text_color(if can_save {
+                        gpui::white()
                     } else {
-                        theme.text_ghost
-                    },
-                ),
+                        theme.text_secondary
+                    }),
             )
             .on_activation(cx, |this, window, cx| this.confirm_goal_dialog(window, cx));
-        let mut actions_column = div().p(px(8.0)).flex().flex_col().gap(px(2.0)).child(save);
+        let mut actions_column = div().p(px(16.0)).flex().flex_col().gap(px(6.0)).child(save);
         if let Some((status, label, icon_path)) = status_action {
             actions_column = actions_column.child(
                 ActionRow::new("goal-dialog-status", label)

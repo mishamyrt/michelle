@@ -1,13 +1,13 @@
-use crate::ui::squircle::SquircleExt;
 use gpui::{
-    AnyElement, App, Context, Div, ElementId, FocusHandle, Hsla, InteractiveElement, Interactivity,
-    MouseButton, RenderOnce, Stateful, StyleRefinement, Window, deferred, div, hsla, prelude::*,
-    px,
+    AnyElement, App, BoxShadow, Context, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
+    Interactivity, MouseButton, RenderOnce, Stateful, StyleRefinement, Window, black, deferred,
+    div, hsla, prelude::*, px, white,
 };
 
-use super::{Divider, control::with_defaults, surface::surface_defaults};
-use crate::ui::UiColors;
+use super::{control::with_defaults, surface::surface_defaults};
 use crate::ui::primitives::activation::{ActivationHandler, activation_listener};
+use crate::ui::squircle::SquircleExt;
+use crate::ui::{StyledTypography, TextStyle, UiColors};
 
 /// A deferred modal surface. Drafts, operations, actions and focus ownership remain outside it.
 #[derive(IntoElement)]
@@ -74,22 +74,31 @@ impl ParentElement for Dialog {
 impl RenderOnce for Dialog {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = UiColors::current(cx);
+        let highlight = if colors.raised.l < 0.5 { 0.16 } else { 0.85 };
         let card = with_defaults(self.card, |base| {
             surface_defaults(base, colors)
                 .max_w(px(420.0))
                 .overflow_hidden()
-                .rounded(px(18.0))
-                .shadow_xl()
+                .rounded(px(22.0))
+                .bg(colors.raised.blend(colors.overlay_strong))
+                .border(px(0.5))
+                .border_color(black().opacity(0.34))
+                .shadow(vec![
+                    BoxShadow::new(px(0.0), px(12.0), black().opacity(0.25)).blur_radius(px(30.0)),
+                    BoxShadow::new(px(0.0), px(0.0), white().opacity(highlight))
+                        .spread_radius(px(1.0))
+                        .inset(),
+                ])
+                .font_family(".SystemUIFont")
+                .text_style(TextStyle::BODY)
+                .text_color(colors.text)
         })
         .tab_group()
         .tab_stop(false)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .children(self.header)
         .children(self.children)
-        .when_some(self.actions, |card, actions| {
-            card.child(Divider::horizontal().inset(px(8.0)))
-                .child(actions)
-        });
+        .children(self.actions);
         let card = card.squircle();
         let layer = div()
             .id(self.layer_id)

@@ -48,7 +48,7 @@ pub(super) fn theme() -> Theme {
         warning: palette.colors.orange,
         success: palette.colors.green,
         favorite: palette.colors.yellow,
-        danger: palette.colors.red,
+        danger: hsla(359.0 / 360.0, 1.0, 0.61, 1.0),
         danger_soft: hsla(4.0 / 360.0, 0.55, 0.52, 0.10),
     }
 }

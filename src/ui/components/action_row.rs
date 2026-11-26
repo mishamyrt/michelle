@@ -1,12 +1,15 @@
 use crate::ui::squircle::SquircleExt;
 use gpui::{
-    AnyElement, App, Context, Div, ElementId, FocusHandle, RenderOnce, SharedString, Stateful,
-    StyleRefinement, Window, div, prelude::*, px,
+    AnyElement, App, BoxShadow, Context, Div, ElementId, FocusHandle, Hsla, RenderOnce,
+    SharedString, Stateful, StyleRefinement, Window, black, div, prelude::*, px, white,
 };
 
-use super::{ButtonRole, control::with_defaults};
+use super::{
+    ButtonRole,
+    control::{overlay_color, with_defaults},
+};
 use crate::ui::primitives::activation::{ActivationHandler, activation_listener, with_activation};
-use crate::ui::{ActivationExt, StyledTypography, TextStyle, UiColors, icon, motion};
+use crate::ui::{ActivationExt, ControlSize, StyledTypography, TextStyle, UiColors, icon, motion};
 
 #[derive(IntoElement)]
 pub struct ActionRow {
@@ -15,6 +18,7 @@ pub struct ActionRow {
     icon: Option<&'static str>,
     trailing: Option<AnyElement>,
     role: ButtonRole,
+    primary: bool,
     disabled: bool,
     loading: bool,
     activate: Option<ActivationHandler>,
@@ -28,6 +32,7 @@ impl ActionRow {
             icon: None,
             trailing: None,
             role: ButtonRole::Normal,
+            primary: false,
             disabled: false,
             loading: false,
             activate: None,
@@ -43,6 +48,10 @@ impl ActionRow {
     }
     pub fn role(mut self, role: ButtonRole) -> Self {
         self.role = role;
+        self
+    }
+    pub fn primary(mut self) -> Self {
+        self.primary = true;
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -79,42 +88,64 @@ impl Styled for ActionRow {
 impl RenderOnce for ActionRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = UiColors::current(cx);
-        let foreground = if self.disabled {
-            if self.loading {
-                colors.text_secondary
-            } else {
-                colors.text_ghost
-            }
-        } else if self.role == ButtonRole::Destructive {
+        let primary = self.primary && !self.disabled;
+        let tone = if self.role == ButtonRole::Destructive {
             colors.danger
+        } else {
+            colors.accent
+        };
+        let background = if primary {
+            tone.blend(black().opacity(0.16))
+        } else if self.disabled {
+            colors.overlay
+        } else {
+            colors.overlay_strong
+        };
+        let foreground = if self.disabled {
+            colors.text_secondary
+        } else if primary {
+            white()
+        } else if self.role == ButtonRole::Destructive {
+            colors.danger.blend(colors.text.opacity(0.28))
         } else {
             colors.text
         };
+        let ring = if primary { white() } else { colors.accent };
         let base = with_defaults(self.base, |base| {
-            base.h(px(38.0))
+            base.h(ControlSize::Regular.height())
                 .w_full()
-                .px(px(10.0))
-                .rounded(px(9.0))
+                .px(px(12.0))
+                .rounded_full()
+                .bg(background)
                 .flex()
                 .items_center()
-                .gap(px(10.0))
+                .gap(px(8.0))
                 .cursor_default()
                 .text_style(TextStyle::BODY)
                 .text_color(foreground)
         })
-        .focus_visible(|style| style.border_1().border_color(colors.accent))
+        .focus_visible(|style| {
+            style.shadow(vec![
+                BoxShadow::new(px(0.0), px(0.0), ring)
+                    .spread_radius(px(1.0))
+                    .inset(),
+            ])
+        })
         .when(!self.disabled, |base| {
             base.tab_index(0)
-                .hover(|style| style.bg(colors.overlay_strong))
+                .hover(|style| style.bg(overlay_color(background, colors.overlay)))
+                .active(|style| style.bg(overlay_color(background, colors.overlay_strong)))
         })
         .when(self.loading, |base| {
-            base.child(motion::spinner(15.0, colors.text_secondary))
+            base.child(motion::spinner(13.0, foreground))
         })
         .when_some(self.icon.filter(|_| !self.loading), |base, name| {
-            base.child(icon(name, 15.0, foreground))
+            base.child(icon(name, 13.0, foreground))
         })
-        .child(div().min_w_0().flex_1().truncate().child(self.label))
-        .children(self.trailing);
+        .child(div().min_w_0().truncate().child(self.label))
+        .when_some(self.trailing, |base, trailing| {
+            base.child(div().ml_auto().flex_none().child(trailing))
+        });
         (match self.activate.filter(|_| !self.disabled) {
             Some(handler) => with_activation(base, handler),
             None => base,

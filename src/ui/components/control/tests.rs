@@ -72,7 +72,11 @@ impl Render for Harness {
             }
             Kind::Chip => action!(MenuChip::new("control").label("Menu")),
             Kind::Toggle => action!(Toggle::new("control", false)),
-            Kind::Action => action!(ActionRow::new("control", "Commit").loading(self.loading)),
+            Kind::Action => action!(
+                ActionRow::new("control", "Commit")
+                    .primary()
+                    .loading(self.loading)
+            ),
             Kind::Checkbox => action!(Checkbox::new("control", false, "Include")),
             Kind::Selectable => action!(SelectableRow::new("control", "Model")),
         };

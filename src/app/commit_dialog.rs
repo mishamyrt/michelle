@@ -148,7 +148,6 @@ impl Michelle {
             tr!("commit.include_unstaged"),
         )
         .track_focus(&dialog.include_focus)
-        .checked_background(theme.composer)
         .disabled(!include_enabled)
         .on_activation(cx, |this, _, cx| this.toggle_include_unstaged(cx))
         .trailing(
@@ -187,17 +186,18 @@ impl Michelle {
             },
         )
         .track_focus(&dialog.commit_focus)
+        .primary()
         .icon("point.topleft.down.to.point.bottomright.curvepath")
         .disabled(!can_commit)
         .loading(commit_active)
         .trailing(
-            KeyHint::new(crate::platform::primary_shortcut("⌘↩", "Ctrl+Enter")).text_color(
-                if can_commit {
-                    theme.text_secondary
+            KeyHint::new(crate::platform::primary_shortcut("⌘↩", "Ctrl+Enter"))
+                .bg(gpui::transparent_black())
+                .text_color(if can_commit {
+                    gpui::white()
                 } else {
-                    theme.text_ghost
-                },
-            ),
+                    theme.text_secondary
+                }),
         )
         .on_activation(cx, |this, window, cx| {
             this.request_commit_action(CommitAction::Commit, window, cx)
@@ -253,7 +253,6 @@ impl Michelle {
                     michelle.close_commit_dialog(window, cx)
                 }),
             )
-            .bg(theme.composer)
             .on_dismiss(cx, |this, window, cx| this.close_commit_dialog(window, cx))
             .header(
                 div()
@@ -263,8 +262,7 @@ impl Michelle {
                     .flex()
                     .items_center()
                     .gap(px(9.0))
-                    .text_size(sp(14.0))
-                    .text_color(theme.text)
+                    .text_style(TextStyle::HEADLINE)
                     .child(icon("arrow.triangle.branch", 15.0, theme.text))
                     .child(div().min_w_0().truncate().child(branch)),
             )
@@ -279,18 +277,17 @@ impl Michelle {
                     div()
                         .px(px(20.0))
                         .pb(px(10.0))
-                        .text_size(sp(12.5))
-                        .line_height(sp(16.0))
+                        .text_style(TextStyle::BODY)
                         .text_color(theme.danger)
                         .child(error),
                 )
             })
             .actions(
                 div()
-                    .p(px(8.0))
+                    .p(px(16.0))
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .gap(px(6.0))
                     .child(commit)
                     .child(commit_and_push)
                     .child(push),

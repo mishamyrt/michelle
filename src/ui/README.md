@@ -302,14 +302,13 @@ compositions read prepared values and never fetch their own data.
 
 ## Actions and dialogs
 
-Commit and goal dialogs share ActionRow, KeyHint, TextArea and Dialog.
+Project removal, commit and goal dialogs share Dialog and ActionRow.
 ActionRow has a leading icon or loading indicator, a truncating label and
-optional trailing content. `role(ButtonRole::Destructive)` supplies the danger
-foreground. Loading does not disable activation. Disabled rows retain their
-owner's focus identity, omit activation and leave the Tab order, preserving
-the dialogs' previous policy and loading/disabled colors. Geometry and colors
-use the existing rows' metrics; text uses fixed Body metrics. KeyHint displays
-an already resolved platform shortcut and registers no binding.
+optional trailing content. It uses a 28px pill with fixed Body metrics.
+`primary()` supplies the accent fill and `role(ButtonRole::Destructive)`
+supplies the danger tone. Loading preserves activation. Disabled rows retain
+their owner's focus identity and leave the Tab order. KeyHint displays an
+already resolved platform shortcut and registers no binding.
 
 Checkbox is controlled: `on_change` proposes the inverse of the rendered value,
 and `on_activation` lets an owner read the current model. The label shares the
@@ -324,9 +323,9 @@ clipboard and undo belong to the input. The shell neither changes input mode
 nor updates content during render.
 
 Dialog owns the deferred layer, scrim, card, header, body children and actions.
-It shares Surface's in-memory defaults on the same card node, preserving the
-existing 420px width, 18px radius and deferred priority 4. Set the card background
-and scrim color explicitly for application surfaces. Mouse down inside the card
+The card has a 420px maximum width, a 22px continuous radius and a fine outer
+stroke with an inset highlight. Its surface uses the current theme's colors.
+Set the scrim color for the application surface. Mouse down inside the card
 stops propagation; `on_dismiss` handles the scrim. Attach native action handlers
 and `key_context` to the card for Escape and confirm shortcuts; keep those
 bindings and event-time availability checks with the owner. Header, body and

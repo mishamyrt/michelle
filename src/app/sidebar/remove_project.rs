@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::{ButtonRole, Dialog, focus_dialog_input};
+use crate::ui::{ActionRow, ButtonRole, Dialog, focus_dialog_input};
 
 pub(in crate::app) struct RemoveProjectDialog {
     project_id: Uuid,
@@ -82,8 +82,7 @@ impl Michelle {
                 .on_action(cx.listener(|this, _: &DismissProjectRemoval, window, cx| {
                     this.close_remove_project_dialog(window, cx);
                 }))
-                .w_full()
-                .bg(theme.composer)
+                .max_w(px(320.0))
                 .scrim(gpui::hsla(
                     0.0,
                     0.0,
@@ -95,11 +94,10 @@ impl Michelle {
                 })
                 .header(
                     div()
-                        .px(px(20.0))
+                        .px(px(22.0))
                         .pt(px(20.0))
                         .pb(px(8.0))
                         .text_style(TextStyle::HEADLINE)
-                        .text_color(theme.text)
                         .child(tr!(
                             "sidebar.remove_project_title",
                             name = &dialog.project_name
@@ -107,28 +105,32 @@ impl Michelle {
                 )
                 .child(
                     div()
-                        .px(px(20.0))
-                        .pb(px(20.0))
-                        .text_style(TextStyle::BODY)
-                        .text_color(theme.text_secondary)
+                        .px(px(22.0))
                         .child(tr!("sidebar.remove_project_description")),
                 )
                 .actions(
                     div()
-                        .p(px(12.0))
+                        .p(px(16.0))
                         .flex()
                         .justify_end()
                         .gap(px(8.0))
                         .child(
-                            Button::new("remove-project-cancel", tr!("common.cancel"))
+                            ActionRow::new("remove-project-cancel", tr!("common.cancel"))
+                                .w_auto()
+                                .min_w(px(64.0))
+                                .justify_center()
                                 .track_focus(&dialog.cancel_focus)
                                 .on_activation(cx, |this, window, cx| {
                                     this.close_remove_project_dialog(window, cx)
                                 }),
                         )
                         .child(
-                            Button::new("remove-project-confirm", tr!("common.remove"))
+                            ActionRow::new("remove-project-confirm", tr!("common.remove"))
+                                .w_auto()
+                                .min_w(px(64.0))
+                                .justify_center()
                                 .track_focus(&dialog.remove_focus)
+                                .primary()
                                 .role(ButtonRole::Destructive)
                                 .on_activation(cx, |this, window, cx| {
                                     this.confirm_remove_project_dialog(window, cx)
