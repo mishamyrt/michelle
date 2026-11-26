@@ -35,11 +35,11 @@ mod assets;
 mod computer_use;
 pub mod daemon;
 mod driver;
-mod input;
 mod md;
 mod platform;
 mod query;
 mod review_diff;
+mod syntax;
 mod terminal;
 mod theme;
 pub mod ui;
@@ -201,7 +201,7 @@ pub fn run() {
             // process identity.
             cx.set_app_identity(APP_ID, APP_NAME);
             crate::assets::register_fonts(cx).expect("failed to register bundled fonts");
-            crate::input::init(cx);
+            crate::ui::text_field::init_keys(cx);
             crate::ui::menu::init(cx);
             crate::app::init_composer_autocomplete(cx);
             crate::app::init_settings_keys(cx);
@@ -414,13 +414,13 @@ pub(crate) fn set_app_menus(cx: &mut App) {
             name: tr!("menu.edit").into(),
             disabled: false,
             items: vec![
-                MenuItem::action(tr!("menu.undo"), input::Undo),
-                MenuItem::action(tr!("menu.redo"), input::Redo),
+                MenuItem::action(tr!("menu.undo"), ui::text_field::Undo),
+                MenuItem::action(tr!("menu.redo"), ui::text_field::Redo),
                 MenuItem::separator(),
-                MenuItem::action(tr!("menu.cut"), input::Cut),
-                MenuItem::action(tr!("menu.copy"), input::Copy),
-                MenuItem::action(tr!("menu.paste"), input::Paste),
-                MenuItem::action(tr!("menu.select_all"), input::SelectAll),
+                MenuItem::action(tr!("menu.cut"), ui::text_field::Cut),
+                MenuItem::action(tr!("menu.copy"), ui::text_field::Copy),
+                MenuItem::action(tr!("menu.paste"), ui::text_field::Paste),
+                MenuItem::action(tr!("menu.select_all"), ui::text_field::SelectAll),
             ],
         },
         Menu {

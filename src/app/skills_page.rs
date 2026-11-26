@@ -951,7 +951,7 @@ impl Michelle {
                 self.content_markdown_metrics(MarkdownMetrics::COMPACT),
                 self.skills_ui.selection.clone(),
             )
-            .with_math_enabled(self.state.render_math)
+            .with_math_enabled(self.state.app_settings.render_math)
             .with_math_context_menu(self.menu_handle("skill-detail-math", cx));
             div()
                 .mt(px(18.0))

@@ -6,6 +6,7 @@ use crate::ui::{ActivationExt, IconButton, StyledTypography, TextStyle};
 
 pub(super) mod attachments;
 pub(super) mod drafts;
+pub(super) mod input;
 pub(super) mod model;
 pub(super) mod sources;
 
@@ -109,7 +110,7 @@ impl Michelle {
                     .flex_none()
                     .tooltip(tr!("review.chat_remove_context"))
                     .on_activation(cx, |this, window, cx| {
-                        this.composer_model.review_reply = None;
+                        this.composer_draft.set_review_context(None);
                         this.schedule_composer_draft_save(cx);
                         window.focus(&this.composer_focus(cx), cx);
                         cx.notify();
@@ -1083,7 +1084,7 @@ impl Michelle {
             .flex()
             .flex_wrap()
             .gap(px(8.0));
-        for (index, attachment) in self.composer_model.attachments.iter().enumerate() {
+        for (index, attachment) in self.composer_draft.attachment_chips() {
             let menu = self.menu_handle(format!("composer-attachment-{index}-menu"), cx);
             let icon_path = if attachment.is_dir {
                 "folder"
@@ -1227,16 +1228,14 @@ impl Michelle {
                     .child(icon("xmark", 9.0, theme.text_secondary))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        if index < this.composer_model.attachments.len() {
-                            this.composer_model.attachments.remove(index);
+                        if this.composer_draft.remove_attachment(index) {
                             this.schedule_composer_draft_save(cx);
                             cx.notify();
                         }
                     }))
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                         if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                            if index < this.composer_model.attachments.len() {
-                                this.composer_model.attachments.remove(index);
+                            if this.composer_draft.remove_attachment(index) {
                                 this.schedule_composer_draft_save(cx);
                                 cx.notify();
                             }
@@ -1515,7 +1514,7 @@ impl Michelle {
             .content(cx)
             .trim()
             .is_empty()
-            || !self.composer_model.attachments.is_empty();
+            || self.composer_draft.has_attachments();
         // With no provider to run it, a draft has nowhere to go. The button
         // reads as unavailable and the submission path refuses too, so
         // `enter` cannot slip past a disabled control.
@@ -1607,10 +1606,10 @@ impl Michelle {
                         }))
                 })
                 .children(autocomplete)
-                .when_some(self.composer_model.review_reply.as_ref(), |card, reply| {
+                .when_some(self.composer_draft.review_context(), |card, reply| {
                     card.child(self.render_composer_review_reply(reply, &theme, cx))
                 })
-                .when(!self.composer_model.attachments.is_empty(), |card| {
+                .when(self.composer_draft.has_attachments(), |card| {
                     card.child(self.render_composer_attachments(window, cx))
                 })
                 .child(

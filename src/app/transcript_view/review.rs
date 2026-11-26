@@ -404,7 +404,7 @@ impl Michelle {
         let Some(reply) = self.chat_review_reply(thread, index) else {
             return;
         };
-        self.composer_model.review_reply = Some(reply);
+        self.composer_draft.set_review_context(Some(reply));
         self.schedule_composer_draft_save(cx);
         window.focus(&self.composer_focus(cx), cx);
         cx.notify();

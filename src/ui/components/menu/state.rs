@@ -391,7 +391,7 @@ pub(super) fn on_menu_key(
 
 /// Bind the menu's own keys. Called once at startup.
 ///
-/// Must run after [`crate::input::init`]: these share a context depth with the
+/// Must run after [`crate::ui::text_field::init_keys`]: these share a context depth with the
 /// field's own bindings, and the tie goes to whichever was registered last.
 /// That is what lets `enter` here beat the field's submit.
 pub fn init(cx: &mut App) {

@@ -497,7 +497,11 @@ impl Michelle {
                         cx.stop_propagation();
                     })
                     .child(dropdown_menu(
-                        icon_button("add-right-panel-surface", "plus", theme.ui_colors()),
+                        icon_button(
+                            "add-right-panel-surface",
+                            "plus",
+                            crate::ui::UiColors::from(theme),
+                        ),
                         "add-right-panel-surface-menu",
                         &handle,
                         MenuAlign::BelowRight,
@@ -653,6 +657,7 @@ impl Michelle {
     /// while it is still installed, otherwise the file manager.
     fn preferred_open_in_app(&self) -> Option<&crate::platform::ExternalApp> {
         self.state
+            .app_settings
             .open_in_app
             .as_deref()
             .and_then(|id| {
@@ -693,7 +698,7 @@ impl Michelle {
         let focus = self.transcript_control_focus("header-open-in", cx);
 
         let primary_path = path.clone();
-        let primary = toolbar_button_segment("header-open-in", theme.ui_colors())
+        let primary = toolbar_button_segment("header-open-in", crate::ui::UiColors::from(theme))
             .track_focus(&focus)
             .tooltip(Tooltip::text(tr!("open_in.open", app = preferred_label)))
             .tooltip_show_delay(TOOLTIP_SHOW_DELAY_MS)
@@ -705,7 +710,7 @@ impl Michelle {
                 this.open_workspace_in_app(&primary_path, preferred_id, cx);
             });
 
-        let more = toolbar_button_segment("header-open-in-caret", theme.ui_colors())
+        let more = toolbar_button_segment("header-open-in-caret", crate::ui::UiColors::from(theme))
             .when(handle.is_open(), |style| style.bg(theme.overlay_strong))
             .tooltip(Tooltip::text(tr!("open_in.choose")))
             .tooltip_show_delay(TOOLTIP_SHOW_DELAY_MS)
@@ -739,7 +744,10 @@ impl Michelle {
             },
         );
 
-        Some(toolbar_split_button(primary, menu, theme.ui_colors()).into_any_element())
+        Some(
+            toolbar_split_button(primary, menu, crate::ui::UiColors::from(theme))
+                .into_any_element(),
+        )
     }
 }
 

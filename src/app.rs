@@ -19,6 +19,7 @@ use gpui::{
 };
 use uuid::Uuid;
 
+use self::composer::input::{ComposerAttachmentPaste, ComposerEvent, ComposerInput};
 use crate::checkpoint;
 use crate::composer_complete::{FileEntry, SlashCommand};
 use crate::computer_use::{
@@ -27,7 +28,6 @@ use crate::computer_use::{
 };
 use crate::driver::{self, DriverHandle, DriverStartOptions, SessionOptions};
 use crate::git_branch::BranchSnapshot;
-use crate::input::{ComposerAttachmentPaste, ComposerEvent, ComposerInput, InputEvent, TextInput};
 use crate::md;
 use crate::model::{
     ActivityItem, ActivityKind, AgentSession, BackgroundWorkEvent, BackgroundWorkItem,
@@ -38,6 +38,7 @@ use crate::model::{
     SessionStatus, SessionWorkspace, TranscriptBlock, TurnStatus, UserInputAnswer,
     UserInputQuestion, compact_path, unix_time, unix_time_millis,
 };
+use crate::ui::text_field::{InputEvent, TextInput};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::md::render::{
@@ -187,7 +188,8 @@ pub struct Michelle {
     transcript_ui: transcript_view::TranscriptUi,
     sidebar_model: sidebar::model::SidebarModel,
     sidebar_ui: sidebar::SidebarUi,
-    composer_model: composer::model::ComposerModel,
+    composer_draft: composer::drafts::ComposerDraftState,
+    composer_sources: composer::sources::ComposerSources,
     composer_ui: composer::ComposerUi,
     sessions: sessions::model::SessionModel,
     model_picker_ui: model_picker::ModelPickerUi,
@@ -226,7 +228,8 @@ mod command_palette;
 mod commit_dialog;
 mod components;
 mod composer;
-use composer::model::{ComposerAttachment, ComposerSubmission};
+use composer::drafts::ComposerAttachment;
+use composer::model::ComposerSubmission;
 mod file_search;
 mod goal_dialog;
 mod image_preview;

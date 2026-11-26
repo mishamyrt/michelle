@@ -297,7 +297,7 @@ impl Michelle {
                     session.available_commands = names;
                     // The drain has no `Context`; the frame loop rebuilds the
                     // drawn index when it sees this.
-                    self.composer_model.sources.stale = true;
+                    self.composer_sources.stale = true;
                 }
             }
             DriverEvent::PromptSubmitted {

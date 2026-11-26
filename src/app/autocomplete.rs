@@ -35,7 +35,7 @@ use crate::ui::squircle::SquircleExt;
 const AUTOCOMPLETE_CONTEXT: &str = "ComposerAutocomplete > TextInput";
 const AUTOCOMPLETE_LOADING_CONTEXT: &str = "ComposerAutocompleteLoading > TextInput";
 
-/// Bind the popup's keys. Must run after [`crate::input::init`]: `enter` and
+/// Bind the popup's keys. Must run after [`crate::ui::text_field::init_keys`]: `enter` and
 /// the arrows tie with the field's own bindings at the `ComposerInput` depth,
 /// and the tie goes to whichever was registered last.
 pub fn init(cx: &mut App) {
@@ -136,12 +136,8 @@ impl Michelle {
     /// cursor and `enter` so an index always means the same row everywhere.
     fn autocomplete_rows(&self, trigger: &Trigger) -> Rc<Vec<AutocompleteRow>> {
         let source = match trigger.kind {
-            TriggerKind::Command => {
-                Rc::as_ptr(&self.composer_model.sources.slash_command_index) as usize
-            }
-            TriggerKind::File => {
-                Rc::as_ptr(&self.composer_model.sources.mention_file_index) as usize
-            }
+            TriggerKind::Command => Rc::as_ptr(&self.composer_sources.slash_command_index) as usize,
+            TriggerKind::File => Rc::as_ptr(&self.composer_sources.mention_file_index) as usize,
         };
         {
             let memo = self.composer_ui.autocomplete.results.borrow();
@@ -154,7 +150,7 @@ impl Michelle {
         let mut matcher = self.composer_ui.autocomplete.matcher.borrow_mut();
         let rows = match trigger.kind {
             TriggerKind::Command => composer_complete::filter_commands(
-                &self.composer_model.sources.slash_command_index,
+                &self.composer_sources.slash_command_index,
                 &trigger.query,
                 &mut matcher,
             )
@@ -162,7 +158,7 @@ impl Michelle {
             .map(AutocompleteRow::Command)
             .collect::<Vec<_>>(),
             TriggerKind::File => composer_complete::filter_files(
-                &self.composer_model.sources.mention_file_index,
+                &self.composer_sources.mention_file_index,
                 &trigger.query,
                 &mut matcher,
             )
@@ -259,8 +255,8 @@ impl Michelle {
         let trigger = self.composer_trigger(window, cx)?;
         let rows = self.autocomplete_rows(&trigger);
         let loading = match trigger.kind {
-            TriggerKind::Command => self.composer_model.sources.slash_command_index_loading,
-            TriggerKind::File => self.composer_model.sources.mention_file_index_loading,
+            TriggerKind::Command => self.composer_sources.slash_command_index_loading,
+            TriggerKind::File => self.composer_sources.mention_file_index_loading,
         };
         if rows.is_empty() && !loading {
             return None;

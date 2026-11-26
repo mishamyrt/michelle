@@ -1,8 +1,6 @@
 use gpui::{App, Global, Window, WindowAppearance};
 
 mod colors;
-mod dark;
-mod light;
 mod terminal;
 
 pub use crate::ui::sp;
@@ -71,13 +69,43 @@ impl ThemeDefinition {
             self.light
         }
     }
+
+    fn load_directory(directory: &Path) -> io::Result<Vec<Self>> {
+        fs::create_dir_all(directory)?;
+        let mut themes = Vec::new();
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|extension| extension.to_str()) != Some("toml")
+                || !entry.file_type()?.is_file()
+            {
+                continue;
+            }
+            let Some(file) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            match fs::read_to_string(&path)
+                .map_err(anyhow::Error::from)
+                .and_then(|source| Self::parse(&source))
+            {
+                Ok(mut theme) => {
+                    theme.file = Some(file.to_owned());
+                    themes.push(theme);
+                }
+                Err(error) => eprintln!("could not load theme {}: {error}", path.display()),
+            }
+        }
+        themes.sort_by(|left, right| left.name.cmp(&right.name).then(left.file.cmp(&right.file)));
+        themes.insert(0, Self::default());
+        Ok(themes)
+    }
 }
 
 /// Called once on a background worker at startup; rendering reads the result.
 pub fn load_themes() -> Vec<ThemeDefinition> {
     let loaded = dirs::data_dir()
         .ok_or_else(|| io::Error::other("Application Support directory is unavailable"))
-        .and_then(|directory| load_themes_from_directory(&directory.join("Michelle/themes")));
+        .and_then(|directory| ThemeDefinition::load_directory(&directory.join("Michelle/themes")));
     match loaded {
         Ok(themes) => themes,
         Err(error) => {
@@ -87,44 +115,11 @@ pub fn load_themes() -> Vec<ThemeDefinition> {
     }
 }
 
-fn load_themes_from_directory(directory: &Path) -> io::Result<Vec<ThemeDefinition>> {
-    fs::create_dir_all(directory)?;
-    let mut themes = Vec::new();
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let path = entry.path();
-        if path.extension().and_then(|extension| extension.to_str()) != Some("toml")
-            || !entry.file_type()?.is_file()
-        {
-            continue;
-        }
-        let Some(file) = path.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        match fs::read_to_string(&path)
-            .map_err(anyhow::Error::from)
-            .and_then(|source| ThemeDefinition::parse(&source))
-        {
-            Ok(mut theme) => {
-                theme.file = Some(file.to_owned());
-                themes.push(theme);
-            }
-            Err(error) => eprintln!("could not load theme {}: {error}", path.display()),
-        }
-    }
-    themes.sort_by(|left, right| left.name.cmp(&right.name).then(left.file.cmp(&right.file)));
-    themes.insert(0, ThemeDefinition::default());
-    Ok(themes)
-}
-
-#[derive(Clone, Copy)]
-struct ActiveTheme(Theme);
-impl Global for ActiveTheme {}
+impl Global for Theme {}
 
 impl Theme {
     pub fn current(cx: &App) -> Self {
-        cx.try_global::<ActiveTheme>()
-            .map_or_else(Self::dark, |active| active.0)
+        cx.try_global::<Self>().copied().unwrap_or_else(Self::dark)
     }
 
     pub fn generation(cx: &App) -> u64 {
@@ -133,8 +128,8 @@ impl Theme {
 }
 
 fn set_theme(theme: Theme, cx: &mut App) {
-    crate::ui::appearance::set_colors(theme.ui_colors(), cx);
-    cx.set_global(ActiveTheme(theme));
+    crate::ui::appearance::set_colors(crate::ui::UiColors::from(theme), cx);
+    cx.set_global(theme);
 }
 
 /// Resolve and publish the startup theme, before any window exists.
@@ -186,7 +181,7 @@ mod tests {
             let generation = Theme::generation(cx);
             let colors = crate::ui::colors(cx);
             assert_eq!(Theme::current(cx), theme);
-            assert_eq!(colors, theme.ui_colors());
+            assert_eq!(colors, crate::ui::UiColors::from(theme));
             assert_eq!(colors.text_secondary, theme.text_secondary);
             assert_eq!(colors.row_selection, theme.sidebar_item_background);
             assert_eq!(colors.control_fill, theme.toolbar_button_bg);
@@ -196,7 +191,10 @@ mod tests {
 
             set_theme(definition.dark, cx);
             assert_eq!(Theme::current(cx), definition.dark);
-            assert_eq!(crate::ui::colors(cx), definition.dark.ui_colors());
+            assert_eq!(
+                crate::ui::colors(cx),
+                crate::ui::UiColors::from(definition.dark)
+            );
             assert_ne!(Theme::generation(cx), generation);
         });
     }
@@ -246,7 +244,7 @@ mod tests {
     fn startup_catalog_keeps_michelle_and_only_loads_valid_toml_files() {
         let directory =
             std::env::temp_dir().join(format!("michelle-themes-{}", uuid::Uuid::new_v4()));
-        let themes = load_themes_from_directory(&directory).unwrap();
+        let themes = ThemeDefinition::load_directory(&directory).unwrap();
         assert_eq!(themes.len(), 1);
         assert_eq!(themes[0].name, "Michelle");
         assert_eq!(themes[0].file, None);
@@ -254,7 +252,10 @@ mod tests {
         fs::write(directory.join("incomplete.toml"), "name = 'Incomplete'").unwrap();
         fs::write(directory.join("ignored.txt"), EXAMPLE).unwrap();
         fs::create_dir(directory.join("directory.toml")).unwrap();
-        assert_eq!(load_themes_from_directory(&directory).unwrap().len(), 1);
+        assert_eq!(
+            ThemeDefinition::load_directory(&directory).unwrap().len(),
+            1
+        );
 
         fs::write(directory.join("custom.toml"), EXAMPLE).unwrap();
         fs::write(
@@ -262,7 +263,7 @@ mod tests {
             EXAMPLE.replace("Example", "Alpha"),
         )
         .unwrap();
-        let themes = load_themes_from_directory(&directory).unwrap();
+        let themes = ThemeDefinition::load_directory(&directory).unwrap();
         assert_eq!(themes.len(), 3);
         assert_eq!(themes[0].name, "Michelle");
         assert_eq!(themes[1].name, "Alpha");

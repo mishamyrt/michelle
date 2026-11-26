@@ -82,10 +82,10 @@ replaceable when composing a palette.
 
 `src/theme/{light,dark}.rs` compose these tokens into Michelle's `Theme`.
 Application roles such as canvas, sidebar, composer, terminal and usage meters
-belong there. `src/theme.rs` loads and selects themes; `Theme::ui_colors()` maps
+belong there. `src/theme.rs` loads and selects themes; `UiColors::from(theme)` maps
 the selected theme into `UiColors` and publishes it through `ui::appearance`.
 Components read `ui::colors(cx)` or `UiColors::current(cx)` and never depend on
-the application theme. Explicit helper arguments accept `theme.ui_colors()`.
+the application theme. Explicit helper arguments accept `UiColors::from(theme)`.
 The complete TOML theme schema and `theme::{Theme, sp}` imports are preserved.
 
 ```rust,ignore

@@ -96,7 +96,7 @@ impl Render for SearchHarness {
 
 #[gpui::test]
 fn search_field_preserves_the_owners_input_focus_and_undo_across_renders(cx: &mut TestAppContext) {
-    cx.update(crate::input::init);
+    cx.update(crate::ui::text_field::init_keys);
     let (view, cx) = cx.add_window_view(|window, cx| SearchHarness {
         input: cx.new(|cx| {
             let mut input = TextInput::new(window, cx);
@@ -144,7 +144,7 @@ impl Render for AreaHarness {
 
 #[gpui::test]
 fn text_area_retains_draft_undo_and_real_readonly_input_behavior(cx: &mut TestAppContext) {
-    cx.update(crate::input::init);
+    cx.update(crate::ui::text_field::init_keys);
     let (view, cx) = cx.add_window_view(|window, cx| AreaHarness {
         input: cx.new(|cx| {
             let mut input = TextInput::new(window, cx).multi_line();

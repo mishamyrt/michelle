@@ -4,8 +4,12 @@ use gpui::{
     Stateful, StyleRefinement, Styled, Window, div, prelude::*, px,
 };
 
-pub use crate::input::{FieldMode, InputEvent, MediaPaste, TextInput};
+mod input;
 use crate::ui::{StyledTypography, TextStyle, UiColors};
+pub use input::{
+    Copy, Cut, FieldMode, InputEvent, MediaPaste, Paste, Redo, SelectAll, SubmitSteer, TextInput,
+    Undo, init_keys,
+};
 
 use super::control::with_defaults;
 use crate::ui::tokens::metrics::{radius, spacing};

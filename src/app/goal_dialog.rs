@@ -269,8 +269,8 @@ impl Michelle {
                 TextArea::new("goal-dialog-objective", dialog.objective.clone())
                     .h_auto()
                     .min_h(px(112.0))
-                    .text_size(px(self.state.content_font_size))
-                    .line_height(px(self.state.content_font_size * 1.5)),
+                    .text_size(px(self.state.app_settings.content_font_size))
+                    .line_height(px(self.state.app_settings.content_font_size * 1.5)),
             );
         if replace && current.is_some() {
             card = card.child(

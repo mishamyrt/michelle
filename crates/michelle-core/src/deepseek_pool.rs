@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
-use crate::deepseek_session::DeepSeekServer;
+use crate::deepseek_host::DeepSeekServer;
 
 const SERVER_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 

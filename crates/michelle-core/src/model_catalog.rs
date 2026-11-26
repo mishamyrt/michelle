@@ -1,5 +1,7 @@
 //! Provider model and agent-preset discovery.
 
+mod opencode;
+
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -134,7 +136,7 @@ pub fn discover_catalog(
         ProviderKind::Cursor => (discover_cursor_models(binary), None),
         ProviderKind::DeepSeek => discover_deepseek_catalog(binary),
         ProviderKind::Fx => (discover_fx_models(binary), None),
-        ProviderKind::OpenCode => crate::opencode_session::discover_catalog(binary),
+        ProviderKind::OpenCode => opencode::discover_catalog(binary),
         ProviderKind::Grok => (discover_grok_models(binary), None),
         ProviderKind::Kimi => (discover_kimi_models(binary), None),
         ProviderKind::Pi => (discover_pi_models(binary, PiDialect::Pi), None),
@@ -333,10 +335,11 @@ fn discover_cursor_models(binary: &Path) -> Vec<ProviderModel> {
 /// still prints exploded CLI aliases, while `cursor/list_available_models`
 /// returns the base slug plus per-model config options (effort, fast, context).
 fn discover_cursor_models_via_acp(binary: &Path) -> Vec<ProviderModel> {
-    let Ok(cwd) = crate::acp_session::catalog_working_directory() else {
+    let Ok(cwd) = crate::command_env::catalog_working_directory() else {
         return Vec::new();
     };
-    let Ok(agent) = crate::driver::catalog_agent(ProviderKind::Cursor, binary, &cwd) else {
+    let Ok(agent) = crate::command_env::acp::catalog_agent(ProviderKind::Cursor, binary, &cwd)
+    else {
         return Vec::new();
     };
     let request = Client

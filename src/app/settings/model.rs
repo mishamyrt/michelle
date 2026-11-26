@@ -32,7 +32,7 @@ impl Michelle {
             .read(cx)
             .content()
             .to_owned();
-        let mut settings = self.state.daemon_exposure.clone();
+        let mut settings = self.state.app_settings.daemon_exposure.clone();
         settings.port = port;
         settings
             .with_allowed_origins_text(&origins)
@@ -43,8 +43,9 @@ impl Michelle {
     pub(super) fn daemon_exposure_fields_dirty(&self, cx: &App) -> bool {
         self.daemon_exposure_from_fields(cx)
             .map(|settings| {
-                settings.port != self.state.daemon_exposure.port
-                    || settings.allowed_origins != self.state.daemon_exposure.allowed_origins
+                settings.port != self.state.app_settings.daemon_exposure.port
+                    || settings.allowed_origins
+                        != self.state.app_settings.daemon_exposure.allowed_origins
             })
             .unwrap_or(true)
     }
@@ -65,7 +66,7 @@ impl Michelle {
                 }
             }
         } else {
-            let mut settings = self.state.daemon_exposure.clone();
+            let mut settings = self.state.app_settings.daemon_exposure.clone();
             settings.enabled = false;
             settings
         };
@@ -101,7 +102,9 @@ impl Michelle {
         settings: michelle_client::DaemonExposureSettings,
         cx: &mut Context<Self>,
     ) {
-        if self.settings.daemon_reconfigure_pending || settings == self.state.daemon_exposure {
+        if self.settings.daemon_reconfigure_pending
+            || settings == self.state.app_settings.daemon_exposure
+        {
             return;
         }
         if self.daemon.is_remote() {
@@ -118,9 +121,9 @@ impl Michelle {
             return;
         }
 
-        let needs_restart = self.state.daemon_exposure.enabled || settings.enabled;
+        let needs_restart = self.state.app_settings.daemon_exposure.enabled || settings.enabled;
         if !needs_restart {
-            self.state.daemon_exposure = settings;
+            self.state.app_settings.daemon_exposure = settings;
             self.save();
             cx.notify();
             return;
@@ -138,7 +141,7 @@ impl Michelle {
                 this.settings.daemon_reconfigure_pending = false;
                 match result {
                     Ok(()) => {
-                        this.state.daemon_exposure = applied.clone();
+                        this.state.app_settings.daemon_exposure = applied.clone();
                         this.sessions.runtime.runtimes.clear();
                         this.settings_ui.daemon_port_input.update(cx, |input, cx| {
                             input.set_content(applied.port.to_string(), cx)
@@ -163,10 +166,10 @@ impl Michelle {
     }
 
     pub(super) fn set_render_math(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        if self.state.render_math == enabled {
+        if self.state.app_settings.render_math == enabled {
             return;
         }
-        self.state.render_math = enabled;
+        self.state.app_settings.render_math = enabled;
         self.remeasure_font_sized_surfaces();
         self.save();
         cx.notify();
@@ -174,10 +177,10 @@ impl Michelle {
 
     pub(super) fn set_content_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
         let size = michelle_client::persistence::sanitized_content_font_size(size);
-        if self.state.content_font_size == size {
+        if self.state.app_settings.content_font_size == size {
             return;
         }
-        self.state.content_font_size = size;
+        self.state.app_settings.content_font_size = size;
         self.reset_transcript_rows(self.transcript_row_count());
         self.save();
         cx.notify();
@@ -185,10 +188,10 @@ impl Michelle {
 
     pub(super) fn set_code_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
         let size = michelle_client::persistence::sanitized_code_font_size(size);
-        if self.state.code_font_size == size {
+        if self.state.app_settings.code_font_size == size {
             return;
         }
-        self.state.code_font_size = size;
+        self.state.app_settings.code_font_size = size;
         self.remeasure_font_sized_surfaces();
         self.save();
         cx.notify();
@@ -304,12 +307,17 @@ impl Michelle {
         self.settings
             .themes
             .iter()
-            .find(|theme| theme.file == self.state.theme_name)
+            .find(|theme| theme.file == self.state.app_settings.theme_name)
             .unwrap_or(&self.settings.themes[0])
     }
 
     pub(in crate::app) fn apply_theme(&self, window: &mut Window, cx: &mut App) {
-        crate::theme::apply_theme_preference(self.state.theme, self.selected_theme(), window, cx);
+        crate::theme::apply_theme_preference(
+            self.state.app_settings.theme,
+            self.selected_theme(),
+            window,
+            cx,
+        );
     }
 
     pub(in crate::app) fn load_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -335,10 +343,10 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.state.theme_name == file {
+        if self.state.app_settings.theme_name == file {
             return;
         }
-        self.state.theme_name = file;
+        self.state.app_settings.theme_name = file;
         self.apply_theme(window, cx);
         self.save();
         cx.notify();
@@ -350,10 +358,10 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.state.theme == preference {
+        if self.state.app_settings.theme == preference {
             return;
         }
-        self.state.theme = preference;
+        self.state.app_settings.theme = preference;
         self.apply_theme(window, cx);
         self.save();
         cx.notify();
@@ -365,11 +373,11 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.state.language == language {
+        if self.state.app_settings.language == language {
             return;
         }
 
-        self.state.language = language;
+        self.state.app_settings.language = language;
         crate::i18n::set_language(language);
 
         self.composer_ui.input.update(cx, |input, cx| {

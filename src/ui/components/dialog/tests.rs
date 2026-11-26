@@ -71,7 +71,7 @@ impl Render for Harness {
 
 fn setup(cx: &mut TestAppContext) -> (Entity<Harness>, &mut gpui::VisualTestContext) {
     cx.update(|cx| {
-        crate::input::init(cx);
+        crate::ui::text_field::init_keys(cx);
         cx.bind_keys([
             KeyBinding::new(
                 "secondary-enter",

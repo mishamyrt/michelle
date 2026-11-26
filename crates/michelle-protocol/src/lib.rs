@@ -32,6 +32,7 @@ pub mod composer;
 pub mod computer_use;
 mod driver_wire;
 pub mod git;
+mod git_path;
 pub mod i18n;
 pub mod identity;
 pub mod model;

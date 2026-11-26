@@ -6,6 +6,7 @@ use gpui::{Hsla, hsla, rgb};
 /// Components never need to know about canvas, sidebar, composer or terminal.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UiColors {
+    pub is_dark: bool,
     pub raised: Hsla,
     pub inset: Hsla,
     pub overlay: Hsla,
@@ -32,6 +33,7 @@ impl UiColors {
     pub fn light() -> Self {
         let palette = Palette::light();
         Self {
+            is_dark: false,
             raised: rgb(0xFFFFFF).into(),
             inset: rgb(0xE6E6E6).into(),
             overlay: palette.fills.quaternary,
@@ -58,6 +60,7 @@ impl UiColors {
     pub fn dark() -> Self {
         let palette = Palette::dark();
         Self {
+            is_dark: true,
             raised: rgb(0x232323).into(),
             inset: rgb(0x151515).into(),
             overlay: palette.fills.quaternary,

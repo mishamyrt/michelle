@@ -92,17 +92,11 @@ impl Michelle {
         reference: String,
         client_preview_image: Option<Arc<image_preview::model::CachedImage>>,
     ) -> bool {
-        if self.composer_model.attachments.iter().any(|attachment| {
-            attachment.path == path
-                || attachment.blob_reference.as_deref() == Some(reference.as_str())
-        }) {
-            return false;
-        }
         let mut mention = path.display().to_string();
         if is_dir && !mention.ends_with('/') {
             mention.push('/');
         }
-        self.composer_model.attachments.push(ComposerAttachment {
+        self.composer_draft.stage_attachment(ComposerAttachment {
             path,
             client_preview_image,
             mention,
@@ -110,8 +104,7 @@ impl Michelle {
             is_dir,
             is_image,
             blob_reference: Some(reference),
-        });
-        true
+        })
     }
 
     /// Stage the clipboard's primary representation, including large text.
@@ -250,75 +243,73 @@ impl Michelle {
                     (text, stored)
                 })
                 .await;
-            let _ =
-                michelle.update(cx, |michelle, cx| {
-                    michelle
-                        .composer_ui
-                        .input
-                        .update(cx, |input, cx| input.finish_attachment_paste(cx));
-                    cx.notify();
-                    if michelle.selected_composer_draft_key() != draft_owner {
-                        let Some(owner) = draft_owner else {
-                            return;
-                        };
-                        if let crate::persistence::ComposerDraftKey::Session(session_id) = owner
-                            && !michelle
-                                .state
-                                .sessions
-                                .iter()
-                                .any(|session| session.id == session_id)
-                        {
-                            return;
-                        }
-                        let mut draft = michelle
-                            .composer_model
-                            .drafts
-                            .get(owner)
-                            .cloned()
-                            .unwrap_or_default();
-                        match stored {
-                            Ok(attachment) => draft.attachments.push(
-                                crate::persistence::ComposerDraftAttachment {
-                                    mention: attachment.path.display().to_string(),
-                                    path: attachment.path,
-                                    name: attachment.name,
-                                    is_dir: attachment.is_dir,
-                                    is_image: false,
-                                    blob_reference: Some(attachment.reference),
-                                },
-                            ),
-                            Err(error) => {
-                                draft.text.push_str(&text);
-                                michelle.show_toast(tr!("errors.store_pasted_text", error = error));
-                            }
-                        }
-                        michelle.composer_model.drafts.set(owner, draft);
-                        michelle.schedule_composer_draft_save(cx);
+            let _ = michelle.update(cx, |michelle, cx| {
+                michelle
+                    .composer_ui
+                    .input
+                    .update(cx, |input, cx| input.finish_attachment_paste(cx));
+                cx.notify();
+                if michelle.selected_composer_draft_key() != draft_owner {
+                    let Some(owner) = draft_owner else {
+                        return;
+                    };
+                    if let crate::persistence::ComposerDraftKey::Session(session_id) = owner
+                        && !michelle
+                            .state
+                            .sessions
+                            .iter()
+                            .any(|session| session.id == session_id)
+                    {
                         return;
                     }
                     match stored {
                         Ok(attachment) => {
-                            michelle.stage_daemon_attachment(
-                                attachment.path,
-                                attachment.name,
-                                attachment.is_dir,
-                                false,
-                                attachment.reference,
-                                None,
-                            );
+                            michelle.composer_draft.amend_saved_draft(owner, |draft| {
+                                draft.attachments.push(
+                                    crate::persistence::ComposerDraftAttachment {
+                                        mention: attachment.path.display().to_string(),
+                                        path: attachment.path,
+                                        name: attachment.name,
+                                        is_dir: attachment.is_dir,
+                                        is_image: false,
+                                        blob_reference: Some(attachment.reference),
+                                    },
+                                );
+                            })
                         }
                         Err(error) => {
-                            // Keep the pasted content if storage failed instead of
-                            // silently losing it after consuming the paste event.
-                            let cursor = michelle.composer_ui.input.read(cx).cursor(cx);
-                            michelle.composer_ui.input.update(cx, |input, cx| {
-                                input.replace_range(cursor..cursor, &text, cx);
-                            });
                             michelle.show_toast(tr!("errors.store_pasted_text", error = error));
+                            michelle
+                                .composer_draft
+                                .amend_saved_draft(owner, |draft| draft.text.push_str(&text));
                         }
                     }
                     michelle.schedule_composer_draft_save(cx);
-                });
+                    return;
+                }
+                match stored {
+                    Ok(attachment) => {
+                        michelle.stage_daemon_attachment(
+                            attachment.path,
+                            attachment.name,
+                            attachment.is_dir,
+                            false,
+                            attachment.reference,
+                            None,
+                        );
+                    }
+                    Err(error) => {
+                        // Keep the pasted content if storage failed instead of
+                        // silently losing it after consuming the paste event.
+                        let cursor = michelle.composer_ui.input.read(cx).cursor(cx);
+                        michelle.composer_ui.input.update(cx, |input, cx| {
+                            input.replace_range(cursor..cursor, &text, cx);
+                        });
+                        michelle.show_toast(tr!("errors.store_pasted_text", error = error));
+                    }
+                }
+                michelle.schedule_composer_draft_save(cx);
+            });
         })
         .detach();
     }

@@ -734,8 +734,8 @@ impl Michelle {
             return;
         };
         crate::platform::open_path_in_app(path, bundle_id);
-        if self.state.open_in_app.as_deref() != Some(app_id) {
-            self.state.open_in_app = Some(app_id.to_owned());
+        if self.state.app_settings.open_in_app.as_deref() != Some(app_id) {
+            self.state.app_settings.open_in_app = Some(app_id.to_owned());
             self.save();
             cx.notify();
         }

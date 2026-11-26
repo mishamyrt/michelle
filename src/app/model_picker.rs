@@ -9,6 +9,7 @@ mod render;
 use model::ModelPickerRow;
 
 pub(super) const MODEL_PICKER_MENU_ID: &str = "provider-model-picker";
+const ROW_HEIGHT: f32 = 28.0;
 pub(in crate::app) struct ModelPickerUi {
     pub(in crate::app) search: Entity<TextInput>,
     pub(in crate::app) highlight: Cell<Option<usize>>,

@@ -1,6 +1,5 @@
-use super::{dark, light};
-use crate::ui::UiColors;
-use gpui::Hsla;
+use crate::ui::{Palette, UiColors};
+use gpui::{Hsla, black, hsla, rgb, white};
 use serde::Deserialize;
 
 /// Michelle's application color roles. Built-in themes compose UI palettes;
@@ -66,36 +65,131 @@ pub struct Theme {
 
 impl Theme {
     pub fn light() -> Self {
-        light::theme()
+        let palette = Palette::light();
+        Self {
+            is_dark: false,
+            canvas: rgb(0xF6F5F6).into(),
+            sidebar: Hsla::from(rgb(0xF4F4F4)).opacity(0.85),
+            sidebar_drag_background: rgb(0xFAFAFA).into(),
+            sidebar_item_background: palette.fills.tertiary,
+            surface: rgb(0xFFFFFF).into(),
+            raised: rgb(0xFFFFFF).into(),
+            composer: rgb(0xF8F8F8).into(),
+            inset: rgb(0xE6E6E6).into(),
+            terminal: rgb(0xFFFFFF).into(),
+            overlay: palette.fills.quaternary,
+            overlay_strong: palette.fills.primary,
+            message_bubble_background: black().alpha(0.07),
+            transcript_background: black().alpha(0.01),
+            transcript_header_background: black().alpha(0.03),
+
+            border: palette.separators.standard,
+            border_strong: palette.separators.strong,
+            sidebar_border: hsla(0.0, 0.0, 0.86, 1.0),
+
+            toolbar_button_bg: hsla(0.0, 0.0, 0.97, 0.7),
+            toolbar_button_border: hsla(0.0, 0.0, 0.1, 0.12),
+
+            text: palette.labels.primary,
+            text_secondary: palette.labels.secondary,
+            text_tertiary: palette.labels.tertiary,
+            text_ghost: palette.labels.quaternary,
+
+            accent: palette.colors.blue,
+            resize_handle: palette.colors.blue_deep,
+            gauge: palette.colors.blue_deep,
+
+            selection: hsla(211.0 / 360.0, 1.0, 0.50, 0.35),
+            code_text: palette.colors.green_bright,
+            code_wash: palette.fills.secondary,
+
+            inverse: rgb(0x202227).into(),
+            on_inverse: rgb(0xF8F8F9).into(),
+
+            warning: palette.colors.orange,
+            success: palette.colors.green,
+            favorite: palette.colors.yellow,
+            danger: hsla(359.0 / 360.0, 1.0, 0.61, 1.0),
+            danger_soft: hsla(4.0 / 360.0, 0.55, 0.52, 0.10),
+        }
     }
 
     pub fn dark() -> Self {
-        dark::theme()
-    }
+        let palette = Palette::dark();
+        Self {
+            is_dark: true,
+            canvas: rgb(0x1A1A1A).into(),
+            sidebar: Hsla::from(rgb(0x181818)).opacity(0.92),
+            sidebar_drag_background: rgb(0x181818).into(),
+            sidebar_item_background: palette.fills.tertiary,
+            surface: rgb(0x1A1A1A).into(),
+            raised: rgb(0x232323).into(),
+            composer: rgb(0x212121).into(),
+            inset: rgb(0x151515).into(),
+            terminal: rgb(0x181818).into(),
+            overlay: palette.fills.quaternary,
+            overlay_strong: palette.fills.primary,
+            message_bubble_background: white().alpha(0.1),
+            transcript_background: white().alpha(0.02),
+            transcript_header_background: white().alpha(0.04),
 
+            border: palette.separators.standard,
+            border_strong: palette.separators.strong,
+            sidebar_border: hsla(126.93 / 360.0, 0.000_000_1, 0.16077, 1.0),
+
+            toolbar_button_bg: hsla(0.0, 0.0, 1.0, 0.06),
+            toolbar_button_border: hsla(0.0, 0.0, 0.72, 0.21),
+
+            text: palette.labels.primary,
+            text_secondary: palette.labels.secondary,
+            text_tertiary: palette.labels.tertiary,
+            text_ghost: palette.labels.quaternary,
+
+            accent: palette.colors.blue_deep,
+            resize_handle: palette.colors.blue_deep,
+            gauge: palette.colors.blue_deep,
+
+            selection: hsla(211.0 / 360.0, 1.0, 0.50, 0.55),
+            code_text: palette.colors.green_bright,
+            code_wash: palette.fills.secondary,
+
+            inverse: rgb(0xE7E9EC).into(),
+            on_inverse: rgb(0x17181C).into(),
+
+            warning: palette.colors.orange,
+            success: palette.colors.green,
+            favorite: palette.colors.yellow,
+            danger: palette.colors.red,
+            danger_soft: hsla(4.0 / 360.0, 0.55, 0.63, 0.10),
+        }
+    }
+}
+
+impl From<Theme> for UiColors {
     /// Project application styling into the colors shared by reusable controls.
-    pub fn ui_colors(self) -> UiColors {
-        UiColors {
-            raised: self.raised,
-            inset: self.inset,
-            overlay: self.overlay,
-            overlay_strong: self.overlay_strong,
-            border: self.border,
-            border_strong: self.border_strong,
-            text: self.text,
-            text_secondary: self.text_secondary,
-            text_tertiary: self.text_tertiary,
-            text_ghost: self.text_ghost,
-            accent: self.accent,
-            inverse: self.inverse,
-            on_inverse: self.on_inverse,
-            danger: self.danger,
-            danger_soft: self.danger_soft,
-            success: self.success,
-            warning: self.warning,
-            row_selection: self.sidebar_item_background,
-            control_fill: self.toolbar_button_bg,
-            control_border: self.toolbar_button_border,
+    fn from(theme: Theme) -> Self {
+        Self {
+            is_dark: theme.is_dark,
+            raised: theme.raised,
+            inset: theme.inset,
+            overlay: theme.overlay,
+            overlay_strong: theme.overlay_strong,
+            border: theme.border,
+            border_strong: theme.border_strong,
+            text: theme.text,
+            text_secondary: theme.text_secondary,
+            text_tertiary: theme.text_tertiary,
+            text_ghost: theme.text_ghost,
+            accent: theme.accent,
+            inverse: theme.inverse,
+            on_inverse: theme.on_inverse,
+            danger: theme.danger,
+            danger_soft: theme.danger_soft,
+            success: theme.success,
+            warning: theme.warning,
+            row_selection: theme.sidebar_item_background,
+            control_fill: theme.toolbar_button_bg,
+            control_border: theme.toolbar_button_border,
         }
     }
 }

@@ -2,36 +2,6 @@
 use super::*;
 use crate::composer_complete::CommandScope;
 
-pub(in crate::app) struct ComposerModel {
-    pub(in crate::app) drafts: ComposerDrafts,
-    pub(in crate::app) draft_store: ComposerDraftStore,
-    pub(in crate::app) draft_save_generation: u64,
-    pub(in crate::app) attachments: Vec<ComposerAttachment>,
-    pub(in crate::app) review_reply: Option<crate::model::ReviewReply>,
-    pub(in crate::app) sources: sources::ComposerSources,
-}
-
-#[derive(Clone, Debug)]
-pub(in crate::app) struct ComposerAttachment {
-    /// Materialized path on the daemon host. This is the only path sent to a
-    /// provider or persisted with a task.
-    pub(in crate::app) path: PathBuf,
-    /// Ephemeral decoded client image used only for an immediate preview after
-    /// upload. It is never persisted or sent to the daemon.
-    pub(in crate::app) client_preview_image: Option<Arc<image_preview::model::CachedImage>>,
-    /// What the submission sends: relative to the project root when the file
-    /// is inside it, absolute otherwise, directories with a trailing slash.
-    pub(in crate::app) mention: String,
-    /// Basename drawn on the chip.
-    pub(in crate::app) name: SharedString,
-    pub(in crate::app) is_dir: bool,
-    /// Whether the chip shows a thumbnail. Decided by extension at drop time
-    /// so render never touches the filesystem.
-    pub(in crate::app) is_image: bool,
-    /// Daemon-issued durable reference retained by task persistence.
-    pub(in crate::app) blob_reference: Option<String>,
-}
-
 /// One accepted composer submission. `prompt` preserves the composer and
 /// transcript syntax; provider-specific command syntax resolves only at the
 /// transport boundary. Presentation metadata keeps appended attachment
@@ -124,15 +94,10 @@ impl Michelle {
         if self.model_picker_has_no_providers() {
             return None;
         }
-        if self
-            .composer_model
-            .review_reply
-            .as_ref()
-            .is_some_and(|reply| {
-                self.selected_session()
-                    .is_none_or(|session| !session.accepts_review_reply(reply.thread))
-            })
-        {
+        if self.composer_draft.review_context().is_some_and(|reply| {
+            self.selected_session()
+                .is_none_or(|session| !session.accepts_review_reply(reply.thread))
+        }) {
             self.composer_ui
                 .input
                 .update(cx, |input, cx| input.set_content(prompt.to_owned(), cx));
@@ -145,8 +110,7 @@ impl Michelle {
                 .selected_session()
                 .is_some_and(|session| session.provider == ProviderKind::Codex)
             && self
-                .composer_model
-                .sources
+                .composer_sources
                 .slash_command_index
                 .iter()
                 .any(|command| command.name == "compact" && command.scope == CommandScope::Builtin)
@@ -157,7 +121,7 @@ impl Michelle {
                 .update(cx, |input, cx| input.clear(cx));
             return Some(ComposerSubmission::plain("/compact".to_owned()));
         }
-        for attachment in &self.composer_model.attachments {
+        for (_, attachment) in self.composer_draft.attachment_chips() {
             if let (Some(reference), Some(image)) = (
                 attachment.blob_reference.as_ref(),
                 attachment.client_preview_image.as_ref(),
@@ -166,19 +130,14 @@ impl Michelle {
                     .retain_preview(reference.clone(), image.clone());
             }
         }
-        let attachments = self
-            .composer_model
-            .attachments
-            .drain(..)
-            .map(MessageAttachment::from)
-            .collect::<Vec<_>>();
+        let attachments = self.composer_draft.take_attachments_for_submission();
         let mentions = attachments
             .iter()
             .map(|attachment| attachment.mention.clone())
             .collect::<Vec<_>>();
         let submission = merged_submission(prompt, &mentions)?;
         let display_content = (!attachments.is_empty()).then(|| prompt.trim().to_owned());
-        let review_reply = self.composer_model.review_reply.take();
+        let review_reply = self.composer_draft.take_review_context();
         self.discard_current_composer_draft(cx);
         Some(ComposerSubmission {
             prompt: submission,
@@ -224,7 +183,7 @@ impl Michelle {
                 let command = crate::composer_complete::parse_goal_submission(
                     session.provider,
                     prompt,
-                    &self.composer_model.sources.slash_command_index,
+                    &self.composer_sources.slash_command_index,
                 )?;
                 Some((session.id, command, session.thread_goal.clone()))
             })
@@ -291,7 +250,7 @@ impl Michelle {
             if !crate::composer_complete::is_fast_mode_toggle_submission(
                 session.provider,
                 prompt,
-                &self.composer_model.sources.slash_command_index,
+                &self.composer_sources.slash_command_index,
             ) {
                 return None;
             }
@@ -323,12 +282,8 @@ impl Michelle {
         submission: ComposerSubmission,
         cx: &mut Context<Self>,
     ) {
-        self.composer_model.review_reply = submission.review_reply;
-        self.composer_model.attachments = submission
-            .attachments
-            .into_iter()
-            .map(ComposerAttachment::from)
-            .collect();
+        self.composer_draft
+            .restore_submission_presentation(submission.attachments, submission.review_reply);
         let content = submission.display_content.unwrap_or(submission.prompt);
         self.composer_ui
             .input
@@ -393,8 +348,8 @@ impl Michelle {
                 // the text field is empty. Preserve the shortcut's
                 // previous no-op behavior until that draft is sent or
                 // cleared.
-                if self.composer_model.attachments.is_empty()
-                    && self.composer_model.review_reply.is_none()
+                if !self.composer_draft.has_attachments()
+                    && self.composer_draft.review_context().is_none()
                 {
                     self.steer_oldest_queued_message(cx);
                 }
@@ -405,7 +360,7 @@ impl Michelle {
             }
             ComposerEvent::Focus => {}
             ComposerEvent::BackspaceOnEmpty => {
-                if self.composer_model.attachments.pop().is_some() {
+                if self.composer_draft.undo_last_attachment() {
                     self.schedule_composer_draft_save(cx);
                     cx.notify();
                 }

@@ -690,7 +690,7 @@ impl Render for SidebarDrag {
                     },
                     ..Default::default()
                 },
-                &theme.ui_colors(),
+                &crate::ui::UiColors::from(theme),
             )
             .children(
                 preview
@@ -1425,10 +1425,10 @@ impl Michelle {
                     },
                     ..Default::default()
                 },
-                &theme.ui_colors(),
+                &crate::ui::UiColors::from(theme),
             )
         } else {
-            sidebar_section_header(label.clone(), &theme.ui_colors())
+            sidebar_section_header(label.clone(), &crate::ui::UiColors::from(theme))
                 .pl(px(4.0))
                 .id(SharedString::from(format!(
                     "sidebar-group-toggle-{group_key}"
@@ -1677,7 +1677,7 @@ impl Michelle {
                 .child(label.clone())
                 .into_any_element()
         };
-        let header = sidebar_section_header(title, &theme.ui_colors())
+        let header = sidebar_section_header(title, &crate::ui::UiColors::from(theme))
             .id(group_name.clone())
             .group(group_name.clone())
             .pl(px(4.0))
@@ -2299,7 +2299,7 @@ impl Michelle {
                 },
                 ..Default::default()
             },
-            &theme.ui_colors(),
+            &crate::ui::UiColors::from(theme),
         )
         .when(activity, |element| {
             element.h(px(SIDEBAR_ACTIVITY_ITEM_HEIGHT))
@@ -2540,7 +2540,7 @@ mod tests {
 
     impl Render for CollectionActivationHarness {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            sidebar_section_header("", &Theme::dark().ui_colors())
+            sidebar_section_header("", &crate::ui::UiColors::from(Theme::dark()))
                 .id("collection")
                 .w(px(120.0))
                 .track_focus(&self.focus)

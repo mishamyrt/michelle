@@ -72,18 +72,6 @@ fn default_computer_use_enabled() -> bool {
     false
 }
 
-fn default_content_font_size() -> f32 {
-    DEFAULT_CONTENT_FONT_SIZE
-}
-
-fn default_code_font_size() -> f32 {
-    DEFAULT_CODE_FONT_SIZE
-}
-
-fn default_render_math() -> bool {
-    true
-}
-
 fn default_provider() -> ProviderKind {
     ProviderKind::Codex
 }
@@ -382,24 +370,8 @@ pub struct PersistedState {
     pub last_context_window: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remembered_model_traits: Vec<RememberedModelTraits>,
-    #[serde(default)]
-    pub favorite_models: Vec<FavoriteModel>,
-    #[serde(default)]
-    pub theme: ThemePreference,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub theme_name: Option<String>,
-    #[serde(default)]
-    pub language: AppLanguage,
-    #[serde(default = "default_content_font_size", rename = "ui_font_size")]
-    pub content_font_size: f32,
-    #[serde(default = "default_code_font_size")]
-    pub code_font_size: f32,
-    #[serde(default = "default_render_math")]
-    pub render_math: bool,
-    #[serde(default)]
-    pub daemon_exposure: DaemonExposureSettings,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub open_in_app: Option<String>,
+    #[serde(flatten)]
+    pub app_settings: AppSettings,
     #[serde(default = "default_sidebar_visibility")]
     pub sidebar_visible: bool,
     #[serde(default = "default_right_panel_visibility")]
@@ -628,15 +600,7 @@ impl PersistedState {
             last_service_tier: None,
             last_context_window: None,
             remembered_model_traits: Vec::new(),
-            favorite_models: Vec::new(),
-            theme: ThemePreference::System,
-            theme_name: None,
-            language: AppLanguage::default(),
-            content_font_size: DEFAULT_CONTENT_FONT_SIZE,
-            code_font_size: DEFAULT_CODE_FONT_SIZE,
-            render_math: true,
-            daemon_exposure: DaemonExposureSettings::default(),
-            open_in_app: None,
+            app_settings: AppSettings::default(),
             sidebar_visible: true,
             right_panel_visible: false,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
@@ -759,20 +723,6 @@ impl PersistedState {
         self.daemon_settings_extra = settings.extra;
     }
 
-    fn app_settings(&self) -> AppSettings {
-        AppSettings {
-            favorite_models: self.favorite_models.clone(),
-            theme: self.theme,
-            theme_name: self.theme_name.clone(),
-            language: self.language,
-            content_font_size: self.content_font_size,
-            code_font_size: self.code_font_size,
-            render_math: self.render_math,
-            daemon_exposure: self.daemon_exposure.clone(),
-            open_in_app: self.open_in_app.clone(),
-        }
-    }
-
     fn app_state(&self) -> AppState {
         AppState {
             app_state_version: APP_STATE_VERSION,
@@ -805,15 +755,11 @@ impl PersistedState {
     }
 
     fn apply_app_settings(&mut self, settings: AppSettings) {
-        self.favorite_models = settings.favorite_models;
-        self.theme = settings.theme;
-        self.theme_name = settings.theme_name;
-        self.language = settings.language;
-        self.content_font_size = sanitized_content_font_size(settings.content_font_size);
-        self.code_font_size = sanitized_code_font_size(settings.code_font_size);
-        self.render_math = settings.render_math;
-        self.daemon_exposure = settings.daemon_exposure;
-        self.open_in_app = settings.open_in_app;
+        self.app_settings = AppSettings {
+            content_font_size: sanitized_content_font_size(settings.content_font_size),
+            code_font_size: sanitized_code_font_size(settings.code_font_size),
+            ..settings
+        };
     }
 
     fn apply_app_state(&mut self, app_state: AppState) {
@@ -1199,7 +1145,7 @@ impl StateStore {
         }
         state.migrate_loaded();
         if app_settings_missing {
-            let _ = self.write_app_settings(&state.app_settings());
+            let _ = self.write_app_settings(&state.app_settings);
         }
         if app_state_missing {
             let _ = self.write_app_state(&state.app_state());
@@ -1225,7 +1171,7 @@ impl StateStore {
 
     pub fn save(&self, state: &mut PersistedState) -> io::Result<()> {
         self.app_file_saves
-            .save(state.app_settings(), state.app_state())?;
+            .save(state.app_settings.clone(), state.app_state())?;
         if !self.task_state_loaded.load(Ordering::Acquire) {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,
@@ -1380,25 +1326,25 @@ mod tests {
         .unwrap();
         let mut state = PersistedState::empty();
         state.apply_app_settings(settings);
-        assert_eq!(state.content_font_size, 18.0);
-        assert_eq!(state.code_font_size, 11.0);
+        assert_eq!(state.app_settings.content_font_size, 18.0);
+        assert_eq!(state.app_settings.code_font_size, 11.0);
 
-        let saved = serde_json::to_value(state.app_settings()).unwrap();
+        let saved = serde_json::to_value(&state.app_settings).unwrap();
         assert_eq!(saved["ui_font_size"], 18.0);
         assert!(saved.get("content_font_size").is_none());
         let mut restored = PersistedState::empty();
         restored.apply_app_settings(serde_json::from_value(saved).unwrap());
-        assert_eq!(restored.content_font_size, 18.0);
-        assert_eq!(restored.code_font_size, 11.0);
-        assert_eq!(restored.theme, ThemePreference::Dark);
-        assert!(!restored.render_math);
+        assert_eq!(restored.app_settings.content_font_size, 18.0);
+        assert_eq!(restored.app_settings.code_font_size, 11.0);
+        assert_eq!(restored.app_settings.theme, ThemePreference::Dark);
+        assert!(!restored.app_settings.render_math);
 
         let legacy_state = serde_json::to_value(&state).unwrap();
         assert_eq!(legacy_state["ui_font_size"], 18.0);
         assert!(legacy_state.get("content_font_size").is_none());
         let restored: PersistedState = serde_json::from_value(legacy_state).unwrap();
-        assert_eq!(restored.content_font_size, 18.0);
-        assert_eq!(restored.code_font_size, 11.0);
+        assert_eq!(restored.app_settings.content_font_size, 18.0);
+        assert_eq!(restored.app_settings.code_font_size, 11.0);
     }
 
     #[test]
@@ -1412,8 +1358,8 @@ mod tests {
                 content_font_size: input,
                 ..AppSettings::default()
             });
-            assert_eq!(state.content_font_size, expected);
-            assert_eq!(state.code_font_size, 13.0);
+            assert_eq!(state.app_settings.content_font_size, expected);
+            assert_eq!(state.app_settings.code_font_size, 13.0);
         }
         for input in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             assert_eq!(sanitized_content_font_size(input), 14.0);
@@ -1430,9 +1376,12 @@ mod tests {
             serde_json::from_str(r#"{"theme":"light","theme_name":"custom.toml"}"#).unwrap();
         let mut state = PersistedState::empty();
         state.apply_app_settings(settings);
-        assert_eq!(state.theme, ThemePreference::Light);
-        assert_eq!(state.theme_name.as_deref(), Some("custom.toml"));
-        let serialized = serde_json::to_string(&state.app_settings()).unwrap();
+        assert_eq!(state.app_settings.theme, ThemePreference::Light);
+        assert_eq!(
+            state.app_settings.theme_name.as_deref(),
+            Some("custom.toml")
+        );
+        let serialized = serde_json::to_string(&state.app_settings).unwrap();
         let restored: AppSettings = serde_json::from_str(&serialized).unwrap();
         assert_eq!(restored.theme, ThemePreference::Light);
         assert_eq!(restored.theme_name.as_deref(), Some("custom.toml"));
@@ -1450,10 +1399,10 @@ mod tests {
         state.apply_app_settings(settings);
         state.apply_app_state(app_state);
 
-        assert_eq!(state.theme, ThemePreference::Dark);
+        assert_eq!(state.app_settings.theme, ThemePreference::Dark);
         assert_eq!(state.sidebar_width, 333.0);
         assert!(
-            serde_json::to_value(state.app_settings())
+            serde_json::to_value(&state.app_settings)
                 .unwrap()
                 .get("analytics_enabled")
                 .is_none()
@@ -1488,9 +1437,9 @@ mod tests {
         let defaults: AppSettings = serde_json::from_str("{}").unwrap();
         assert!(defaults.render_math);
         let mut state = PersistedState::empty();
-        assert!(state.render_math);
-        state.render_math = false;
-        let settings = serde_json::to_value(state.app_settings()).unwrap();
+        assert!(state.app_settings.render_math);
+        state.app_settings.render_math = false;
+        let settings = serde_json::to_value(&state.app_settings).unwrap();
         assert_eq!(settings["render_math"], false);
         assert!(
             serde_json::to_value(state.app_state())
@@ -1500,7 +1449,7 @@ mod tests {
         );
         let mut restored = PersistedState::empty();
         restored.apply_app_settings(serde_json::from_value(settings).unwrap());
-        assert!(!restored.render_math);
+        assert!(!restored.app_settings.render_math);
     }
 
     #[test]

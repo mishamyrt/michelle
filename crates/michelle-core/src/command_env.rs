@@ -1,5 +1,9 @@
 //! Process environment capture and provider-safe command spawning.
 
+pub(crate) mod acp;
+
+use anyhow::Context as _;
+
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -856,6 +860,27 @@ impl Drop for ShellEnvironmentCapture {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
     }
+}
+
+/// Empty, app-owned cwd for provider catalog subprocesses.
+///
+/// Agent CLIs may index their process cwd during startup. Launching a catalog
+/// from `$HOME` therefore makes a harmless session-list request recursively
+/// touch Desktop, Documents, Downloads, Photos, and other macOS TCC locations.
+/// Keeping discovery in an isolated temp directory prevents that implicit
+/// workspace scan; actual session loading still receives the selected cwd.
+pub(crate) fn catalog_working_directory() -> anyhow::Result<PathBuf> {
+    let directory = std::env::temp_dir().join(format!(
+        "michelle-provider-session-catalog-{}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&directory).with_context(|| {
+        format!(
+            "could not create provider-session catalog directory {}",
+            directory.display()
+        )
+    })?;
+    Ok(directory)
 }
 
 #[cfg(test)]

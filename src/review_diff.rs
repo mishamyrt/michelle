@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::md::highlight::{Carry, Lang, Token, lang_for_tag, tokenize_line};
+use crate::syntax::{Carry, Lang, Token, lang_for_tag, tokenize_line};
 
 const COLLAPSED_CONTEXT_LINES: usize = 3;
 const COLLAPSED_CONTEXT_THRESHOLD: usize = 1;
@@ -820,7 +820,7 @@ index 1111111..2222222 100644
             snapshot.lines[3]
                 .tokens
                 .iter()
-                .any(|token| token.class == crate::md::highlight::TokenClass::Keyword)
+                .any(|token| token.class == crate::syntax::TokenClass::Keyword)
         );
         assert_eq!((snapshot.additions, snapshot.deletions), (2, 1));
     }

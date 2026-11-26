@@ -6,7 +6,6 @@
 //! reasoning and provider-only tool records by construction.
 
 use std::collections::HashSet;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,27 +29,6 @@ use crate::model::{
 const MAX_CATALOG_PAGES: usize = 20;
 const MAX_CATALOG_WORKSPACES: usize = 100;
 const ACP_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
-
-/// Empty, app-owned cwd for provider catalog subprocesses.
-///
-/// Agent CLIs may index their process cwd during startup. Launching a catalog
-/// from `$HOME` therefore makes a harmless session-list request recursively
-/// touch Desktop, Documents, Downloads, Photos, and other macOS TCC locations.
-/// Keeping discovery in an isolated temp directory prevents that implicit
-/// workspace scan; actual session loading still receives the selected cwd.
-pub(crate) fn catalog_working_directory() -> anyhow::Result<PathBuf> {
-    let directory = std::env::temp_dir().join(format!(
-        "michelle-provider-session-catalog-{}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&directory).with_context(|| {
-        format!(
-            "could not create provider-session catalog directory {}",
-            directory.display()
-        )
-    })?;
-    Ok(directory)
-}
 
 fn initialize_request() -> InitializeRequest {
     InitializeRequest::new(ProtocolVersion::V1)
@@ -92,7 +70,11 @@ pub fn list_provider_sessions(
     if limit == 0 {
         return Ok(Vec::new());
     }
-    let agent = crate::driver::catalog_agent(provider, binary, &catalog_working_directory()?)?;
+    let agent = crate::command_env::acp::catalog_agent(
+        provider,
+        binary,
+        &crate::command_env::catalog_working_directory()?,
+    )?;
     let filters = if cwd_filters.is_empty() {
         vec![None]
     } else {
@@ -195,7 +177,7 @@ pub fn provider_session_history(
     if session_id.trim().is_empty() || visible_turn_limit == 0 {
         return Ok(ProviderSessionHistory::default());
     }
-    let agent = crate::driver::catalog_agent(provider, binary, cwd)?;
+    let agent = crate::command_env::acp::catalog_agent(provider, binary, cwd)?;
     let updates = Arc::new(Mutex::new(Vec::<Value>::new()));
     let captured = Arc::clone(&updates);
     let cwd = cwd.to_path_buf();
@@ -356,7 +338,7 @@ mod tests {
 
     #[test]
     fn catalog_processes_use_an_isolated_temp_working_directory() {
-        let directory = catalog_working_directory().unwrap();
+        let directory = crate::command_env::catalog_working_directory().unwrap();
         assert!(directory.starts_with(std::env::temp_dir()));
         assert!(directory.is_dir());
         if let Some(home) = dirs::home_dir() {

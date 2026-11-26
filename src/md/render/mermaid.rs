@@ -72,7 +72,7 @@ impl Key {
         }
         Self {
             source,
-            dark: palette.is_dark,
+            dark: palette.syntax.is_dark,
             text: rgba(palette.text),
             background: rgba(palette.inset),
             scale: scale.clamp(1.0, 3.0).to_bits(),

@@ -469,7 +469,7 @@ impl Michelle {
                     FormRow::new(tr!("settings.render_math"))
                         .description(tr!("settings.render_math_description"))
                         .control(
-                            Toggle::new("render-math-toggle", self.state.render_math)
+                            Toggle::new("render-math-toggle", self.state.app_settings.render_math)
                                 .on_change(cx, |this, enabled, _, cx| {
                                     this.set_render_math(enabled, cx)
                                 }),
@@ -492,12 +492,12 @@ impl Michelle {
                 )
                 .into_any_element();
         }
-        let enabled = self.state.daemon_exposure.enabled;
+        let enabled = self.state.app_settings.daemon_exposure.enabled;
         let pending = self.settings.daemon_reconfigure_pending;
         let fields_dirty = self.daemon_exposure_fields_dirty(cx);
-        let port = self.state.daemon_exposure.port;
+        let port = self.state.app_settings.daemon_exposure.port;
         let websocket_url = format!("ws://{}:{port}", self.settings.daemon_hostname);
-        let token = self.state.daemon_exposure.token.clone();
+        let token = self.state.app_settings.daemon_exposure.token.clone();
         let token_revealed = self.settings_ui.daemon_token_revealed;
         let compact_button = |id: &'static str, label: String| {
             Button::new(id, label)
@@ -760,8 +760,8 @@ impl Michelle {
     }
 
     fn render_appearance_settings(&self, cx: &mut Context<Self>) -> AnyElement {
-        let selected_scheme = self.state.theme;
-        let selected_language = self.state.language;
+        let selected_scheme = self.state.app_settings.theme;
+        let selected_language = self.state.app_settings.language;
         let weak = cx.entity().downgrade();
         let scheme_handle = self.menu_handle("color-scheme-selector", cx);
         let scheme_selector = Picker::new(
@@ -817,7 +817,7 @@ impl Michelle {
             .max_w(px(260.0))
         });
 
-        let selected_content_font_size = self.state.content_font_size;
+        let selected_content_font_size = self.state.app_settings.content_font_size;
         let weak = cx.entity().downgrade();
         let content_font_size_handle = self.menu_handle("content-font-size-selector", cx);
         let content_font_size_selector = Picker::new(
@@ -842,7 +842,7 @@ impl Michelle {
         )
         .w(px(116.0));
 
-        let selected_code_font_size = self.state.code_font_size;
+        let selected_code_font_size = self.state.app_settings.code_font_size;
         let weak = cx.entity().downgrade();
         let code_font_size_handle = self.menu_handle("code-font-size-selector", cx);
         let code_font_size_selector = Picker::new(

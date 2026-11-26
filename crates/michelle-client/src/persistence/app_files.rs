@@ -158,10 +158,14 @@ mod tests {
         let state_path = root.join("state.json");
         let (queue, writer) = AppFileWriter::channel(settings_path.clone(), state_path.clone());
         let mut state = PersistedState::empty();
-        queue.save(state.app_settings(), state.app_state()).unwrap();
-        state.render_math = false;
+        queue
+            .save(state.app_settings.clone(), state.app_state())
+            .unwrap();
+        state.app_settings.render_math = false;
         state.sidebar_width = 310.0;
-        queue.save(state.app_settings(), state.app_state()).unwrap();
+        queue
+            .save(state.app_settings.clone(), state.app_state())
+            .unwrap();
 
         assert!(!settings_path.exists());
         assert!(!state_path.exists());
@@ -172,7 +176,9 @@ mod tests {
         assert!(writer.updates.try_recv().is_err());
 
         // A newer snapshot also survives closure of the owner during shutdown.
-        queue.save(state.app_settings(), state.app_state()).unwrap();
+        queue
+            .save(state.app_settings.clone(), state.app_state())
+            .unwrap();
         let completed = queue.completed.clone();
         drop(queue);
         smol::block_on(writer.run());
@@ -195,12 +201,14 @@ mod tests {
         let (queue, mut writer) = AppFileWriter::channel(settings_path.clone(), state_path.clone());
         let mut state = PersistedState::empty();
         // Match the files initialized or read by StateStore at launch.
-        write_json_atomically(&settings_path, &state.app_settings()).unwrap();
+        write_json_atomically(&settings_path, &state.app_settings).unwrap();
         write_json_atomically(&state_path, &state.app_state()).unwrap();
         let settings_inode = std::fs::metadata(&settings_path).unwrap().ino();
         let state_inode = std::fs::metadata(&state_path).unwrap().ino();
 
-        queue.save(state.app_settings(), state.app_state()).unwrap();
+        queue
+            .save(state.app_settings.clone(), state.app_state())
+            .unwrap();
         writer
             .write(smol::block_on(writer.next()).unwrap())
             .unwrap();
@@ -211,7 +219,9 @@ mod tests {
         assert_eq!(std::fs::metadata(&state_path).unwrap().ino(), state_inode);
 
         state.sidebar_width = 310.0;
-        queue.save(state.app_settings(), state.app_state()).unwrap();
+        queue
+            .save(state.app_settings.clone(), state.app_state())
+            .unwrap();
         writer
             .write(smol::block_on(writer.next()).unwrap())
             .unwrap();
@@ -222,8 +232,10 @@ mod tests {
         let changed_state_inode = std::fs::metadata(&state_path).unwrap().ino();
         assert_ne!(changed_state_inode, state_inode);
 
-        state.render_math = false;
-        queue.save(state.app_settings(), state.app_state()).unwrap();
+        state.app_settings.render_math = false;
+        queue
+            .save(state.app_settings.clone(), state.app_state())
+            .unwrap();
         writer
             .write(smol::block_on(writer.next()).unwrap())
             .unwrap();
@@ -247,7 +259,9 @@ mod tests {
         let state_path = blocked.join("state.json");
         let (queue, writer) = AppFileWriter::channel(settings_path, state_path.clone());
         let mut state = PersistedState::empty();
-        queue.save(state.app_settings(), state.app_state()).unwrap();
+        queue
+            .save(state.app_settings.clone(), state.app_state())
+            .unwrap();
         assert!(smol::block_on(smol::future::poll_once(queue.wait())).is_none());
         let worker = std::thread::spawn(move || smol::block_on(writer.run()));
 
@@ -256,7 +270,9 @@ mod tests {
         assert!(!state_path.exists());
         std::fs::remove_file(&blocked).unwrap();
         state.sidebar_width = 310.0;
-        queue.save(state.app_settings(), state.app_state()).unwrap();
+        queue
+            .save(state.app_settings.clone(), state.app_state())
+            .unwrap();
         smol::block_on(queue.wait());
 
         assert!(queue.errors.try_recv().is_err());

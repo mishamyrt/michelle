@@ -23,7 +23,7 @@ impl Michelle {
         if let Err(error) = daemon.update_settings(state.daemon_settings()) {
             eprintln!("could not normalize daemon settings after migration: {error:#}");
         }
-        crate::i18n::set_language(state.language);
+        crate::i18n::set_language(state.app_settings.language);
         // Legacy UI rem dimensions stay fixed while content scales separately.
         window.set_rem_size(px(crate::ui::UI_REM_SIZE));
 
@@ -64,8 +64,8 @@ impl Michelle {
                 .clear_on_escape()
                 .placeholder(tr!("settings.search"))
         });
-        let daemon_port = state.daemon_exposure.port.to_string();
-        let daemon_origins = state.daemon_exposure.allowed_origins_text();
+        let daemon_port = state.app_settings.daemon_exposure.port.to_string();
+        let daemon_origins = state.app_settings.daemon_exposure.allowed_origins_text();
         let daemon_port_input = cx.new(|cx| {
             let mut input = TextInput::new(window, cx)
                 .select_all_on_focus_click()
@@ -144,7 +144,12 @@ impl Michelle {
                 window.display(cx).and_then(|display| display.uuid().ok()),
             ));
         }
-        crate::theme::apply_theme_preference(state.theme, &ThemeDefinition::default(), window, cx);
+        crate::theme::apply_theme_preference(
+            state.app_settings.theme,
+            &ThemeDefinition::default(),
+            window,
+            cx,
+        );
         crate::platform::set_sidebar_material_width(window, sidebar_width);
         let project_paths = state
             .projects
@@ -356,7 +361,7 @@ impl Michelle {
             }
 
             cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
-                if this.state.theme == ThemePreference::System {
+                if this.state.app_settings.theme == ThemePreference::System {
                     this.apply_theme(window, cx);
                     cx.notify();
                 }
@@ -426,21 +431,8 @@ impl Michelle {
             // A normal Cmd-Q waits briefly for this future, so even an edit
             // made inside the debounce window is durable before the process
             // exits. Filesystem work still stays off the UI thread.
-            cx.on_app_quit(|this, cx| {
-                this.capture_current_composer_draft(cx);
-                this.composer_model.draft_save_generation =
-                    this.composer_model.draft_save_generation.saturating_add(1);
-                let generation = this.composer_model.draft_save_generation;
-                let store = this.composer_model.draft_store.clone();
-                let drafts = this.composer_model.drafts.clone();
-                let save = cx
-                    .background_executor()
-                    .spawn(async move { store.save(drafts, generation) });
-                async move {
-                    let _ = save.await;
-                }
-            })
-            .detach();
+            cx.on_app_quit(|this, cx| this.flush_composer_draft(cx))
+                .detach();
 
             // Window-frame changes are only mirrored in memory; the quit save
             // is what lands the final position and size on disk.
@@ -848,23 +840,22 @@ impl Michelle {
                     drag_preview: Rc::default(),
                     reorder_animation: RefCell::new(None),
                 },
-                composer_model: composer::model::ComposerModel {
-                    drafts: composer_drafts,
-                    draft_store: composer_draft_store,
-                    draft_save_generation: 0,
-                    attachments: composer_attachments,
-                    review_reply: initial_review_reply,
-                    sources: composer::sources::ComposerSources {
-                        slash_commands: QueryCache::new(2 * MAX_CACHED_WORKSPACES),
-                        slash_command_index: Rc::new(Vec::new()),
-                        slash_command_index_key: None,
-                        slash_command_index_loading: false,
-                        mention_files: QueryCache::new(MAX_CACHED_WORKSPACES),
-                        mention_file_index: Rc::new(Vec::new()),
-                        mention_file_index_path: None,
-                        mention_file_index_loading: false,
-                        stale: false,
-                    },
+                composer_draft: composer::drafts::ComposerDraftState::new(
+                    composer_draft_store,
+                    composer_drafts,
+                    composer_attachments,
+                    initial_review_reply,
+                ),
+                composer_sources: composer::sources::ComposerSources {
+                    slash_commands: QueryCache::new(2 * MAX_CACHED_WORKSPACES),
+                    slash_command_index: Rc::new(Vec::new()),
+                    slash_command_index_key: None,
+                    slash_command_index_loading: false,
+                    mention_files: QueryCache::new(MAX_CACHED_WORKSPACES),
+                    mention_file_index: Rc::new(Vec::new()),
+                    mention_file_index_path: None,
+                    mention_file_index_loading: false,
+                    stale: false,
                 },
                 composer_ui: composer::ComposerUi {
                     input: composer,

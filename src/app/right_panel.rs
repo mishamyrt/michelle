@@ -471,7 +471,7 @@ fn render_diff_code_row_with_gutter(
 
 fn review_diff_flat_text(line: &crate::review_diff::Line, theme: &Theme) -> md::render::FlatText {
     let text = line.content.clone();
-    let palette = MarkdownPalette::from_theme(theme);
+    let syntax = crate::ui::syntax::SyntaxColors::from(crate::ui::UiColors::from(*theme));
     let code_font = font(md::render::MONO_FAMILY);
     let mut runs = Vec::with_capacity(line.tokens.len() * 2 + 1);
     let mut offset = 0;
@@ -491,7 +491,7 @@ fn review_diff_flat_text(line: &crate::review_diff::Line, theme: &Theme) -> md::
         if token.range.start > offset {
             push(token.range.start - offset, theme.text_secondary);
         }
-        push(token.range.len(), palette.token(token.class));
+        push(token.range.len(), syntax.color(token.class));
         offset = token.range.end;
     }
     if offset < text.len() {
@@ -759,7 +759,7 @@ fn visible_working_tree_entries(
     entries
 }
 
-/// The language name for a file, as understood by [`crate::md::highlight`].
+/// The language name for a file, as understood by [`crate::syntax`].
 /// Names the lexer does not know simply render unhighlighted.
 fn file_highlighter_language(relative_path: &str) -> &'static str {
     let path = Path::new(relative_path);
@@ -1327,7 +1327,7 @@ mod tests {
     /// monospace rather than silently looking broken.
     #[test]
     fn mapped_languages_resolve_in_the_in_house_lexer() {
-        use crate::md::highlight::{Lang, lang_for_tag};
+        use crate::syntax::{Lang, lang_for_tag};
 
         for (language, expected) in [
             ("rust", Some(Lang::Rust)),
@@ -1349,7 +1349,7 @@ mod tests {
 
     #[test]
     fn the_editor_lexer_colours_code_it_recognises() {
-        use crate::md::highlight::{Carry, Lang, TokenClass, tokenize_line};
+        use crate::syntax::{Carry, Lang, TokenClass, tokenize_line};
 
         let line = r#"export function Card({ title }: { title: string }) {"#;
         let spans = tokenize_line(Lang::Script, line, Carry::None)
@@ -1984,7 +1984,7 @@ impl Michelle {
         const GUTTER_PAD_RIGHT: f32 = 8.0;
         const CONTENT_PAD_TOP: f32 = 6.0;
 
-        let text_size = self.state.code_font_size;
+        let text_size = self.state.app_settings.code_font_size;
         let line_height = (text_size * 1.5).round();
 
         // An open find bar follows whichever file this body is showing; a
@@ -2133,10 +2133,13 @@ impl Michelle {
         let ctx = MarkdownCtx::new(
             format!("file-preview-{relative_path}"),
             &palette,
-            MarkdownMetrics::document(self.state.content_font_size, self.state.code_font_size),
+            MarkdownMetrics::document(
+                self.state.app_settings.content_font_size,
+                self.state.app_settings.code_font_size,
+            ),
             self.right_panel_ui.file_preview_selection.clone(),
         )
-        .with_math_enabled(self.state.render_math)
+        .with_math_enabled(self.state.app_settings.render_math)
         .with_math_context_menu(self.menu_handle("file-preview-math", cx))
         .with_link_handler(self.transcript_ui.markdown_link_handler.clone());
         let document = md::render::markdown(view, &ctx);
@@ -2607,7 +2610,7 @@ impl Michelle {
             return div().into_any_element();
         };
         let theme = Theme::current(cx);
-        let style = DiffRowStyle::review(self.state.code_font_size);
+        let style = DiffRowStyle::review(self.state.app_settings.code_font_size);
         // Chrome rows keep their gutters flush with the code rows'.
         let gutter_width = style.gutter_width();
 

@@ -7,6 +7,7 @@ pub mod icons;
 pub mod layout;
 pub mod prelude;
 pub mod primitives;
+pub(crate) mod syntax;
 pub mod tokens;
 mod ui_colors;
 

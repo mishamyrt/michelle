@@ -2663,7 +2663,7 @@ impl Michelle {
         crate::composer_complete::resolved_submission(
             provider,
             prompt,
-            &self.composer_model.sources.slash_command_index,
+            &self.composer_sources.slash_command_index,
         )
         .unwrap_or_else(|| prompt.to_owned())
     }
@@ -2673,7 +2673,7 @@ impl Michelle {
         crate::composer_complete::resolved_skill_submission(
             provider,
             prompt,
-            &self.composer_model.sources.slash_command_index,
+            &self.composer_sources.slash_command_index,
         )
         .unwrap_or_else(|| prompt.to_owned())
     }
@@ -3107,7 +3107,7 @@ impl Michelle {
         if std::mem::take(&mut self.right_panel_model.workspace_queries_stale) {
             self.invalidate_workspace_queries(cx);
         }
-        if std::mem::take(&mut self.composer_model.sources.stale) {
+        if std::mem::take(&mut self.composer_sources.stale) {
             self.refresh_composer_sources(cx);
         }
         self.maybe_refresh_background_work(cx);

@@ -34,18 +34,18 @@ use gpui::{
 };
 use regex::Regex;
 
-use super::highlight::{self, Lang, TokenClass};
 use super::mend::PENDING_LINK_URL;
 use super::parser::{Block, IncrementalParser, InlineRun, ListItem, TableAlign, TopBlock};
 use super::selection::{
     RegisteredText, SelectionRegistry, SelectionState, TextKey, line_range, word_range,
 };
 use super::veil::{RowVeil, apply_veil};
+use crate::syntax::{self, Lang};
 use crate::theme::Theme;
 use crate::ui::menu::{ContextMenuHandle, context_menu};
 use crate::ui::squircle::{SquircleExt, paint_fill as paint_squircle_fill, squircle_image};
 use crate::ui::tooltip::Tooltip;
-use crate::ui::{StyledTypography, TextStyle};
+use crate::ui::{StyledTypography, TextStyle, syntax::SyntaxColors};
 
 mod math_text;
 mod mermaid;
@@ -219,9 +219,7 @@ pub struct Palette {
     pub search_match: Hsla,
     pub active_search_match: Hsla,
     pub accent: Hsla,
-    pub added: Hsla,
-    pub removed: Hsla,
-    is_dark: bool,
+    syntax: SyntaxColors,
 }
 
 impl Palette {
@@ -258,34 +256,9 @@ impl Palette {
                 0.70
             }),
             accent: theme.accent,
-            added: theme.success,
-            removed: theme.danger,
-            is_dark: theme.is_dark,
+            syntax: crate::ui::UiColors::from(*theme).into(),
         }
     }
-
-    /// Token colors. Deliberately restrained: three hues plus muted comments,
-    /// so a code block still reads as part of a graphite transcript. Shared with
-    /// the code editor, so both surfaces colour code identically.
-    pub fn token(&self, class: TokenClass) -> Hsla {
-        let dark = self.is_dark;
-        match class {
-            TokenClass::Keyword => hue(dark, 0xC98BC0, 0x9A4B92),
-            TokenClass::Literal => hue(dark, 0xD9A05B, 0x9A6019),
-            TokenClass::String => hue(dark, 0x94C08A, 0x3F7A36),
-            TokenClass::Comment => self.ghost,
-            TokenClass::Number => hue(dark, 0xD9A05B, 0x9A6019),
-            TokenClass::Type => hue(dark, 0x8FB8D9, 0x2F6690),
-            TokenClass::Function => hue(dark, 0x8FB8D9, 0x2F6690),
-            TokenClass::Meta => self.tertiary,
-            TokenClass::Added => self.added,
-            TokenClass::Removed => self.removed,
-        }
-    }
-}
-
-fn hue(is_dark: bool, dark: u32, light: u32) -> Hsla {
-    gpui::rgb(if is_dark { dark } else { light }).into()
 }
 
 // ── Flattened inline text ──────────────────────────────────────────────────
@@ -1650,7 +1623,7 @@ fn render_code_block(language: Option<&str>, code: &str, ctx: &Ctx) -> AnyElemen
     // Tokenizing is the most expensive flatten in the document, so a settled
     // code block is exactly the case the cache exists for.
     let flat = ctx.flat(key.index, || {
-        let lang = language.and_then(highlight::lang_for_tag);
+        let lang = language.and_then(syntax::lang_for_tag);
         let mut code_font = font(MONO_FAMILY);
         code_font.weight = FontWeight::NORMAL;
         FlatText {
@@ -1825,7 +1798,7 @@ fn code_runs(code: &str, lang: Option<Lang>, code_font: &Font, palette: &Palette
         }
     };
 
-    let tokenized = lang.map(|lang| highlight::tokenize(lang, code));
+    let tokenized = lang.map(|lang| syntax::tokenize(lang, code));
     let lines = code.split('\n').collect::<Vec<_>>();
     for (index, line) in lines.iter().enumerate() {
         let tokens = tokenized
@@ -1836,7 +1809,11 @@ fn code_runs(code: &str, lang: Option<Lang>, code_font: &Font, palette: &Palette
         let mut cursor = 0;
         for token in tokens {
             push(&mut runs, token.range.start.saturating_sub(cursor), plain);
-            push(&mut runs, token.range.len(), palette.token(token.class));
+            push(
+                &mut runs,
+                token.range.len(),
+                palette.syntax.color(token.class),
+            );
             cursor = token.range.end;
         }
         push(&mut runs, line.len().saturating_sub(cursor), plain);

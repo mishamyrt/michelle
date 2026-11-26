@@ -1,7 +1,7 @@
 //! Searchable model menu; only visible rows are built.
 use gpui::{BoxShadow, Point};
 
-use super::model::{next_model_picker_highlight, visible_picker_rows};
+use super::model::next_model_picker_highlight;
 use super::*;
 use crate::ui::squircle::SquircleExt;
 use crate::ui::{
@@ -9,7 +9,6 @@ use crate::ui::{
     squircle::{SquircleStyled, squircle},
 };
 
-const ROW_HEIGHT: f32 = 28.0;
 const VISIBLE_MODELS: usize = 5;
 
 fn visible_row_count(rows: &[ModelPickerRow]) -> usize {
@@ -126,7 +125,7 @@ impl Michelle {
             .get()
             .filter(|index| *index < rows.len());
         let favorites = if handle.is_open() {
-            self.state.favorite_models.clone()
+            self.state.app_settings.favorite_models.clone()
         } else {
             Vec::new()
         };
@@ -382,56 +381,6 @@ impl Michelle {
         )
     }
 
-    pub(super) fn current_model_picker_rows(&self, cx: &App) -> Vec<ModelPickerRow> {
-        let locked = self
-            .selected_session()
-            .filter(|session| !session.messages.is_empty())
-            .map(|session| session.provider);
-        visible_picker_rows(
-            &self.settings.providers.probes,
-            &self.state.favorite_models,
-            &self.state.disabled_providers,
-            locked,
-            &self
-                .model_picker_ui
-                .search
-                .read(cx)
-                .content()
-                .trim()
-                .to_ascii_lowercase(),
-        )
-    }
-
-    pub(super) fn sync_model_picker_rows(&self, rows: &[ModelPickerRow]) {
-        let mut cached = self.model_picker_ui.rows.borrow_mut();
-        if cached.as_slice() == rows {
-            return;
-        }
-        let highlight = self
-            .model_picker_ui
-            .highlight
-            .get()
-            .and_then(|index| cached.get(index))
-            .and_then(|row| {
-                rows.iter()
-                    .position(|candidate| candidate.same_model_row(row))
-                    .or_else(|| rows.iter().position(|candidate| candidate.same_model(row)))
-            });
-        self.model_picker_ui.highlight.set(highlight);
-        *cached = Rc::new(rows.to_vec());
-        self.model_picker_ui
-            .list_state
-            .reset_with_uniform_height(rows.len(), px(ROW_HEIGHT));
-        if let Some(index) = self
-            .model_picker_ui
-            .highlight
-            .get()
-            .filter(|index| *index < rows.len())
-        {
-            self.model_picker_ui.list_state.scroll_to_reveal_item(index);
-        }
-    }
-
     fn move_model_picker_highlight(&mut self, key: &str, cx: &mut Context<Self>) {
         let rows = self.model_picker_ui.rows.borrow().clone();
         if let Some(index) =
@@ -453,32 +402,6 @@ impl Michelle {
                 window.on_next_frame(move |window, cx| window.focus(&focus, cx));
             });
         }
-    }
-
-    pub(super) fn reveal_selected_picker_model(&self) {
-        let session = self.selected_session();
-        let provider = session.map(|session| session.provider).unwrap_or_default();
-        let selected = session.and_then(|session| self.catalog_model_id_for_session(session));
-        let locked = session
-            .filter(|session| !session.messages.is_empty())
-            .map(|session| session.provider);
-        let rows = visible_picker_rows(
-            &self.settings.providers.probes,
-            &self.state.favorite_models,
-            &self.state.disabled_providers,
-            locked,
-            "",
-        );
-        self.sync_model_picker_rows(&rows);
-        let index = rows
-            .iter()
-            .position(|row| {
-                matches!(row,
-            ModelPickerRow::Model { provider: kind, model, .. }
-                if *kind == provider && selected == Some(model.id.as_str()))
-            })
-            .unwrap_or(0);
-        self.model_picker_ui.list_state.scroll_to_reveal_item(index);
     }
 
     fn choose_highlighted_model(&mut self, cx: &mut Context<Self>) {

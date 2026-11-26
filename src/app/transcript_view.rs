@@ -1137,13 +1137,16 @@ impl Michelle {
 
     /// Content metrics, independent of the window's fixed UI rem base.
     pub(super) fn content_markdown_metrics(&self, metrics: MarkdownMetrics) -> MarkdownMetrics {
-        metrics.scaled(self.state.content_font_size, self.state.code_font_size)
+        metrics.scaled(
+            self.state.app_settings.content_font_size,
+            self.state.app_settings.code_font_size,
+        )
     }
 
     /// Mono text scale for plain tool-output sections: the code font size
     /// itself, the way every dedicated code surface takes it.
     fn activity_mono_text(&self) -> (f32, f32) {
-        let size = self.state.code_font_size;
+        let size = self.state.app_settings.code_font_size;
         (size, (size * 1.5 * 2.0).round() / 2.0)
     }
 
@@ -1158,7 +1161,7 @@ impl Michelle {
         animate_streaming: bool,
     ) -> MarkdownCtx<'a> {
         MarkdownCtx::new(row, palette, metrics, self.transcript_ui.selection.clone())
-            .with_math_enabled(self.state.render_math)
+            .with_math_enabled(self.state.app_settings.render_math)
             .with_link_handler(self.transcript_ui.markdown_link_handler.clone())
             .with_streaming_animation(animate_streaming)
     }
@@ -2660,7 +2663,7 @@ impl Michelle {
                 index,
                 &format!("activity-diff-{id}"),
                 &self.transcript_ui.selection,
-                DiffRowStyle::activity(self.state.code_font_size),
+                DiffRowStyle::activity(self.state.app_settings.code_font_size),
                 theme,
             ),
         }
