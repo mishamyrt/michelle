@@ -1,3 +1,4 @@
+use super::state::MenuItems;
 use super::*;
 
 /// A zero-cost canvas that records its parent's bounds into the handle.
@@ -5,10 +6,19 @@ use super::*;
 /// `inset_0` rather than `size_full`: an absolutely positioned child sizes
 /// against its containing block, so `size_full` inside a padded trigger reports
 /// the *content* box and the menu ends up indented by the trigger's padding.
-fn trigger_bounds_probe(handle: &ContextMenuHandle) -> impl IntoElement {
+fn trigger_probe(
+    handle: &ContextMenuHandle,
+    item_builder: Option<std::rc::Weak<MenuItems>>,
+) -> impl IntoElement {
     let bounds = handle.trigger_bounds.clone();
+    let state = item_builder.as_ref().map(|_| handle.state.clone());
     canvas(
-        move |probe: Bounds<Pixels>, _, _| bounds.set(Some(probe)),
+        move |probe: Bounds<Pixels>, _, _| {
+            bounds.set(Some(probe));
+            if let Some(state) = state {
+                state.borrow_mut().item_builder = item_builder;
+            }
+        },
         |_, _, _, _| (),
     )
     .absolute()
@@ -40,7 +50,36 @@ pub(crate) fn dropdown_menu_with_enabled<E>(
     handle: &ContextMenuHandle,
     align: MenuAlign,
     enabled: bool,
-    items: Rc<dyn Fn(&mut App) -> Vec<MenuItem>>,
+    items: Rc<MenuItems>,
+) -> AnyElement
+where
+    E: ParentElement + Styled + InteractiveElement + IntoElement + 'static,
+{
+    dropdown_surface(trigger, id, handle, align, enabled, items, false)
+}
+
+/// A choice menu that uses AppKit when the trigger has a native window.
+pub fn native_dropdown_menu<E>(
+    trigger: E,
+    id: impl Into<ElementId>,
+    handle: &ContextMenuHandle,
+    align: MenuAlign,
+    items: impl Fn(&mut App) -> Vec<MenuItem> + 'static,
+) -> AnyElement
+where
+    E: ParentElement + Styled + InteractiveElement + IntoElement + 'static,
+{
+    dropdown_surface(trigger, id, handle, align, true, Rc::new(items), true)
+}
+
+fn dropdown_surface<E>(
+    trigger: E,
+    id: impl Into<ElementId>,
+    handle: &ContextMenuHandle,
+    align: MenuAlign,
+    enabled: bool,
+    items: Rc<MenuItems>,
+    native: bool,
 ) -> AnyElement
 where
     E: ParentElement + Styled + InteractiveElement + IntoElement + 'static,
@@ -52,6 +91,7 @@ where
         align,
         SurfaceFocus::Card,
         enabled,
+        native.then(|| items.clone()),
         move |handle| {
             MenuCard {
                 id: id.clone(),
@@ -86,6 +126,7 @@ where
         align,
         SurfaceFocus::Content,
         true,
+        None,
         move |handle| {
             PopoverCard {
                 handle: handle.clone(),
@@ -107,7 +148,7 @@ pub fn toggle_popover(
     window: &mut Window,
     cx: &mut App,
 ) {
-    toggle_menu(handle, align, SurfaceFocus::Content, window, cx);
+    toggle_menu(handle, align, SurfaceFocus::Content, None, window, cx);
 }
 
 /// Toggle a dropdown from a shortcut, giving its entries keyboard focus.
@@ -117,13 +158,22 @@ pub fn toggle_dropdown(
     window: &mut Window,
     cx: &mut App,
 ) {
-    toggle_menu(handle, align, SurfaceFocus::Card, window, cx);
+    let items = handle.item_builder();
+    toggle_menu(
+        handle,
+        align,
+        SurfaceFocus::Card,
+        items.as_deref(),
+        window,
+        cx,
+    );
 }
 
 fn toggle_menu(
     handle: &ContextMenuHandle,
     align: MenuAlign,
     focus_target: SurfaceFocus,
+    _native_items: Option<&MenuItems>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -139,6 +189,20 @@ fn toggle_menu(
     else {
         return;
     };
+    #[cfg(target_os = "macos")]
+    if let Some(builder) = _native_items {
+        let items = builder(cx);
+        if items.is_empty()
+            || super::native::show(
+                &items,
+                super::native::MenuPosition::Dropdown(anchor, align),
+                window,
+                cx,
+            )
+        {
+            return;
+        }
+    }
     open_menu(handle, anchor, focus_target, true, window, cx);
 }
 
@@ -150,6 +214,7 @@ fn anchored_surface<E>(
     align: MenuAlign,
     focus_target: SurfaceFocus,
     enabled: bool,
+    native_items: Option<Rc<MenuItems>>,
     card: impl Fn(&ContextMenuHandle) -> AnyElement + 'static,
 ) -> AnyElement
 where
@@ -157,30 +222,50 @@ where
 {
     let open_at = handle.state.borrow().open;
     let toggle_handle = handle.clone();
-    let key_handle = handle.clone();
-
-    let trigger = trigger
+    let mut trigger = trigger
         .relative()
         .track_focus(&handle.trigger_focus)
         .tab_index(0)
-        .child(trigger_bounds_probe(handle))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            if !enabled {
-                return;
-            }
-            toggle_anchored_surface(&toggle_handle, align, focus_target, window, cx);
-            cx.stop_propagation();
-        })
-        .on_key_down(move |event: &KeyDownEvent, window, cx| {
-            if enabled
-                && key_handle.trigger_focus.is_focused(window)
-                && !event.keystroke.modifiers.modified()
-                && matches!(event.keystroke.key.as_str(), "enter" | "space")
-            {
-                toggle_anchored_surface(&key_handle, align, focus_target, window, cx);
+        .child(trigger_probe(
+            handle,
+            native_items.as_ref().map(Rc::downgrade),
+        ));
+
+    if let Some(items) = native_items {
+        // Let GPUI clear the pressed state before AppKit starts tracking.
+        trigger.interactivity().on_click(move |_, window, cx| {
+            if enabled {
+                toggle_menu(
+                    &toggle_handle,
+                    align,
+                    focus_target,
+                    Some(items.as_ref()),
+                    window,
+                    cx,
+                );
                 cx.stop_propagation();
             }
         });
+    } else {
+        let key_handle = handle.clone();
+        trigger = trigger
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                if enabled {
+                    toggle_menu(&toggle_handle, align, focus_target, None, window, cx);
+                    cx.stop_propagation();
+                }
+            })
+            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                if enabled
+                    && key_handle.trigger_focus.is_focused(window)
+                    && !event.keystroke.modifiers.modified()
+                    && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                {
+                    toggle_menu(&key_handle, align, focus_target, None, window, cx);
+                    cx.stop_propagation();
+                }
+            });
+    }
 
     let Some(position) = open_at else {
         return trigger.into_any_element();
@@ -204,26 +289,6 @@ where
         .into_any_element()
 }
 
-fn toggle_anchored_surface(
-    handle: &ContextMenuHandle,
-    align: MenuAlign,
-    focus_target: SurfaceFocus,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    if handle.is_open() {
-        handle.close(window, cx);
-        window.refresh();
-        return;
-    }
-    let anchor = handle
-        .trigger_bounds
-        .get()
-        .map(|bounds| align.anchor_point(bounds, px(TRIGGER_GAP)))
-        .unwrap_or_else(|| window.mouse_position());
-    open_menu(handle, anchor, focus_target, true, window, cx);
-}
-
 /// Attach a context menu to `element`.
 ///
 /// `items` is called only when the menu opens, so building the item list — which
@@ -241,34 +306,24 @@ where
     let id: ElementId = id.into();
     let open_at = handle.state.borrow().open;
     let handle_for_down = handle.clone();
-    let items = Rc::new(items);
-    let items_for_down = items.clone();
+    let items: Rc<MenuItems> = Rc::new(items);
 
     let element = element
         .relative()
-        .child(trigger_bounds_probe(handle))
+        .child(trigger_probe(handle, Some(Rc::downgrade(&items))))
         .on_mouse_down(
             MouseButton::Right,
             move |event: &MouseDownEvent, window, cx| {
-                if handle_for_down
-                    .state
-                    .borrow()
-                    .pending_context_items
-                    .is_empty()
-                    && items_for_down(cx).is_empty()
-                {
-                    return;
-                }
-                open_menu(
-                    &handle_for_down,
+                if handle_for_down.show_context_menu(
                     event.position,
-                    SurfaceFocus::Card,
-                    false,
+                    true,
+                    items.as_ref(),
                     window,
                     cx,
-                );
-                cx.stop_propagation();
-                window.prevent_default();
+                ) {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }
             },
         );
 
@@ -285,7 +340,10 @@ where
                     .child(MenuCard {
                         id,
                         handle: handle.clone(),
-                        items,
+                        items: {
+                            let handle = handle.clone();
+                            Rc::new(move |_| handle.state.borrow().context_items.clone())
+                        },
                     }),
             )
             .with_priority(1),

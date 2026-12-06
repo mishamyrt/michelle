@@ -968,13 +968,14 @@ impl Michelle {
 
     pub(super) fn render_access_control(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::current(cx);
-        let selected_mode = self
-            .selected_session()
+        let session = self.selected_session();
+        let session_id = session.map(|session| session.id);
+        let selected_mode = session
             .map(|session| session.runtime_mode)
             .unwrap_or_default();
         let weak = cx.entity().downgrade();
         let handle = self.menu_handle("runtime-mode", cx);
-        dropdown_menu(
+        native_dropdown_menu(
             MenuChip::new("runtime-mode")
                 .text_style(TextStyle::SUBHEADLINE)
                 .icon(selected_mode.icon(), theme.text_secondary)
@@ -991,7 +992,11 @@ impl Michelle {
                         let weak = weak.clone();
                         let selected = option == selected_mode;
                         MenuItem::new(option.label(), move |_, cx| {
-                            let _ = weak.update(cx, |this, cx| this.set_runtime_mode(option, cx));
+                            let _ = weak.update(cx, |this, cx| {
+                                if this.state.selected_session == session_id {
+                                    this.set_runtime_mode(option, cx);
+                                }
+                            });
                         })
                         .selected(selected)
                         .tooltip(option.description())

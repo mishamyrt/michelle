@@ -1,12 +1,11 @@
 //! Context menus and dropdown menus.
 //!
-//! Both share one card and one dismissal model; they differ only in where they
-//! anchor — a context menu at the pointer, a dropdown under its trigger.
+//! Context menus and opt-in dropdowns use AppKit on macOS. The GPUI card
+//! anchors to the trigger for dropdowns and to the pointer for context menus.
 //!
 //! A menu is built lazily: the item list is only constructed once the menu
-//! actually opens, and while closed the wrapper contributes one `Rc<Cell>` read
-//! and no children. The open menu renders through `deferred(anchored(..))` so it
-//! escapes its row's clipping and paints above every sibling.
+//! actually opens. GPUI cards render through deferred drawing so they escape
+//! the row's clipping and paint above every sibling.
 //!
 //! Dismissal follows Zed's own context menus:
 //!
@@ -64,6 +63,8 @@ const PANEL_FIELD_CONTEXT: &str = "MichelleMenu > TextInput";
 use crate::ui::{TextStyle, UiColors};
 
 mod item;
+#[cfg(target_os = "macos")]
+mod native;
 mod placement;
 mod render;
 mod state;
@@ -76,7 +77,9 @@ pub use placement::MenuAlign;
 pub(crate) use state::window_menu_activity;
 pub use state::{ContextMenuHandle, init};
 pub(crate) use surface::dropdown_menu_with_enabled;
-pub use surface::{context_menu, dropdown_menu, popover, toggle_dropdown, toggle_popover};
+pub use surface::{
+    context_menu, dropdown_menu, native_dropdown_menu, popover, toggle_dropdown, toggle_popover,
+};
 
 use placement::FloatingSurface;
 use render::{MenuCard, PopoverCard};

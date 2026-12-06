@@ -13,6 +13,7 @@ use super::*;
 enum Surface {
     Popover,
     Dropdown,
+    NativeDropdown,
     Context,
 }
 
@@ -309,6 +310,13 @@ impl Render for Harness {
                     MenuAlign::BelowLeft,
                     |_| vec![MenuItem::new("Entry", |_, _| {}).tooltip("Description")],
                 ),
+                Surface::NativeDropdown => native_dropdown_menu(
+                    trigger.id("native-trigger"),
+                    "native-dropdown",
+                    &self.handle,
+                    MenuAlign::BelowLeft,
+                    |_| vec![MenuItem::new("Entry", |_, _| {})],
+                ),
                 Surface::Context => context_menu(trigger, "context", &self.handle, |_| {
                     vec![MenuItem::new("Entry", |_, _| {})]
                 }),
@@ -514,6 +522,45 @@ fn dropdown_shortcut_takes_focus_and_toggles(cx: &mut TestAppContext) {
     assert_eq!(handle.state.borrow().highlighted, Some(0));
     cx.update(|window, cx| toggle_dropdown(&handle, MenuAlign::AboveLeft, window, cx));
     assert!(!handle.is_open());
+}
+
+#[gpui::test]
+fn native_dropdown_registers_its_items_for_shortcuts(cx: &mut TestAppContext) {
+    let handle = cx.update(ContextMenuHandle::new);
+    let (_view, cx) = cx.add_window_view(|_, _| Harness {
+        handle: handle.clone(),
+        surface: Surface::NativeDropdown,
+    });
+
+    cx.update(|window, cx| {
+        let items = handle
+            .item_builder()
+            .expect("mounted trigger retains its items");
+        assert_eq!(items(cx).len(), 1);
+        toggle_dropdown(&handle, MenuAlign::BelowLeft, window, cx);
+        assert!(handle.is_open(), "headless windows use the GPUI fallback");
+    });
+}
+
+#[gpui::test]
+fn native_dropdown_opens_after_mouse_release(cx: &mut TestAppContext) {
+    let handle = cx.update(ContextMenuHandle::new);
+    let (_view, cx) = cx.add_window_view(|_, _| Harness {
+        handle: handle.clone(),
+        surface: Surface::NativeDropdown,
+    });
+    let trigger = point(px(10.0), px(10.0));
+    let outside = point(px(500.0), px(400.0));
+
+    cx.simulate_mouse_down(trigger, MouseButton::Left, Modifiers::none());
+    assert!(!handle.is_open());
+    cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
+    assert!(!handle.is_open());
+
+    cx.simulate_mouse_down(trigger, MouseButton::Left, Modifiers::none());
+    assert!(!handle.is_open());
+    cx.simulate_mouse_up(trigger, MouseButton::Left, Modifiers::none());
+    assert!(handle.is_open());
 }
 
 #[gpui::test]

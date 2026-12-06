@@ -1527,9 +1527,16 @@ impl Michelle {
             format!("project-collection-menu-{collection:?}"),
             &menu,
             move |_| {
+                let new_project = weak.clone();
                 let rename = weak.clone();
                 let remove = weak.clone();
                 vec![
+                    MenuItem::new(tr!("project.new_project"), move |_, cx| {
+                        let _ = new_project.update(cx, |this, cx| {
+                            this.add_project_to_sidebar_group(Some(id), cx);
+                        });
+                    })
+                    .icon("folder.badge.plus"),
                     MenuItem::new(tr!("common.rename"), move |window, cx| {
                         let _ = rename
                             .update(cx, |this, cx| this.begin_sidebar_rename(row, window, cx));

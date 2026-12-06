@@ -48,15 +48,7 @@ pub(super) struct MenuCard {
 impl RenderOnce for MenuCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiColors::current(cx);
-        let item_builder: Rc<dyn Fn(&mut App) -> Vec<MenuItem>> = {
-            let handle = self.handle.clone();
-            let base_items = self.items.clone();
-            Rc::new(move |cx| {
-                let mut items = handle.state.borrow().context_items.clone();
-                items.extend(base_items(cx));
-                items
-            })
-        };
+        let item_builder = self.items;
         let items = item_builder(cx);
         let focusable = focusable_indexes(&items);
         let columns = MenuColumns::for_items(&items);

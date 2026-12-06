@@ -309,7 +309,14 @@ impl Michelle {
                     .focus_visible(|style| style.border_color(accent))
                     .child(
                         canvas(
-                            move |bounds, _, _| control.place(bounds, &_label, activate.clone()),
+                            move |bounds, window, _| {
+                                control.place(
+                                    bounds,
+                                    window.content_mask().bounds,
+                                    &_label,
+                                    activate.clone(),
+                                );
+                            },
                             |_, _, _, _| {},
                         )
                         .size_full(),

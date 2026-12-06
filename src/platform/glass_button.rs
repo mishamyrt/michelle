@@ -348,6 +348,9 @@ impl GlassControl {
 
     fn set_allowed(&self, allowed: bool) {
         if self.allowed.replace(allowed) != allowed {
+            if !allowed {
+                self.placed.set(false);
+            }
             self.update_visibility();
         }
     }
@@ -359,7 +362,20 @@ impl GlassControl {
         }
     }
 
-    pub(crate) fn place(&self, bounds: Bounds<Pixels>, label: &SharedString, activate: Activation) {
+    pub(crate) fn place(
+        &self,
+        bounds: Bounds<Pixels>,
+        clip: Bounds<Pixels>,
+        label: &SharedString,
+        activate: Activation,
+    ) {
+        // The AppKit overlay sits outside GPUI's clip. Reveal the button only
+        // once its whole slot fits inside the sliding pane.
+        if !bounds.is_contained_within(&clip) {
+            self.placed.set(false);
+            self.update_visibility();
+            return;
+        }
         self.button.update(label, activate);
         self.place_view(bounds);
     }

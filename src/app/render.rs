@@ -310,7 +310,7 @@ impl Render for Michelle {
                 || image_preview.is_some()
                 || task_switcher.is_some();
             toolbar.update(modal, |control| match control {
-                Sidebar | NewChat => self.shell_ui.sidebar_visible && !panels.sidebar_sliding,
+                Sidebar | NewChat => panels.sidebar > 0.0,
                 ShowSidebar => !self.shell_ui.sidebar_visible,
                 OpenPanel => !self.shell_ui.right_panel_visible,
                 ClosePanel => self.shell_ui.right_panel_visible && !panels.right_panel_sliding,

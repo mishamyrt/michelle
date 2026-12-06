@@ -18,7 +18,7 @@ pub(crate) fn window_menu_activity(window: &Window, cx: &mut App) -> Rc<Cell<usi
     activity
 }
 
-struct OpenMenu {
+pub(super) struct OpenMenu {
     activity: Rc<Cell<usize>>,
     mounted: Cell<bool>,
 }
@@ -31,6 +31,23 @@ impl Drop for OpenMenu {
     }
 }
 
+impl OpenMenu {
+    pub(super) fn new(window: &Window, cx: &mut App) -> Self {
+        Self {
+            activity: window_menu_activity(window, cx),
+            mounted: Cell::new(false),
+        }
+    }
+
+    pub(super) fn mount(&self) {
+        if !self.mounted.replace(true) {
+            self.activity.set(self.activity.get() + 1);
+        }
+    }
+}
+
+pub(super) type MenuItems = dyn Fn(&mut App) -> Vec<MenuItem>;
+
 /// Where an open menu is anchored, in window coordinates.
 #[derive(Default)]
 pub(super) struct MenuState {
@@ -38,8 +55,11 @@ pub(super) struct MenuState {
     open_menu: Option<Rc<OpenMenu>>,
     /// A nested hit target can contribute actions to its ancestor's menu.
     /// Snapshot them on opening so streaming/reflow cannot retarget an action.
-    pub(super) pending_context_items: Vec<MenuItem>,
+    pending_context_items: Vec<MenuItem>,
     pub(super) context_items: Vec<MenuItem>,
+    /// The rendered trigger owns the builder. Keeping it weak avoids a cycle
+    /// when a builder captures the entity that owns this handle.
+    pub(super) item_builder: Option<Weak<MenuItems>>,
     /// Keyboard cursor over focusable entries.
     pub(super) highlighted: Option<usize>,
     pub(super) keyboard_navigation: bool,
@@ -106,6 +126,35 @@ impl ContextMenuHandle {
         self.state.borrow_mut().pending_context_items = items;
     }
 
+    pub(super) fn show_context_menu(
+        &self,
+        position: Point<Pixels>,
+        _pointer: bool,
+        builder: &MenuItems,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        let mut items = std::mem::take(&mut self.state.borrow_mut().pending_context_items);
+        items.extend(builder(cx));
+        if items.is_empty() {
+            return false;
+        }
+
+        #[cfg(target_os = "macos")]
+        if super::native::show(
+            &items,
+            super::native::MenuPosition::Context(position, _pointer),
+            window,
+            cx,
+        ) {
+            return true;
+        }
+
+        self.state.borrow_mut().context_items = items;
+        open_menu(self, position, SurfaceFocus::Card, false, window, cx);
+        true
+    }
+
     /// The card's focus handle, for content-focusing surfaces whose panel has
     /// no input of its own: focusing the card puts the menu key context on
     /// the dispatch path, which is what lets `escape` dismiss it.
@@ -119,14 +168,28 @@ impl ContextMenuHandle {
     }
 
     /// Opens a context menu from its trigger instead of a pointer event. The
-    /// card begins just under the row, avoiding an overlap with its focus ring.
+    /// menu begins just under the row, avoiding an overlap with its focus ring.
     pub fn open_context_menu(&self, window: &mut Window, cx: &mut App) {
         let position = self
             .trigger_bounds
             .get()
             .map(|bounds| Point::new(bounds.left() + px(8.0), bounds.bottom()))
             .unwrap_or_else(|| window.mouse_position());
-        open_menu(self, position, SurfaceFocus::Card, false, window, cx);
+        if let Some(builder) = self.item_builder() {
+            // A keyboard listener may still hold the entity that builds the items.
+            let handle = self.clone();
+            window.defer(cx, move |window, cx| {
+                handle.show_context_menu(position, false, builder.as_ref(), window, cx);
+            });
+        }
+    }
+
+    pub(super) fn item_builder(&self) -> Option<Rc<MenuItems>> {
+        self.state
+            .borrow()
+            .item_builder
+            .as_ref()
+            .and_then(Weak::upgrade)
     }
 
     pub fn close(&self, window: &mut Window, cx: &mut App) {
@@ -159,10 +222,8 @@ impl ContextMenuHandle {
                 };
                 let key = ("open-menu-card", menu.as_ptr() as usize);
                 window.use_keyed_state(key, cx, move |window, cx| {
-                    if let Some(menu) = menu.upgrade()
-                        && !menu.mounted.replace(true)
-                    {
-                        menu.activity.set(menu.activity.get() + 1);
+                    if let Some(menu) = menu.upgrade() {
+                        menu.mount();
                     }
                     let window_handle = window.window_handle();
                     cx.on_release(move |_, cx| {
@@ -221,13 +282,9 @@ impl ContextMenuHandle {
             let mut state = self.state.borrow_mut();
             let was_open = state.open.is_some();
             if !was_open {
-                state.open_menu = Some(Rc::new(OpenMenu {
-                    activity: window_menu_activity(window, cx),
-                    mounted: Cell::new(false),
-                }));
+                state.open_menu = Some(Rc::new(OpenMenu::new(window, cx)));
             }
             state.open = Some(position);
-            state.context_items = std::mem::take(&mut state.pending_context_items);
             state.highlighted = None;
             state.keyboard_navigation = false;
             state.active_submenu = None;

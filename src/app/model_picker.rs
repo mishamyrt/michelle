@@ -168,7 +168,7 @@ impl Michelle {
             .unwrap_or_else(|| "default".to_owned());
         let weak = cx.entity().downgrade();
         let handle = self.menu_handle("model-traits", cx);
-        Some(dropdown_menu(
+        Some(native_dropdown_menu(
             MenuChip::new("model-traits")
                 .text_style(TextStyle::SUBHEADLINE)
                 .when(fast, |trigger| trigger.icon("bolt", theme.text_secondary))
@@ -186,13 +186,17 @@ impl Michelle {
                         let effort = option.id;
                         let is_default = default_effort.as_deref() == Some(effort.as_str());
                         let selected = selected_effort.as_deref() == Some(effort.as_str());
-                        items.push(traits_choice(option.label, is_default, selected).on_click(
-                            move |_, cx| {
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.set_reasoning_effort(effort.clone(), cx);
-                                });
-                            },
-                        ));
+                        items.push(
+                            MenuItem::new(
+                                traits_choice_label(option.label, is_default),
+                                move |_, cx| {
+                                    let _ = weak.update(cx, |this, cx| {
+                                        this.set_reasoning_effort(effort.clone(), cx);
+                                    });
+                                },
+                            )
+                            .selected(selected),
+                        );
                     }
                 }
                 if !service_tiers.is_empty() {
@@ -202,29 +206,32 @@ impl Michelle {
                     items.push(MenuItem::Header(tr!("models.service_tier").into()));
                     let weak_standard = weak.clone();
                     items.push(
-                        traits_choice(
-                            tr!("models.standard"),
-                            default_tier == "default",
-                            selected_tier == "default",
+                        MenuItem::new(
+                            traits_choice_label(tr!("models.standard"), default_tier == "default"),
+                            move |_, cx| {
+                                let _ = weak_standard.update(cx, |this, cx| {
+                                    this.set_service_tier("default".to_owned(), cx);
+                                });
+                            },
                         )
-                        .on_click(move |_, cx| {
-                            let _ = weak_standard.update(cx, |this, cx| {
-                                this.set_service_tier("default".to_owned(), cx);
-                            });
-                        }),
+                        .selected(selected_tier == "default"),
                     );
                     for option in service_tiers.clone() {
                         let weak = weak.clone();
                         let tier = option.id;
                         let is_default = default_tier == tier;
                         let selected = selected_tier == tier;
-                        items.push(traits_choice(option.label, is_default, selected).on_click(
-                            move |_, cx| {
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.set_service_tier(tier.clone(), cx);
-                                });
-                            },
-                        ));
+                        items.push(
+                            MenuItem::new(
+                                traits_choice_label(option.label, is_default),
+                                move |_, cx| {
+                                    let _ = weak.update(cx, |this, cx| {
+                                        this.set_service_tier(tier.clone(), cx);
+                                    });
+                                },
+                            )
+                            .selected(selected),
+                        );
                     }
                 }
                 if !context_windows.is_empty() {
@@ -237,13 +244,17 @@ impl Michelle {
                         let window = option.id;
                         let is_default = default_window.as_deref() == Some(window.as_str());
                         let selected = selected_window.as_deref() == Some(window.as_str());
-                        items.push(traits_choice(option.label, is_default, selected).on_click(
-                            move |_, cx| {
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.set_context_window(window.clone(), cx);
-                                });
-                            },
-                        ));
+                        items.push(
+                            MenuItem::new(
+                                traits_choice_label(option.label, is_default),
+                                move |_, cx| {
+                                    let _ = weak.update(cx, |this, cx| {
+                                        this.set_context_window(window.clone(), cx);
+                                    });
+                                },
+                            )
+                            .selected(selected),
+                        );
                     }
                 }
                 items
@@ -526,31 +537,10 @@ pub(super) fn subscribe_search(search_input: &Entity<TextInput>, cx: &mut Contex
     .detach();
 }
 
-/// One choice in the model-traits menu: a label plus a badge marking the
-/// provider's own default, so the current selection and the default read apart.
-pub(in crate::app) fn traits_choice(label: String, is_default: bool, selected: bool) -> MenuItem {
-    MenuItem::custom(move |_, _| {
-        div()
-            .w(px(190.0))
-            .min_w_0()
-            .py(px(2.0))
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .child(div().min_w_0().flex_1().truncate().child(label.clone()))
-            .when(is_default, |element| {
-                element.child(
-                    div()
-                        .h(px(18.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .text_style(TextStyle::CAPTION_2.bold())
-                        .opacity(0.6)
-                        .child(tr!("common.default")),
-                )
-            })
-            .into_any_element()
-    })
-    .selected(selected)
+fn traits_choice_label(label: String, is_default: bool) -> String {
+    if is_default {
+        format!("{label} ({})", tr!("common.default"))
+    } else {
+        label
+    }
 }

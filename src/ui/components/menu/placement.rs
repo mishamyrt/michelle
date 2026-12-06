@@ -19,11 +19,11 @@ pub enum MenuAlign {
 }
 
 impl MenuAlign {
-    fn above(self) -> bool {
+    pub(super) fn above(self) -> bool {
         matches!(self, Self::AboveLeft | Self::AboveRight)
     }
 
-    fn right_aligned(self) -> bool {
+    pub(super) fn right_aligned(self) -> bool {
         matches!(self, Self::BelowRight | Self::AboveRight)
     }
 

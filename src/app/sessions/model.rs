@@ -269,6 +269,14 @@ impl Michelle {
     }
 
     pub(in crate::app) fn add_project(&mut self, cx: &mut Context<Self>) {
+        self.add_project_to_sidebar_group(None, cx);
+    }
+
+    pub(in crate::app) fn add_project_to_sidebar_group(
+        &mut self,
+        group: Option<Uuid>,
+        cx: &mut Context<Self>,
+    ) {
         if self.daemon.is_remote() {
             self.show_toast(tr!("errors.remote_project_picker"));
             cx.notify();
@@ -292,6 +300,10 @@ impl Michelle {
                     let project = Project::from_path(path);
                     let project_id = project.id;
                     this.state.projects.push(project);
+                    if let Some(group) = group {
+                        this.state
+                            .move_project_to_sidebar_group(project_id, Some(group));
+                    }
                     this.create_session_for(project_id, this.state.last_provider, cx);
                 });
             }
