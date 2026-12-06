@@ -1,5 +1,109 @@
 use gpui::Window;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClockFormat {
+    TwelveHour,
+    #[default]
+    TwentyFourHour,
+}
+
+impl gpui::Global for ClockFormat {}
+
+impl ClockFormat {
+    pub fn current(cx: &gpui::App) -> Self {
+        cx.try_global::<Self>().copied().unwrap_or_default()
+    }
+
+    pub fn pattern(self) -> &'static str {
+        match self {
+            Self::TwelveHour => "%-I:%M %p",
+            Self::TwentyFourHour => "%H:%M",
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn system_clock_format() -> ClockFormat {
+    use objc2::rc::autoreleasepool;
+    use objc2_foundation::{NSDateFormatter, NSDateFormatterStyle, NSLocale};
+
+    autoreleasepool(|_| {
+        let formatter = NSDateFormatter::new();
+        formatter.setLocale(Some(&NSLocale::autoupdatingCurrentLocale()));
+        formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+        let pattern = formatter.dateFormat().to_string();
+        if pattern.contains(['H', 'k']) {
+            ClockFormat::TwentyFourHour
+        } else {
+            ClockFormat::TwelveHour
+        }
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub fn system_clock_format() -> ClockFormat {
+    if std::env::var("XDG_CURRENT_DESKTOP")
+        .is_ok_and(|desktop| desktop.split(':').any(|name| name == "GNOME"))
+        && let Ok(output) = std::process::Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", "clock-format"])
+            .output()
+        && output.status.success()
+    {
+        match String::from_utf8_lossy(&output.stdout).trim() {
+            "'12h'" => return ClockFormat::TwelveHour,
+            "'24h'" => return ClockFormat::TwentyFourHour,
+            _ => {}
+        }
+    }
+
+    // Use LC_TIME without changing the process-wide locale.
+    unsafe {
+        let locale = libc::newlocale(libc::LC_TIME_MASK, c"".as_ptr(), std::ptr::null_mut());
+        if locale.is_null() {
+            return ClockFormat::default();
+        }
+        let pattern = std::ffi::CStr::from_ptr(libc::nl_langinfo_l(libc::T_FMT, locale)).to_bytes();
+        let twelve_hour = pattern
+            .windows(2)
+            .any(|part| matches!(part, b"%I" | b"%l" | b"%r"));
+        libc::freelocale(locale);
+        if twelve_hour {
+            ClockFormat::TwelveHour
+        } else {
+            ClockFormat::TwentyFourHour
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn system_clock_format() -> ClockFormat {
+    const LOCALE_SSHORTTIME: u32 = 0x79;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetLocaleInfoEx(name: *const u16, kind: u32, buffer: *mut u16, length: i32) -> i32;
+    }
+
+    let mut buffer = [0; 80];
+    let length = unsafe {
+        GetLocaleInfoEx(
+            std::ptr::null(),
+            LOCALE_SSHORTTIME,
+            buffer.as_mut_ptr(),
+            buffer.len() as i32,
+        )
+    };
+    if length > 0 && !buffer.contains(&(b'H' as u16)) && buffer.contains(&(b'h' as u16)) {
+        ClockFormat::TwelveHour
+    } else {
+        ClockFormat::TwentyFourHour
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+pub fn system_clock_format() -> ClockFormat {
+    ClockFormat::default()
+}
+
 #[cfg(target_os = "macos")]
 mod sidecar;
 #[cfg(target_os = "macos")]

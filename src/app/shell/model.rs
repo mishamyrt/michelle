@@ -12,6 +12,7 @@ pub(in crate::app) struct ShellModel {
     /// executor. Render only reads this; empty means not resolved yet (or
     /// nothing to offer) and hides the control.
     pub(in crate::app) open_in_apps: Rc<Vec<crate::platform::ExternalApp>>,
+    pub(in crate::app) clock_format_refresh: Option<gpui::Task<()>>,
     /// The unix second the pending time-label wake-up targets, or `None` when
     /// none is armed. See `schedule_time_label_wake`.
     pub(in crate::app) time_label_wake: Cell<Option<u64>>,
@@ -19,9 +20,27 @@ pub(in crate::app) struct ShellModel {
     pub(in crate::app) time_label_wake_generation: Cell<u64>,
 }
 
+impl Michelle {
+    pub(in crate::app) fn refresh_clock_format(&mut self, cx: &mut Context<Self>) {
+        self.shell_model.clock_format_refresh = Some(cx.spawn(async |this, cx| {
+            let format = cx
+                .background_executor()
+                .spawn(async { crate::platform::system_clock_format() })
+                .await;
+            let _ = this.update(cx, |_, cx| {
+                if crate::platform::ClockFormat::current(cx) != format {
+                    cx.set_global(format);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::app) enum PanelResizeTarget {
-    Sidebar,
+    SidebarNavigation,
+    SidebarThreads,
     RightPanel,
     FileTree,
 }
@@ -99,6 +118,77 @@ pub(in crate::app) fn widened_panel_width_for_review(panel_width: f32) -> f32 {
     .max(REVIEW_INITIAL_WIDTH)
 }
 
+pub(in crate::app) fn fitted_sidebar_navigation_width(total: f32, preferred: Option<f32>) -> f32 {
+    if total < SIDEBAR_MIN_WIDTH {
+        return total * SIDEBAR_NAVIGATION_MIN_WIDTH / SIDEBAR_MIN_WIDTH;
+    }
+    let previous_split = (total * 0.46).clamp(SIDEBAR_NAVIGATION_MIN_WIDTH, 238.0);
+    sanitize_panel_width(
+        preferred.unwrap_or(previous_split),
+        previous_split.max(total - SIDEBAR_THREADS_MAX_WIDTH),
+        SIDEBAR_NAVIGATION_MIN_WIDTH.max(total - SIDEBAR_THREADS_MAX_WIDTH),
+        SIDEBAR_NAVIGATION_MAX_WIDTH.min(total - SIDEBAR_THREADS_MIN_WIDTH),
+    )
+}
+
+pub(in crate::app) fn resized_sidebar_widths(
+    target: PanelResizeTarget,
+    total: f32,
+    navigation: f32,
+    requested: f32,
+    available: f32,
+) -> (f32, f32) {
+    let threads = total - navigation;
+    match target {
+        PanelResizeTarget::SidebarNavigation => {
+            let maximum = SIDEBAR_NAVIGATION_MAX_WIDTH.min(available - threads);
+            let width = requested.clamp(
+                SIDEBAR_NAVIGATION_MIN_WIDTH,
+                maximum.max(SIDEBAR_NAVIGATION_MIN_WIDTH),
+            );
+            (width + threads, width)
+        }
+        PanelResizeTarget::SidebarThreads => {
+            let maximum = SIDEBAR_THREADS_MAX_WIDTH.min(available - navigation);
+            let width = requested.clamp(
+                SIDEBAR_THREADS_MIN_WIDTH,
+                maximum.max(SIDEBAR_THREADS_MIN_WIDTH),
+            );
+            (navigation + width, navigation)
+        }
+        _ => unreachable!(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sidebar_widths_resize_independently_within_the_window() {
+        assert_eq!(fitted_sidebar_navigation_width(400.0, None), 184.0);
+        assert_eq!(fitted_sidebar_navigation_width(340.0, Some(250.0)), 164.0);
+
+        let (total, navigation) = resized_sidebar_widths(
+            PanelResizeTarget::SidebarNavigation,
+            440.0,
+            200.0,
+            260.0,
+            600.0,
+        );
+        assert_eq!((navigation, total - navigation), (260.0, 240.0));
+
+        let (total, navigation) = resized_sidebar_widths(
+            PanelResizeTarget::SidebarThreads,
+            total,
+            navigation,
+            400.0,
+            580.0,
+        );
+        assert_eq!((navigation, total - navigation), (260.0, 320.0));
+    }
+}
+
 pub(in crate::app) fn fitted_panel_widths(
     viewport_width: f32,
     sidebar_visible: bool,
@@ -119,7 +209,7 @@ pub(in crate::app) fn fitted_panel_widths(
     let mut sidebar = if sidebar_visible {
         sanitize_panel_width(
             sidebar_width,
-            DEFAULT_SIDEBAR_WIDTH,
+            DEFAULT_WORKSPACE_SIDEBAR_WIDTH,
             SIDEBAR_MIN_WIDTH,
             SIDEBAR_MAX_WIDTH,
         )
@@ -176,7 +266,33 @@ impl Michelle {
     /// stream events.
     pub(in crate::app) fn schedule_time_label_wake(&self, cx: &mut Context<Self>) {
         let now = unix_time();
-        let target = next_time_label_change(&self.state.sessions, now).map(|seconds| now + seconds);
+        let active_expired = self
+            .sidebar_model
+            .threads
+            .borrow()
+            .active_refresh_at
+            .is_some_and(|at| at <= now);
+        if active_expired {
+            self.sidebar_rows_cached();
+        }
+        let calendar_boundary = self
+            .sidebar_model
+            .thread_dates
+            .borrow()
+            .refresh_at
+            .filter(|at| *at > now);
+        let active_boundary = self
+            .sidebar_model
+            .threads
+            .borrow()
+            .active_refresh_at
+            .filter(|at| *at > now);
+        let target = next_time_label_change(&self.state.sessions, now)
+            .map(|seconds| now + seconds)
+            .into_iter()
+            .chain(calendar_boundary)
+            .chain(active_boundary)
+            .min();
         if self.shell_model.time_label_wake.get() == target {
             return;
         }

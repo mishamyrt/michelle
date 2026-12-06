@@ -103,7 +103,7 @@ impl Michelle {
         {
             return;
         }
-        self.reveal_sidebar_session(session_id);
+        self.show_sidebar_session(session_id, cx);
         let needs_hydration = self
             .state
             .sessions

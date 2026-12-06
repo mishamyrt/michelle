@@ -85,7 +85,7 @@ impl Michelle {
                 .clear_on_escape()
                 .placeholder(tr!("skills.search"))
         });
-        let session_rename_input = cx.new(|cx| TextInput::new(window, cx));
+        let rename_input = cx.new(|cx| TextInput::new(window, cx));
         let provider_path_input = cx.new(|cx| {
             TextInput::new(window, cx)
                 .select_all_on_focus_click()
@@ -102,26 +102,25 @@ impl Michelle {
         let workspace_client = michelle_client::WorkspaceClient::new(daemon.client());
         let (projectless_migrated, projectless_migration_error) =
             migrate_legacy_projectless_projects(&mut state, &workspace_client);
-        let projectless_save_error = projectless_migrated
+        let sidebar_order_initialized =
+            sidebar::model::initialize_sidebar_project_order(&mut state);
+        let startup_save_error = (projectless_migrated || sidebar_order_initialized)
             .then(|| store.save(&mut state).err())
             .flatten();
         let startup_toast = projectless_migration_error
             .map(|error| tr!("errors.move_projectless_task", error = error))
             .or_else(|| {
-                projectless_save_error
-                    .map(|error| tr!("errors.save_projectless_migration", error = error))
+                startup_save_error.map(|error| tr!("errors.save_local_state", error = error))
             });
         let sidebar_visible = state.sidebar_visible;
-        let sidebar_collapsed_groups = state
-            .sidebar_collapsed_projects
-            .iter()
-            .copied()
-            .map(SidebarGroup::Project)
-            .collect();
         let right_panel_visible = state.right_panel_visible;
         let sidebar_width = sanitize_panel_width(
-            state.sidebar_width,
-            DEFAULT_SIDEBAR_WIDTH,
+            if state.sidebar_width < SIDEBAR_MIN_WIDTH {
+                DEFAULT_WORKSPACE_SIDEBAR_WIDTH
+            } else {
+                state.sidebar_width
+            },
+            DEFAULT_WORKSPACE_SIDEBAR_WIDTH,
             SIDEBAR_MIN_WIDTH,
             SIDEBAR_MAX_WIDTH,
         );
@@ -375,6 +374,7 @@ impl Michelle {
 
             cx.observe_window_activation(window, |this: &mut Self, window, cx| {
                 if window.is_window_active() {
+                    this.refresh_clock_format(cx);
                     this.reload_clean_right_panel_file_editors(cx);
                     // The working tree and branch may have moved while another
                     // app had focus — a checkout in a terminal, an edit in an
@@ -514,19 +514,19 @@ impl Michelle {
             })
             .detach();
             cx.subscribe_in(
-                &session_rename_input,
+                &rename_input,
                 window,
                 |this: &mut Self, _, event: &InputEvent, window, cx| match event {
-                    InputEvent::Submit(_) => this.finish_session_rename(window, cx),
-                    InputEvent::Edited
-                        if this.sidebar_ui.session_rename.is_some()
-                            || this.sidebar_ui.project_group_rename.is_some() =>
-                    {
-                        cx.notify()
-                    }
+                    InputEvent::Submit(_) => this.finish_sidebar_rename(window, cx),
+                    InputEvent::Edited if this.sidebar_ui.rename_row.is_some() => cx.notify(),
                     _ => {}
                 },
             )
+            .detach();
+            let rename_focus = rename_input.read(cx).focus();
+            cx.on_blur(&rename_focus, window, |this, _, cx| {
+                this.commit_sidebar_rename(cx);
+            })
             .detach();
             cx.subscribe(
                 &usage_project_filter,
@@ -670,6 +670,7 @@ impl Michelle {
                 shell_ui: shell::ShellUi {
                     sidebar_visible,
                     sidebar_width,
+                    sidebar_navigation_width: state.sidebar_navigation_width,
                     right_panel_visible,
                     right_panel_width,
                     sidebar_slide: None,
@@ -695,6 +696,7 @@ impl Michelle {
                     home_directory,
                     projectless_root,
                     open_in_apps: Rc::new(Vec::new()),
+                    clock_format_refresh: None,
                     time_label_wake: Cell::new(None),
                     time_label_wake_generation: Cell::new(0),
                 },
@@ -815,25 +817,24 @@ impl Michelle {
                 sidebar_model: sidebar::model::SidebarModel {
                     rows_fingerprint: Cell::new(None),
                     rows_snapshot: RefCell::new(Rc::new(Vec::new())),
-                    activity_sessions: RefCell::new(Vec::new()),
+                    threads: RefCell::new(sidebar::model::SidebarThreads::default()),
+                    thread_dates: RefCell::new(sidebar::model::SidebarThreadDates::default()),
                     projectless_projects: RefCell::new(HashSet::new()),
                     session_moves: HashSet::new(),
-                    pending_session_drops: HashMap::new(),
                     header_task_counts: RefCell::new(HashMap::new()),
                 },
                 sidebar_ui: sidebar::SidebarUi {
+                    scope: sidebar::SidebarScope::Active,
+                    thread_list: ListState::new(0, ListAlignment::Top, px(256.0)),
+                    thread_scrollbar: ScrollbarState::new(),
+                    thread_row_cache: RefCell::new(Vec::new()),
                     onboarding_add_project_focus,
                     onboarding_projectless_focus,
 
-                    session_rename: None,
-                    project_group_rename: None,
+                    rename_row: None,
                     remove_project_dialog: None,
-                    session_rename_input,
-                    collapsed_groups: sidebar_collapsed_groups,
-                    project_reveal_counts: HashMap::new(),
+                    rename_input,
                     group_header_focuses: RefCell::new(HashMap::new()),
-                    project_pin_focuses: RefCell::new(HashMap::new()),
-                    show_more_focuses: RefCell::new(HashMap::new()),
                     list_state: sidebar_list_state,
                     scrollbar: ScrollbarState::new(),
                     row_cache: RefCell::new(Vec::new()),

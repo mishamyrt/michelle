@@ -185,9 +185,7 @@ impl Michelle {
         let projectless_selected = self.selected_project().is_some_and(Project::is_projectless);
         let projects = Rc::new(if handle.is_open() {
             let entries = visible_project_entries(
-                &self.state.projects,
-                &self.state.sidebar_project_groups,
-                selected_project,
+                &self.state,
                 self.project_picker_ui.search.read(cx).content(),
                 &mut self.project_picker.matcher.borrow_mut(),
             );
@@ -495,23 +493,25 @@ mod tests {
 
     #[test]
     fn project_picker_lists_the_current_project_first() {
-        let projects = vec![project("before.town"), project("wikis"), project("crow")];
+        let mut state = PersistedState::empty();
+        state.projects = vec![project("before.town"), project("wikis"), project("crow")];
+        state.selected_project = Some(state.projects[1].id);
         let mut matcher = Matcher::new(nucleo_matcher::Config::DEFAULT);
-        let entries =
-            visible_project_entries(&projects, &[], Some(projects[1].id), "", &mut matcher);
+        let entries = visible_project_entries(&state, "", &mut matcher);
         assert_eq!(names(&entries), vec!["wikis", "before.town", "crow"]);
     }
 
     #[test]
     fn project_picker_query_keeps_fuzzy_matches_best_first() {
-        let projects = vec![
+        let mut state = PersistedState::empty();
+        state.projects = vec![
             project("crow-companion"),
             project("speech-to-subtitle"),
             project("crow"),
             project("michelle-crow-sync"),
         ];
         let mut matcher = Matcher::new(nucleo_matcher::Config::DEFAULT);
-        let entries = visible_project_entries(&projects, &[], None, "  CROW ", &mut matcher);
+        let entries = visible_project_entries(&state, "  CROW ", &mut matcher);
         // Every match survives, the exact name ranks above its longer
         // namesakes, and the non-matching project is gone.
         assert_eq!(
@@ -519,26 +519,29 @@ mod tests {
             vec!["crow", "crow-companion", "michelle-crow-sync"]
         );
 
-        let entries = visible_project_entries(&projects, &[], None, "sts", &mut matcher);
+        let entries = visible_project_entries(&state, "sts", &mut matcher);
         assert_eq!(names(&entries), vec!["speech-to-subtitle"]);
 
-        assert!(visible_project_entries(&projects, &[], None, "zzz", &mut matcher).is_empty());
+        assert!(visible_project_entries(&state, "zzz", &mut matcher).is_empty());
     }
 
     #[test]
     fn project_picker_ties_keep_the_unfiltered_order() {
-        let projects = vec![project("alpha-one"), project("alpha-two")];
+        let mut state = PersistedState::empty();
+        state.projects = vec![project("alpha-one"), project("alpha-two")];
+        state.selected_project = Some(state.projects[1].id);
         let mut matcher = Matcher::new(nucleo_matcher::Config::DEFAULT);
         // The current project leads ties the same way it leads the full list.
-        let entries =
-            visible_project_entries(&projects, &[], Some(projects[1].id), "alpha", &mut matcher);
+        let entries = visible_project_entries(&state, "alpha", &mut matcher);
         assert_eq!(names(&entries), vec!["alpha-two", "alpha-one"]);
     }
 
     #[test]
     fn project_picker_matches_group_and_project_words() {
-        let projects = vec![project("frontend"), project("backend"), project("frontend")];
-        let mut groups = vec![SidebarProjectGroup {
+        let mut state = PersistedState::empty();
+        state.projects = vec![project("frontend"), project("backend"), project("frontend")];
+        let projects = &state.projects;
+        state.sidebar_project_groups = vec![SidebarProjectGroup {
             id: Uuid::new_v4(),
             name: "geoportal".into(),
             projects: vec![projects[0].id, projects[1].id],
@@ -547,11 +550,11 @@ mod tests {
         let mut matcher = Matcher::new(nucleo_matcher::Config::DEFAULT);
 
         for query in ["geo front", "FRONT GEO"] {
-            let entries = visible_project_entries(&projects, &groups, None, query, &mut matcher);
+            let entries = visible_project_entries(&state, query, &mut matcher);
             assert_eq!(entries[0].0, projects[0].id);
             assert_eq!(names(&entries), vec!["frontend"]);
             assert_eq!(
-                group_project_entries(entries, &groups),
+                group_project_entries(entries, &state.sidebar_project_groups),
                 vec![
                     ProjectPickerRow::Header("geoportal".into()),
                     ProjectPickerRow::Project(projects[0].id, "frontend".into()),
@@ -559,30 +562,32 @@ mod tests {
             );
         }
 
-        let entries = visible_project_entries(&projects, &groups, None, "geo", &mut matcher);
+        let entries = visible_project_entries(&state, "geo", &mut matcher);
         assert_eq!(names(&entries), vec!["backend", "frontend"]);
 
-        let entries = visible_project_entries(&projects, &groups, None, "frontend", &mut matcher);
+        let entries = visible_project_entries(&state, "frontend", &mut matcher);
         assert_eq!(entries.len(), 2);
         assert!(entries.iter().any(|(id, _)| *id == projects[2].id));
 
-        groups[0].name = "Maps".into();
-        assert!(
-            visible_project_entries(&projects, &groups, None, "geo front", &mut matcher).is_empty()
-        );
-        let entries = visible_project_entries(&projects, &groups, None, "maps front", &mut matcher);
-        assert_eq!(names(&entries), vec!["frontend"]);
+        state.sidebar_project_groups[0].name = "Maps".into();
+        let project_id = state.projects[0].id;
+        assert!(state.rename_project_for_display(project_id, "Browser"));
+        assert!(visible_project_entries(&state, "geo front", &mut matcher).is_empty());
+        let entries = visible_project_entries(&state, "maps browser", &mut matcher);
+        assert_eq!(entries, vec![(project_id, "Browser".into())]);
     }
 
     #[test]
     fn project_picker_groups_projects_and_skips_headers_for_actions() {
-        let projects = vec![
+        let mut state = PersistedState::empty();
+        state.projects = vec![
             project("loose"),
             project("web"),
             project("cli"),
             project("web"),
         ];
-        let groups = vec![
+        let projects = &state.projects;
+        state.sidebar_project_groups = vec![
             SidebarProjectGroup {
                 id: Uuid::new_v4(),
                 name: "Work".into(),
@@ -603,9 +608,10 @@ mod tests {
             },
         ];
         let mut matcher = Matcher::new(nucleo_matcher::Config::DEFAULT);
-        let entries =
-            visible_project_entries(&projects, &groups, Some(projects[2].id), "", &mut matcher);
-        let rows = group_project_entries(entries, &groups);
+        state.selected_project = Some(projects[2].id);
+        let groups = &state.sidebar_project_groups;
+        let entries = visible_project_entries(&state, "", &mut matcher);
+        let rows = group_project_entries(entries, groups);
         assert_eq!(
             rows,
             vec![
@@ -636,13 +642,13 @@ mod tests {
         assert_eq!(project_row_index(&rows, 4), None);
         assert_eq!(project_row_index(&rows, 5), None);
 
-        let entries = visible_project_entries(&projects, &groups, None, "loose", &mut matcher);
+        let entries = visible_project_entries(&state, "loose", &mut matcher);
         assert_eq!(
-            group_project_entries(entries, &groups),
+            group_project_entries(entries, groups),
             vec![ProjectPickerRow::Project(projects[0].id, "loose".into())]
         );
-        let entries = visible_project_entries(&projects, &groups, None, "missing", &mut matcher);
-        assert!(group_project_entries(entries, &groups).is_empty());
+        let entries = visible_project_entries(&state, "missing", &mut matcher);
+        assert!(group_project_entries(entries, groups).is_empty());
     }
 }
 

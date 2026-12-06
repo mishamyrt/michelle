@@ -80,6 +80,7 @@ pub(crate) const SYMBOLS: &[&str] = &[
     "text.badge.plus",
     "textformat",
     "textformat.abc",
+    "tray",
     "trash",
     "waveform",
     "wrench.and.screwdriver",

@@ -64,6 +64,10 @@ pub struct Theme {
 }
 
 impl Theme {
+    pub fn sidebar_thread_selection(&self) -> Hsla {
+        Palette::light().colors.blue_deep
+    }
+
     pub fn light() -> Self {
         let palette = Palette::light();
         Self {
@@ -118,11 +122,11 @@ impl Theme {
         let palette = Palette::dark();
         Self {
             is_dark: true,
-            canvas: rgb(0x1A1A1A).into(),
-            sidebar: Hsla::from(rgb(0x181818)).opacity(0.92),
+            canvas: rgb(0x1E1E1E).into(),
+            sidebar: Hsla::from(rgb(0x181818)).opacity(0.95),
             sidebar_drag_background: rgb(0x181818).into(),
             sidebar_item_background: palette.fills.tertiary,
-            surface: rgb(0x1A1A1A).into(),
+            surface: rgb(0x1E1E1E).into(),
             raised: rgb(0x232323).into(),
             composer: rgb(0x212121).into(),
             inset: rgb(0x151515).into(),

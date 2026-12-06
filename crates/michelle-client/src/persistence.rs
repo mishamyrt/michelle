@@ -39,7 +39,7 @@ const APP_STATE_VERSION: u32 = 1;
 pub const DEFAULT_SIDEBAR_WIDTH: f32 = 252.0;
 pub const DEFAULT_RIGHT_PANEL_WIDTH: f32 = 460.0;
 
-/// Direction of task history inside each sidebar project.
+/// Legacy preference retained when loading and saving desktop layouts.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SidebarOrdering {
@@ -320,6 +320,8 @@ struct AppState {
     right_panel_visible: bool,
     #[serde(default = "default_sidebar_width")]
     sidebar_width: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sidebar_navigation_width: Option<f32>,
     #[serde(default)]
     sidebar_ordering: SidebarOrdering,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -328,6 +330,8 @@ struct AppState {
     sidebar_project_order: Vec<Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     sidebar_project_groups: Vec<SidebarProjectGroup>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    project_display_names: HashMap<Uuid, String>,
     #[serde(default)]
     sidebar_projects_collapsed: bool,
     #[serde(default, skip_serializing_if = "HashSet::is_empty")]
@@ -378,6 +382,8 @@ pub struct PersistedState {
     pub right_panel_visible: bool,
     #[serde(default = "default_sidebar_width")]
     pub sidebar_width: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar_navigation_width: Option<f32>,
     #[serde(default)]
     pub sidebar_ordering: SidebarOrdering,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -386,6 +392,8 @@ pub struct PersistedState {
     pub sidebar_project_order: Vec<Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sidebar_project_groups: Vec<SidebarProjectGroup>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    project_display_names: HashMap<Uuid, String>,
     #[serde(default)]
     pub sidebar_projects_collapsed: bool,
     #[serde(default, skip_serializing_if = "HashSet::is_empty")]
@@ -421,6 +429,39 @@ pub struct PersistedState {
 }
 
 impl PersistedState {
+    pub fn project_name<'a>(&'a self, project: &'a Project) -> &'a str {
+        self.project_display_names
+            .get(&project.id)
+            .map_or(project.name.as_str(), String::as_str)
+    }
+
+    pub fn project_display_name(&self, project: &Project) -> String {
+        self.project_display_names
+            .get(&project.id)
+            .cloned()
+            .unwrap_or_else(|| project.display_name())
+    }
+
+    pub fn rename_project_for_display(&mut self, id: Uuid, name: &str) -> bool {
+        let name = name.trim();
+        let Some(project) = self
+            .projects
+            .iter()
+            .find(|project| project.id == id && !project.is_projectless())
+        else {
+            return false;
+        };
+        if name.is_empty() || self.project_name(project) == name {
+            return false;
+        }
+        if name == project.name {
+            self.project_display_names.remove(&id);
+        } else {
+            self.project_display_names.insert(id, name.to_owned());
+        }
+        true
+    }
+
     /// Remove the project, its chats, and their sidebar presentation.
     pub fn remove_sidebar_project(&mut self, id: Uuid) -> bool {
         if !self
@@ -437,6 +478,7 @@ impl PersistedState {
             .map(|session| session.id)
             .collect::<HashSet<_>>();
         self.projects.retain(|project| project.id != id);
+        self.project_display_names.remove(&id);
         self.sessions.retain(|session| session.project_id != id);
         self.dirty_sessions
             .retain(|session| !removed.contains(session));
@@ -604,10 +646,12 @@ impl PersistedState {
             sidebar_visible: true,
             right_panel_visible: false,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
+            sidebar_navigation_width: None,
             sidebar_ordering: SidebarOrdering::Newest,
             sidebar_session_order: Vec::new(),
             sidebar_project_order: Vec::new(),
             sidebar_project_groups: Vec::new(),
+            project_display_names: HashMap::new(),
             sidebar_projects_collapsed: false,
             sidebar_pinned_projects: HashSet::new(),
             sidebar_pinned_collapsed: false,
@@ -738,10 +782,12 @@ impl PersistedState {
             sidebar_visible: self.sidebar_visible,
             right_panel_visible: self.right_panel_visible,
             sidebar_width: self.sidebar_width,
+            sidebar_navigation_width: self.sidebar_navigation_width,
             sidebar_ordering: self.sidebar_ordering,
             sidebar_session_order: self.sidebar_session_order.clone(),
             sidebar_project_order: self.sidebar_project_order.clone(),
             sidebar_project_groups: self.sidebar_project_groups.clone(),
+            project_display_names: self.project_display_names.clone(),
             sidebar_projects_collapsed: self.sidebar_projects_collapsed,
             sidebar_pinned_projects: self.sidebar_pinned_projects.clone(),
             sidebar_pinned_collapsed: self.sidebar_pinned_collapsed,
@@ -775,10 +821,12 @@ impl PersistedState {
         self.sidebar_visible = app_state.sidebar_visible;
         self.right_panel_visible = app_state.right_panel_visible;
         self.sidebar_width = app_state.sidebar_width;
+        self.sidebar_navigation_width = app_state.sidebar_navigation_width;
         self.sidebar_ordering = app_state.sidebar_ordering;
         self.sidebar_session_order = app_state.sidebar_session_order;
         self.sidebar_project_order = app_state.sidebar_project_order;
         self.sidebar_project_groups = app_state.sidebar_project_groups;
+        self.project_display_names = app_state.project_display_names;
         self.sidebar_projects_collapsed = app_state.sidebar_projects_collapsed;
         self.sidebar_pinned_projects = app_state.sidebar_pinned_projects;
         self.sidebar_pinned_collapsed = app_state.sidebar_pinned_collapsed;
@@ -1169,9 +1217,13 @@ impl StateStore {
         }
     }
 
-    pub fn save(&self, state: &mut PersistedState) -> io::Result<()> {
+    pub fn save_app_files(&self, state: &PersistedState) -> io::Result<()> {
         self.app_file_saves
-            .save(state.app_settings.clone(), state.app_state())?;
+            .save(state.app_settings.clone(), state.app_state())
+    }
+
+    pub fn save(&self, state: &mut PersistedState) -> io::Result<()> {
+        self.save_app_files(state)?;
         if !self.task_state_loaded.load(Ordering::Acquire) {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,
@@ -1385,6 +1437,51 @@ mod tests {
         let restored: AppSettings = serde_json::from_str(&serialized).unwrap();
         assert_eq!(restored.theme, ThemePreference::Light);
         assert_eq!(restored.theme_name.as_deref(), Some("custom.toml"));
+    }
+
+    #[test]
+    fn sidebar_widths_round_trip_and_load_legacy_layouts() {
+        let legacy: AppState =
+            serde_json::from_str(r#"{"app_state_version":1,"sidebar_width":460.0}"#).unwrap();
+        let mut state = PersistedState::empty();
+        state.apply_app_state(legacy);
+        assert_eq!(state.sidebar_width, 460.0);
+        assert_eq!(state.sidebar_navigation_width, None);
+
+        state.sidebar_width = 530.0;
+        state.sidebar_navigation_width = Some(210.0);
+        let encoded = serde_json::to_string(&state.app_state()).unwrap();
+        let mut restored = PersistedState::empty();
+        restored.apply_app_state(serde_json::from_str(&encoded).unwrap());
+        assert_eq!(restored.sidebar_width, 530.0);
+        assert_eq!(restored.sidebar_navigation_width, Some(210.0));
+    }
+
+    #[test]
+    fn project_rename_only_changes_the_desktop_display_name() {
+        let path = PathBuf::from("/work/checkout");
+        let project = Project::from_path(path.clone());
+        let id = project.id;
+        let mut state = PersistedState::empty();
+        state.projects.push(project.clone());
+        assert_eq!(state.project_name(&project), "checkout");
+        assert!(!state.rename_project_for_display(id, " "));
+        assert!(!state.rename_project_for_display(Uuid::nil(), "Missing"));
+        assert!(state.rename_project_for_display(id, "  Work  "));
+        assert!(!state.rename_project_for_display(id, "Work"));
+        assert_eq!(state.projects[0].name, "checkout");
+        assert_eq!(state.projects[0].path, path);
+
+        let encoded = serde_json::to_string(&state.app_state()).unwrap();
+        let mut restored = PersistedState::empty();
+        restored.projects.push(project.clone());
+        restored.apply_app_state(serde_json::from_str(&encoded).unwrap());
+        assert_eq!(restored.project_name(&project), "Work");
+        assert!(restored.rename_project_for_display(id, "checkout"));
+        assert!(restored.project_display_names.is_empty());
+        assert!(restored.rename_project_for_display(id, "Work"));
+        assert!(restored.remove_sidebar_project(id));
+        assert!(restored.project_display_names.is_empty());
     }
 
     #[test]
@@ -1710,6 +1807,7 @@ mod tests {
     fn daemon_task_state_becomes_list_only_after_crossing_the_client_boundary() {
         let mut session = AgentSession::new(Uuid::new_v4(), ProviderKind::Codex);
         session.detail_loaded = false;
+        session.last_message_at = Some(120);
         assert!(
             session.has_started(),
             "a stored skeleton is visible history"
@@ -1733,6 +1831,7 @@ mod tests {
             "serde cannot carry the process-local skeleton marker"
         );
         restore_task_state_skeletons(&mut sessions);
+        assert_eq!(sessions[0].last_message_timestamp(), Some(120));
         assert!(!sessions[0].detail_loaded);
         assert!(sessions[0].has_started());
     }

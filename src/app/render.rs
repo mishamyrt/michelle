@@ -23,7 +23,7 @@ impl Michelle {
         target: PanelResizeTarget,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        div()
+        let handle = div()
             .id(id)
             .absolute()
             .top_0()
@@ -38,7 +38,41 @@ impl Michelle {
                 cx.listener(move |this, event, window, cx| {
                     this.begin_panel_resize(target, event, window, cx);
                 }),
-            )
+            );
+        handle.when(
+            matches!(
+                target,
+                PanelResizeTarget::SidebarNavigation | PanelResizeTarget::SidebarThreads
+            ),
+            |handle| {
+                let focus = self.transcript_control_focus(id, cx);
+                let accent = Theme::current(cx).accent;
+                handle
+                    .track_focus(&focus)
+                    .tab_index(0)
+                    .tab_stop(true)
+                    .focus_visible(|style| style.bg(accent.opacity(0.35)))
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                        if event.keystroke.modifiers.modified() {
+                            return;
+                        }
+                        let (total, _) = this.effective_panel_widths(window);
+                        let current = this.sidebar_column_width(target, total);
+                        let requested = match event.keystroke.key.as_str() {
+                            "left" => current - 12.0,
+                            "right" => current + 12.0,
+                            "home" => 0.0,
+                            "end" => SIDEBAR_MAX_WIDTH,
+                            _ => return,
+                        };
+                        if this.resize_sidebar_column(target, requested, window) {
+                            this.persist_panel_layout();
+                            cx.notify();
+                        }
+                        cx.stop_propagation();
+                    }))
+            },
+        )
     }
 }
 
@@ -286,6 +320,7 @@ impl Render for Michelle {
             .on_action(cx.listener(Self::cancel_task_switch_action))
             .on_action(cx.listener(Self::focus_composer_action))
             .on_action(cx.listener(Self::focus_sidebar_action))
+            .on_action(cx.listener(Self::focus_sidebar_projects_action))
             .on_action(cx.listener(Self::toggle_branch_picker_action))
             .on_action(cx.listener(Self::toggle_model_picker_action))
             .on_action(cx.listener(Self::toggle_model_traits_action))
@@ -366,7 +401,7 @@ impl Render for Michelle {
                     .when(self.shell_ui.sidebar_visible, |element| {
                         element.child(self.render_panel_resize_handle(
                             "sidebar-resize-handle",
-                            PanelResizeTarget::Sidebar,
+                            PanelResizeTarget::SidebarThreads,
                             cx,
                         ))
                     }),

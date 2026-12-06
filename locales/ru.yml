@@ -48,7 +48,7 @@ command_palette.copy_task_id: Скопировать ID задачи
 command_palette.copy_agent_cli_thread_id: Скопировать ID диалога в CLI агента
 command_palette.task_id_copied: ID задачи скопирован
 command_palette.agent_cli_thread_id_copied: ID диалога в CLI агента скопирован
-command_palette.collapse_sidebar_groups: Свернуть все группы боковой панели
+command_palette.collapse_sidebar_groups: Свернуть все папки боковой панели
 command_palette.show_sidebar: Показать боковую панель
 command_palette.hide_sidebar: Скрыть боковую панель
 command_palette.show_right_panel: Показать правую панель
@@ -232,22 +232,18 @@ session.new_task: Новая задача
 
 sidebar.search: Поиск
 sidebar.options: Настройки боковой панели
-sidebar.ordering: Порядок
-sidebar.ordering_newest: Сначала новые
-sidebar.ordering_oldest: Сначала старые
-sidebar.ordering_manual: Вручную
 sidebar.projects: Проекты
-sidebar.pinned: Закреплённые
-sidebar.activity: Активность
+sidebar.create_folder: Создать папку
+sidebar.new_folder: Новая папка
+sidebar.waiting_for_you: "Ждут ответа"
+sidebar.active: "Активные"
+sidebar.active_summary: "%{threads} · Ждут ответа: %{waiting}"
+sidebar.one_thread: "1 чат"
+sidebar.thread_count: "Чатов: %{count}"
 sidebar.status_unseen: Непросмотренный результат
-sidebar.pin_project: Закрепить проект
-sidebar.unpin_project: Открепить проект
 sidebar.chats: Чаты
-sidebar.new_group: Новая группа
-sidebar.new_group_name: Новая группа
 sidebar.remove_project_title: Удалить проект «%{name}»?
 sidebar.remove_project_description: Проект и все его задачи будут удалены из Michelle. Файлы проекта останутся на диске.
-sidebar.show_more: Показать ещё
 sidebar.working: "Работает %{elapsed}"
 sidebar.just_now: только что
 sidebar.minutes_ago: "%{count} мин"
@@ -298,6 +294,7 @@ session.revert_to_here_title: Вернуться к этому месту
 session.reverting_message: Откат сообщения…
 session.reverting_message_title: Откат сообщения…
 
+time.yesterday: Вчера
 time.yesterday_at: "Вчера в %{time}"
 time.weekday_at: "%{weekday}, %{time}"
 time.monday: Понедельник

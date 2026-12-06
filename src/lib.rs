@@ -196,6 +196,9 @@ pub fn run() {
             let system_icons = cx
                 .background_executor()
                 .spawn(async move { assets.prepare_system_icons() });
+            let clock_format = cx
+                .background_executor()
+                .spawn(async { crate::platform::system_clock_format() });
             // Linux uses this for Wayland app_id/X11 WM_CLASS and notification
             // attribution. Other platforms also benefit from one stable
             // process identity.
@@ -298,7 +301,9 @@ pub fn run() {
 
             cx.spawn(async move |cx| {
                 system_icons.await.expect("failed to load system icons");
+                let clock_format = clock_format.await;
                 cx.update(move |cx| {
+                    cx.set_global(clock_format);
                     let (window_bounds, display_id) = restored_window_placement(cx);
                     let window = cx
                         .open_window(

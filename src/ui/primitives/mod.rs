@@ -3,6 +3,7 @@ pub mod motion;
 mod scroll;
 pub mod scrollbar;
 mod spinner;
+pub(crate) use spinner::spinner_svg;
 pub mod squircle;
 pub mod timing;
 

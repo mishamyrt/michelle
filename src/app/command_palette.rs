@@ -986,7 +986,7 @@ impl Michelle {
                 (
                     project.id,
                     (
-                        project.display_name(),
+                        self.state.project_display_name(project),
                         project.path.to_string_lossy().into_owned(),
                     ),
                 )

@@ -10,7 +10,6 @@ use crate::ui::primitives::timing::TOOLTIP_SHOW_DELAY_MS;
 use crate::ui::squircle::{SquircleStyled, squircle};
 use crate::ui::toolbar::{ToolbarButton, toolbar_button_segment, toolbar_split_button};
 use crate::ui::{ActivationExt, IconButton, IconSize, StyledTypography, TabBar, TabItem, sf_icon};
-use michelle_client::persistence::SidebarProjectGroup;
 
 use super::background_work::{rendered_work_status_icon, work_status_icon};
 use super::presentation::project_label;
@@ -64,22 +63,23 @@ impl From<&AgentSession> for TaskIdentifiers {
 
 fn toolbar_project_name(
     session: Option<&AgentSession>,
-    projects: &[Project],
-    groups: &[SidebarProjectGroup],
+    state: &PersistedState,
     projectless_root: Option<&Path>,
 ) -> Option<String> {
     let session = session?;
-    let project = projects
+    let project = state
+        .projects
         .iter()
         .find(|project| project.id == session.project_id)?;
     if sidebar_project_is_projectless(project, projectless_root) {
         return None;
     }
-    let group = groups
+    let group = state
+        .sidebar_project_groups
         .iter()
         .find(|group| group.projects.contains(&project.id))
         .map(|group| group.name.as_str());
-    Some(project_label(&project.name, group))
+    Some(project_label(state.project_name(project), group))
 }
 
 impl Michelle {
@@ -95,8 +95,7 @@ impl Michelle {
             .unwrap_or_else(|| tr!("session.new_task"));
         let project_name = toolbar_project_name(
             session,
-            &self.state.projects,
-            &self.state.sidebar_project_groups,
+            &self.state,
             self.shell_model.projectless_root.as_deref(),
         );
         let agent_preset_label = session
@@ -611,16 +610,6 @@ impl Michelle {
                 )
             });
         let open_in = self.render_open_in_control(workspace_path, cx);
-        let compose_focus = self.transcript_control_focus("header-compose", cx);
-        let compose = ToolbarButton::new("header-compose", "square.and.pencil")
-            .track_focus(&compose_focus)
-            .tooltip(tr!("menu.new_task"))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                cx.stop_propagation();
-            })
-            .on_activation(cx, |this, window, cx| {
-                this.new_session_action(&NewSession, window, cx);
-            });
         let entries = Rc::new(entries);
         let weak = cx.entity().downgrade();
         let info = popover(
@@ -647,7 +636,6 @@ impl Michelle {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .child(compose)
             .children(open_in)
             .child(info)
             .into_any_element()
@@ -1487,44 +1475,43 @@ fn render_background_summary_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use michelle_client::persistence::SidebarProjectGroup;
 
     #[test]
     fn toolbar_project_name_uses_the_chat_project_and_omits_projectless_tasks() {
         let root = Path::new("/tmp/.michelle/projects");
-        let mut project = Project::from_path(PathBuf::from("/tmp/dev/dragon-game"));
-        project.name = "Dragon Game".into();
+        let project = Project::from_path(PathBuf::from("/tmp/dev/dragon-game"));
         let projectless = Project::from_path(root.join("2026-10-07/task"));
         let mut session = AgentSession::new(project.id, ProviderKind::Codex);
-        let projects = [project, projectless];
+        let mut state = PersistedState::empty();
+        state.projects = vec![project, projectless];
+        assert!(state.rename_project_for_display(session.project_id, "Dragon Game"));
 
         assert_eq!(
-            toolbar_project_name(Some(&session), &projects, &[], Some(root)),
+            toolbar_project_name(Some(&session), &state, Some(root)),
             Some("Dragon Game".into())
         );
-        let groups = [SidebarProjectGroup {
+        state.sidebar_project_groups = vec![SidebarProjectGroup {
             id: Uuid::new_v4(),
             name: "OSS".into(),
-            projects: projects.iter().map(|project| project.id).collect(),
+            projects: state.projects.iter().map(|project| project.id).collect(),
             collapsed: true,
         }];
         assert_eq!(
-            toolbar_project_name(Some(&session), &projects, &groups, Some(root)),
+            toolbar_project_name(Some(&session), &state, Some(root)),
             Some("OSS • Dragon Game".into())
         );
-        session.project_id = projects[1].id;
+        session.project_id = state.projects[1].id;
         assert_eq!(
-            toolbar_project_name(Some(&session), &projects, &groups, Some(root)),
+            toolbar_project_name(Some(&session), &state, Some(root)),
             None
         );
         session.project_id = Uuid::nil();
         assert_eq!(
-            toolbar_project_name(Some(&session), &projects, &groups, Some(root)),
+            toolbar_project_name(Some(&session), &state, Some(root)),
             None
         );
-        assert_eq!(
-            toolbar_project_name(None, &projects, &groups, Some(root)),
-            None
-        );
+        assert_eq!(toolbar_project_name(None, &state, Some(root)), None);
     }
 
     #[test]

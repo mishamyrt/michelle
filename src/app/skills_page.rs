@@ -478,6 +478,20 @@ impl Michelle {
 
     // ── List rows ──────────────────────────────────────────────────────────
 
+    fn skill_project_name<'a>(&'a self, skill: &'a SkillEntry) -> Option<&'a str> {
+        let key = skill.project.as_deref()?;
+        let root = Path::new(key);
+        Some(
+            self.state
+                .projects
+                .iter()
+                .find(|project| project.path == root)
+                .map(|project| self.state.project_name(project))
+                .or_else(|| root.file_name().and_then(|name| name.to_str()))
+                .unwrap_or(key),
+        )
+    }
+
     /// Catalog indices the query and source filter leave visible, in catalog
     /// order. A grouped skill passes a source filter when any of its copies
     /// lives in that source's tree.
@@ -492,7 +506,11 @@ impl Michelle {
                         .installs
                         .iter()
                         .any(|install| install.source == filter)
-                }) && (query.is_empty() || skill_matches(skill, query))
+                }) && (query.is_empty()
+                    || skill_matches(skill, query)
+                    || self
+                        .skill_project_name(skill)
+                        .is_some_and(|name| name.to_lowercase().contains(query)))
             })
             .map(|(index, _)| index)
             .collect()
@@ -518,10 +536,10 @@ impl Michelle {
                     backfill_section_count(&mut rows, start);
                 }
                 section_start = Some(rows.len());
-                let label = SharedString::from(match &skill.project {
-                    Some(project) => project.clone(),
-                    None => tr!("skills.section_user"),
-                });
+                let label = self
+                    .skill_project_name(skill)
+                    .map(SharedString::from)
+                    .unwrap_or_else(|| tr!("skills.section_user").into());
                 rows.push(SkillsRow::Section { label, count: 0 });
             }
             rows.push(SkillsRow::Skill {
@@ -728,7 +746,7 @@ impl Michelle {
         let enabled = skill.enabled;
         let armed = self.skills_ui.delete_arming.as_ref() == Some(&dir);
 
-        let scope_caption = match &skill.project {
+        let scope_caption = match self.skill_project_name(skill) {
             Some(project) => tr!("skills.scope_in_project", project = project),
             None => tr!("skills.scope_user_detail"),
         };

@@ -25,7 +25,7 @@ pub fn format_tokens(tokens: u64) -> String {
     }
 }
 
-pub fn reset_label(resets_at: i64, now: i64) -> String {
+pub fn reset_label(resets_at: i64, now: i64, clock_format: &str) -> String {
     let delta = resets_at - now;
     if delta <= 0 {
         return tr!("usage.resets_soon");
@@ -47,14 +47,15 @@ pub fn reset_label(resets_at: i64, now: i64) -> String {
     }
     use chrono::TimeZone as _;
     match chrono::Local.timestamp_opt(resets_at, 0) {
-        chrono::LocalResult::Single(date) if crate::i18n::is_russian() => tr!(
-            "usage.resets_date",
-            date = date.format("%d.%m %H:%M").to_string()
-        ),
-        chrono::LocalResult::Single(date) => tr!(
-            "usage.resets_date",
-            date = date.format("%a %-I:%M %p").to_string()
-        ),
+        chrono::LocalResult::Single(date) => {
+            let day = date.format(if crate::i18n::is_russian() {
+                "%d.%m"
+            } else {
+                "%a"
+            });
+            let time = date.format(clock_format);
+            tr!("usage.resets_date", date = format!("{day} {time}"))
+        }
         _ => tr!("usage.resets_soon"),
     }
 }

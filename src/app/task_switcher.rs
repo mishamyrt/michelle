@@ -480,7 +480,7 @@ impl Michelle {
             .projects
             .iter()
             .find(|project| project.id == session.project_id)
-            .map(Project::display_name)
+            .map(|project| self.state.project_display_name(project))
             .unwrap_or_else(|| tr!("sidebar.unknown_project"));
         let branch = task_switcher_branch(&session.workspace).map(SharedString::from);
         let timestamp = session.last_reply_at.unwrap_or(session.created_at);

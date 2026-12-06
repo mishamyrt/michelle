@@ -1127,7 +1127,10 @@ impl StateStore {
         let mut sessions = connection
             .prepare(
                 "SELECT id, project_id, title, auto_title, provider, model, status,
-                        created_at, updated_at, last_reply_at
+                        created_at, updated_at, last_reply_at,
+                        (SELECT messages.created_at FROM messages
+                         WHERE messages.session_id = sessions.id
+                         ORDER BY messages.position DESC LIMIT 1)
                  FROM sessions ORDER BY updated_at",
             )
             .map_err(to_io_error)?;
@@ -1145,6 +1148,7 @@ impl StateStore {
                     row.get::<_, i64>(7)?,
                     row.get::<_, i64>(8)?,
                     row.get::<_, Option<i64>>(9)?,
+                    row.get::<_, Option<i64>>(10)?,
                 ))
             })
             .map_err(to_io_error)?
@@ -1490,6 +1494,7 @@ type SessionColumns = (
     i64,
     i64,
     Option<i64>,
+    Option<i64>,
 );
 
 /// Builds a list-only session from its columns. `messages`,
@@ -1509,6 +1514,7 @@ fn session_skeleton(row: SessionColumns) -> Option<AgentSession> {
         created_at,
         updated_at,
         last_reply_at,
+        last_message_at,
     ) = row;
     Some(AgentSession {
         id: Uuid::parse_str(&id).ok()?,
@@ -1528,6 +1534,7 @@ fn session_skeleton(row: SessionColumns) -> Option<AgentSession> {
         created_at: created_at as u64,
         updated_at: updated_at as u64,
         last_reply_at: last_reply_at.map(|at| at as u64),
+        last_message_at: last_message_at.and_then(|at| u64::try_from(at).ok()),
         provider_cursor: None,
         available_commands: Vec::new(),
         thread_goal: None,
@@ -2136,6 +2143,8 @@ mod tests {
         };
         state.sessions[0].begin_turn("Ask");
         let message_id = state.sessions[0].push_message(MessageRole::Assistant, "an answer");
+        let last_message_at = 1_700_000_000;
+        state.sessions[0].messages.last_mut().unwrap().created_at = last_message_at;
         let dismissed = crate::model::ReviewThreadRef {
             message_id,
             finding_index: 1,
@@ -2155,6 +2164,8 @@ mod tests {
         assert_eq!(session.display_title(), "Investigate");
         assert_eq!(session.id, id);
         assert!(session.last_reply_at.is_some());
+        assert_ne!(session.last_reply_at, Some(last_message_at));
+        assert_eq!(session.last_message_timestamp(), Some(last_message_at));
         // ...and none of what it does not.
         assert!(!session.detail_loaded);
         assert!(session.messages.is_empty());
@@ -2167,6 +2178,7 @@ mod tests {
         reopened.hydrate(&mut restored.sessions[0]).unwrap();
         let session = &restored.sessions[0];
         assert!(session.detail_loaded);
+        assert_eq!(session.last_message_timestamp(), Some(last_message_at));
         assert_eq!(session.turns.len(), 1);
         assert!(session.dismissed_review_findings.contains(&dismissed));
         assert_eq!(

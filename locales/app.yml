@@ -96,7 +96,7 @@ command_palette.task_id_copied:
 command_palette.agent_cli_thread_id_copied:
   en: Agent CLI thread ID copied
 command_palette.collapse_sidebar_groups:
-  en: Collapse all sidebar groups
+  en: Collapse all sidebar folders
 command_palette.show_sidebar:
   en: Show sidebar
 command_palette.hide_sidebar:
@@ -465,38 +465,30 @@ sidebar.search:
   en: Search
 sidebar.options:
   en: Sidebar options
-sidebar.ordering:
-  en: Ordering
-sidebar.ordering_newest:
-  en: Newest first
-sidebar.ordering_oldest:
-  en: Oldest first
-sidebar.ordering_manual:
-  en: Manual
 sidebar.projects:
   en: Projects
-sidebar.pinned:
-  en: Pinned
-sidebar.activity:
-  en: Activity
+sidebar.create_folder:
+  en: Create Folder
+sidebar.new_folder:
+  en: New Folder
+sidebar.waiting_for_you:
+  en: "Waiting for You"
+sidebar.active:
+  en: "Active"
+sidebar.active_summary:
+  en: "%{threads}, %{waiting} waiting"
+sidebar.one_thread:
+  en: "1 thread"
+sidebar.thread_count:
+  en: "%{count} threads"
 sidebar.status_unseen:
   en: Unseen result
-sidebar.pin_project:
-  en: Pin Project
-sidebar.unpin_project:
-  en: Unpin Project
 sidebar.chats:
   en: Chats
-sidebar.new_group:
-  en: New Group
-sidebar.new_group_name:
-  en: New group
 sidebar.remove_project_title:
   en: Remove project “%{name}”?
 sidebar.remove_project_description:
   en: The project and all its tasks will be removed from Michelle. Project files will remain on disk.
-sidebar.show_more:
-  en: Show More
 sidebar.working:
   en: Working for %{elapsed}
 sidebar.just_now:
@@ -600,6 +592,8 @@ session.reverting_message:
 session.reverting_message_title:
   en: Reverting Message…
 
+time.yesterday:
+  en: Yesterday
 time.yesterday_at:
   en: Yesterday %{time}
 time.weekday_at:

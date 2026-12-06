@@ -1737,7 +1737,7 @@ impl Michelle {
                 cx,
             );
         };
-        let project_name = project.display_name();
+        let project_name = self.state.project_display_name(project);
         // Read only. The walk is filesystem I/O, so it happens in
         // `refresh_right_panel_working_tree`, never in a frame.
         let entries = self.right_panel_model.working_tree.clone();

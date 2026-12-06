@@ -164,6 +164,7 @@ impl Michelle {
         self.state.sidebar_visible = self.shell_ui.sidebar_visible;
         self.state.right_panel_visible = self.shell_ui.right_panel_visible;
         self.state.sidebar_width = self.shell_ui.sidebar_width;
+        self.state.sidebar_navigation_width = self.shell_ui.sidebar_navigation_width;
         self.state.right_panel_width = self.shell_ui.right_panel_width;
         self.save();
     }
@@ -222,11 +223,9 @@ impl Michelle {
         // A drag tracks the pointer directly; whatever slide was still
         // finishing would fight it for the same edge.
         let start_width = match target {
-            PanelResizeTarget::Sidebar => {
+            PanelResizeTarget::SidebarNavigation | PanelResizeTarget::SidebarThreads => {
                 self.shell_ui.sidebar_slide = None;
-                self.shell_ui.sidebar_width = sidebar_width;
-                crate::platform::set_sidebar_material_width(window, sidebar_width);
-                sidebar_width
+                self.sidebar_column_width(target, sidebar_width)
             }
             PanelResizeTarget::RightPanel => {
                 self.shell_ui.right_panel_slide = None;
@@ -262,16 +261,10 @@ impl Michelle {
         let (sidebar_width, right_panel_width) = self.effective_panel_widths(window);
         let delta = f32::from(event.position.x) - drag.start_mouse_x;
         match drag.target {
-            PanelResizeTarget::Sidebar => {
-                let maximum = SIDEBAR_MAX_WIDTH
-                    .min(viewport_width - MAIN_PANEL_MIN_WIDTH - right_panel_width)
-                    .max(SIDEBAR_MIN_WIDTH);
-                let width = (drag.start_width + delta).clamp(SIDEBAR_MIN_WIDTH, maximum);
-                if (self.shell_ui.sidebar_width - width).abs() < 0.5 {
+            PanelResizeTarget::SidebarNavigation | PanelResizeTarget::SidebarThreads => {
+                if !self.resize_sidebar_column(drag.target, drag.start_width + delta, window) {
                     return;
                 }
-                self.shell_ui.sidebar_width = width;
-                crate::platform::set_sidebar_material_width(window, width);
             }
             PanelResizeTarget::RightPanel => {
                 let maximum = RIGHT_PANEL_MAX_WIDTH
@@ -295,6 +288,36 @@ impl Michelle {
             }
         }
         cx.notify();
+    }
+
+    pub(super) fn sidebar_column_width(&self, target: PanelResizeTarget, total: f32) -> f32 {
+        let navigation =
+            fitted_sidebar_navigation_width(total, self.shell_ui.sidebar_navigation_width);
+        match target {
+            PanelResizeTarget::SidebarNavigation => navigation,
+            PanelResizeTarget::SidebarThreads => total - navigation,
+            _ => unreachable!(),
+        }
+    }
+
+    pub(super) fn resize_sidebar_column(
+        &mut self,
+        target: PanelResizeTarget,
+        requested: f32,
+        window: &Window,
+    ) -> bool {
+        let (total, right) = self.effective_panel_widths(window);
+        let navigation = self.sidebar_column_width(PanelResizeTarget::SidebarNavigation, total);
+        let available = f32::from(window.viewport_size().width) - MAIN_PANEL_MIN_WIDTH - right;
+        let (width, navigation) =
+            resized_sidebar_widths(target, total, navigation, requested, available);
+        if (width - total).abs() < 0.5 {
+            return false;
+        }
+        self.shell_ui.sidebar_width = width;
+        self.shell_ui.sidebar_navigation_width = Some(navigation);
+        crate::platform::set_sidebar_material_width(window, width);
+        true
     }
 
     pub(super) fn finish_panel_resize(

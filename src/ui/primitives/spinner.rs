@@ -1,11 +1,19 @@
-use std::f32::consts::TAU;
-use std::time::Duration;
+use std::{fmt::Write, time::Duration};
 
-use gpui::{AnyElement, Hsla, Path, Pixels, Point, canvas, point, prelude::*, px};
+use gpui::{AnyElement, Hsla, prelude::*, px, svg};
 
 use super::motion::{Pulse, pulse};
 
-const SPOKES: usize = 8;
+const FRAMES: [&str; 8] = [
+    "spinner/0",
+    "spinner/1",
+    "spinner/2",
+    "spinner/3",
+    "spinner/4",
+    "spinner/5",
+    "spinner/6",
+    "spinner/7",
+];
 const PERIOD: Duration = Duration::from_millis(900);
 
 /// A system-style progress indicator: fixed rounded spokes with a clockwise
@@ -21,91 +29,54 @@ pub fn spinner_slow(size: f32, color: Hsla) -> AnyElement {
 
 fn spinner_pulse(size: f32, color: Hsla) -> Pulse {
     pulse(PERIOD, move |phase| {
-        canvas(
-            |_, _, _| (),
-            move |bounds, _, window, _| {
-                let diameter = bounds.size.width.min(bounds.size.height);
-                for index in 0..SPOKES {
-                    window.paint_path(
-                        spoke_path(bounds.center(), diameter, index),
-                        color.opacity(spoke_opacity(index, phase)),
-                    );
-                }
-            },
-        )
-        .size(px(size))
-        .flex_none()
-        .into_any_element()
+        let head = (phase * FRAMES.len() as f32) as usize % FRAMES.len();
+        // SVG masks antialias the straight edges of the spokes and are cached per size.
+        svg()
+            .path(FRAMES[head])
+            .size(px(size))
+            .text_color(color)
+            .flex_none()
+            .into_any_element()
     })
 }
 
-fn spoke_opacity(index: usize, phase: f32) -> f32 {
-    let head = (phase * SPOKES as f32) as usize % SPOKES;
-    let age = (head + SPOKES - index) % SPOKES;
-    1.0 - 0.88 * age as f32 / (SPOKES - 1) as f32
-}
-
-fn spoke_path(center: Point<Pixels>, diameter: Pixels, index: usize) -> Path<Pixels> {
-    let (sin, cos) = (index as f32 * TAU / SPOKES as f32).sin_cos();
-    let at = |x: f32, y: f32| {
-        center
-            + point(
-                diameter * (x * cos - y * sin),
-                diameter * (x * sin + y * cos),
-            )
-    };
-    let radius = 0.06;
-    let inner = -0.26;
-    let outer = -0.435;
-    // Direct quadratic paths keep each spinner to one layout element and
-    // avoid tessellating strokes or preparing symbol assets on every frame.
-    let mut path = Path::new(at(-radius, outer));
-    path.line_to(at(-radius, inner));
-    path.curve_to(at(0.0, inner + radius), at(-radius, inner + radius));
-    path.curve_to(at(radius, inner), at(radius, inner + radius));
-    path.line_to(at(radius, outer));
-    path.curve_to(at(0.0, outer - radius), at(radius, outer - radius));
-    path.curve_to(at(-radius, outer), at(-radius, outer - radius));
-    path
+pub(crate) fn spinner_svg(path: &str) -> Option<Vec<u8>> {
+    let head = FRAMES.iter().position(|&frame| path == frame)?;
+    let mut svg = String::from(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><g stroke="white" stroke-width="12" stroke-linecap="round">"#,
+    );
+    for index in 0..FRAMES.len() {
+        let age = (head + FRAMES.len() - index) % FRAMES.len();
+        let opacity = 1.0 - 0.88 * age as f32 / (FRAMES.len() - 1) as f32;
+        let _ = write!(
+            svg,
+            r#"<line x1="50" y1="6.5" x2="50" y2="24" transform="rotate({} 50 50)" opacity="{opacity}"/>"#,
+            index * 45,
+        );
+    }
+    svg.push_str("</g></svg>");
+    Some(svg.into_bytes())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::px;
+    use std::sync::Arc;
 
     #[test]
-    fn spokes_fit_the_indicator_and_the_trail_advances_clockwise() {
-        for size in [12.0, 14.0, 18.0, 36.0] {
-            let center = point(px(130.0), px(240.0));
-            for index in 0..SPOKES {
-                let path = spoke_path(center, px(size), index);
-                assert!(path.bounds.left() >= center.x - px(size / 2.0));
-                assert!(path.bounds.right() <= center.x + px(size / 2.0));
-                assert!(path.bounds.top() >= center.y - px(size / 2.0));
-                assert!(path.bounds.bottom() <= center.y + px(size / 2.0));
-                let phase = (index as f32 + 0.5) / SPOKES as f32;
-                assert_eq!(spoke_opacity(index, phase), 1.0);
-                let behind = (index + SPOKES - 1) % SPOKES;
-                let ahead = (index + 1) % SPOKES;
-                assert!(spoke_opacity(behind, phase) > spoke_opacity(ahead, phase));
-                assert_eq!(spoke_opacity(index, 0.0), spoke_opacity(index, 1.0));
-            }
+    fn spinner_frames_rasterize_with_antialiased_edges() {
+        let renderer = gpui::SvgRenderer::new(Arc::new(crate::assets::Assets::default()));
+        for frame in FRAMES {
+            let svg = spinner_svg(frame).unwrap();
+            let image = renderer.render_single_frame(&svg, 0.12).unwrap();
+            let pixels = image.as_bytes(0).unwrap();
+            assert!(pixels.chunks_exact(4).any(|pixel| pixel[3] == 0));
+            assert!(pixels.chunks_exact(4).any(|pixel| pixel[3] > 220));
+            assert!(
+                pixels
+                    .chunks_exact(4)
+                    .any(|pixel| (1..=16).contains(&pixel[3]))
+            );
         }
-    }
-
-    #[test]
-    #[ignore = "manual per-frame spinner geometry measurement"]
-    fn benchmark_spinner_geometry() {
-        let started = std::time::Instant::now();
-        for _ in 0..10_000 {
-            for index in 0..SPOKES {
-                std::hint::black_box(spoke_path(Point::default(), px(14.0), index));
-            }
-        }
-        eprintln!(
-            "spinner geometry: {:?} per indicator",
-            started.elapsed() / 10_000
-        );
     }
 }

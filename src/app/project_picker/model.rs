@@ -74,13 +74,12 @@ impl Michelle {
 /// back to fzf's default tiebreak — the shorter label — and then to the
 /// unfiltered order.
 pub(super) fn visible_project_entries(
-    projects: &[Project],
-    groups: &[SidebarProjectGroup],
-    selected: Option<Uuid>,
+    state: &PersistedState,
     query: &str,
     matcher: &mut Matcher,
 ) -> Vec<(Uuid, SharedString)> {
-    let group_names = groups
+    let group_names = state
+        .sidebar_project_groups
         .iter()
         .flat_map(|group| {
             group
@@ -89,18 +88,21 @@ pub(super) fn visible_project_entries(
                 .map(move |id| (*id, group.name.as_str()))
         })
         .collect::<HashMap<_, _>>();
-    let ordered = projects
+    let ordered = state
+        .projects
         .iter()
-        .filter(|project| Some(project.id) == selected)
+        .filter(|project| Some(project.id) == state.selected_project)
         .chain(
-            projects
+            state
+                .projects
                 .iter()
-                .filter(|project| Some(project.id) != selected),
+                .filter(|project| Some(project.id) != state.selected_project),
         )
         .filter(|project| !project.is_projectless())
         .map(|project| {
-            let label = project_label(&project.name, group_names.get(&project.id).copied());
-            (project.id, project.name.clone(), label)
+            let name = state.project_name(project);
+            let label = project_label(name, group_names.get(&project.id).copied());
+            (project.id, name, label)
         });
     let query = query.trim();
     if query.is_empty() {

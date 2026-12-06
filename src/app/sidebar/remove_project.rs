@@ -26,7 +26,7 @@ impl Michelle {
         let cancel_focus = cx.focus_handle();
         self.sidebar_ui.remove_project_dialog = Some(RemoveProjectDialog {
             project_id,
-            project_name: project.name.clone(),
+            project_name: self.state.project_name(project).to_owned(),
             cancel_focus: cancel_focus.clone(),
             remove_focus: cx.focus_handle(),
         });

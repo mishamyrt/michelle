@@ -1,4 +1,5 @@
 use super::*;
+use crate::platform::ClockFormat;
 use crate::ui::{
     ActivationExt, IconButton,
     squircle::{SquircleExt, squircle_image},
@@ -57,11 +58,21 @@ pub(super) fn working_wave_dots(color: Hsla) -> AnyElement {
     .into_any_element()
 }
 
-pub(super) fn format_message_time(created_at: u64) -> String {
-    format_message_time_at(created_at, Local::now(), &rust_i18n::locale())
+fn format_message_time(created_at: u64, cx: &App) -> String {
+    format_message_time_at(
+        created_at,
+        Local::now(),
+        &rust_i18n::locale(),
+        ClockFormat::current(cx),
+    )
 }
 
-fn format_message_time_at(created_at: u64, now: DateTime<Local>, locale: &str) -> String {
+fn format_message_time_at(
+    created_at: u64,
+    now: DateTime<Local>,
+    locale: &str,
+    clock_format: ClockFormat,
+) -> String {
     let Ok(seconds) = i64::try_from(created_at) else {
         return String::new();
     };
@@ -70,8 +81,8 @@ fn format_message_time_at(created_at: u64, now: DateTime<Local>, locale: &str) -
             let timestamp = timestamp.with_timezone(&Local);
             let message_date = timestamp.date_naive();
             let today = now.date_naive();
+            let time = timestamp.format(clock_format.pattern()).to_string();
             if locale == "ru" {
-                let time = timestamp.format("%H:%M").to_string();
                 if message_date >= today {
                     return time;
                 }
@@ -98,16 +109,13 @@ fn format_message_time_at(created_at: u64, now: DateTime<Local>, locale: &str) -
                         time = time
                     );
                 }
-                if message_date.year() == today.year() {
-                    return timestamp.format("%d.%m, %H:%M").to_string();
-                }
-                return timestamp.format("%d.%m.%Y, %H:%M").to_string();
+                let date = if message_date.year() == today.year() {
+                    timestamp.format("%d.%m")
+                } else {
+                    timestamp.format("%d.%m.%Y")
+                };
+                return format!("{date}, {time}");
             }
-            let time = timestamp
-                .format("%I:%M %p")
-                .to_string()
-                .trim_start_matches('0')
-                .to_owned();
 
             if message_date >= today {
                 return time;
@@ -236,7 +244,7 @@ pub(super) fn render_message_footer(
         .text_size(sp(12.5))
         .line_height(sp(14.0))
         .text_color(footer_color)
-        .child(format_message_time(footer_time));
+        .child(format_message_time(footer_time, cx));
     let copy_button = IconButton::new(
         SharedString::from(format!("copy-message-{message_id}")),
         icon(
@@ -1578,27 +1586,18 @@ mod message_time_tests {
     #[test]
     fn message_time_includes_calendar_context_for_older_messages() {
         let now = local_datetime(2026, 8, 9, 16, 0); // Sunday
-
-        assert_eq!(
-            format_message_time_at(unix_seconds(local_datetime(2026, 8, 9, 9, 5)), now, "en"),
-            "9:05 AM"
-        );
-        assert_eq!(
-            format_message_time_at(unix_seconds(local_datetime(2026, 8, 8, 17, 0)), now, "en"),
-            "Yesterday 5:00 PM"
-        );
-        assert_eq!(
-            format_message_time_at(unix_seconds(local_datetime(2026, 8, 7, 13, 12)), now, "en"),
-            "Friday 1:12 PM"
-        );
-        assert_eq!(
-            format_message_time_at(unix_seconds(local_datetime(2026, 5, 12, 23, 0)), now, "en"),
-            "May 12th, 11:00 PM"
-        );
-        assert_eq!(
-            format_message_time_at(unix_seconds(local_datetime(2024, 8, 4, 11, 0)), now, "en"),
-            "Aug 4th 2024, 11:00 AM"
-        );
+        for (date, expected) in [
+            (local_datetime(2026, 8, 9, 9, 5), "9:05 AM"),
+            (local_datetime(2026, 8, 8, 17, 0), "Yesterday 5:00 PM"),
+            (local_datetime(2026, 8, 7, 13, 12), "Friday 1:12 PM"),
+            (local_datetime(2026, 5, 12, 23, 0), "May 12th, 11:00 PM"),
+            (local_datetime(2024, 8, 4, 11, 0), "Aug 4th 2024, 11:00 AM"),
+        ] {
+            assert_eq!(
+                format_message_time_at(unix_seconds(date), now, "en", ClockFormat::TwelveHour),
+                expected
+            );
+        }
     }
 
     #[test]
@@ -1614,8 +1613,12 @@ mod message_time_tests {
             (13, "th"),
             (21, "st"),
         ] {
-            let formatted =
-                format_message_time_at(unix_seconds(local_datetime(2026, 5, day, 9, 0)), now, "en");
+            let formatted = format_message_time_at(
+                unix_seconds(local_datetime(2026, 5, day, 9, 0)),
+                now,
+                "en",
+                ClockFormat::TwelveHour,
+            );
             assert!(formatted.starts_with(&format!("May {day}{suffix},")));
         }
     }
@@ -1631,10 +1634,24 @@ mod message_time_tests {
             (local_datetime(2024, 8, 4, 11, 0), "04.08.2024, 11:00"),
         ] {
             assert_eq!(
-                format_message_time_at(unix_seconds(date), now, "ru"),
+                format_message_time_at(unix_seconds(date), now, "ru", ClockFormat::TwentyFourHour),
                 expected
             );
         }
+    }
+
+    #[test]
+    fn message_time_uses_the_selected_clock_in_any_language() {
+        let now = local_datetime(2026, 8, 9, 16, 0);
+        let older = unix_seconds(local_datetime(2026, 5, 12, 23, 0));
+        assert_eq!(
+            format_message_time_at(older, now, "en", ClockFormat::TwentyFourHour),
+            "May 12th, 23:00"
+        );
+        assert_eq!(
+            format_message_time_at(older, now, "ru", ClockFormat::TwelveHour),
+            "12.05, 11:00 PM"
+        );
     }
 
     #[test]

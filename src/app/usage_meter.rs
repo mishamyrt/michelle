@@ -329,7 +329,11 @@ fn usage_panel(
                                     .flex_none()
                                     .text_size(sp(12.5))
                                     .text_color(theme.text_tertiary)
-                                    .child(SharedString::from(reset_label(resets_at, now)))
+                                    .child(SharedString::from(reset_label(
+                                        resets_at,
+                                        now,
+                                        crate::platform::ClockFormat::current(cx).pattern(),
+                                    )))
                             }))
                             .child(
                                 div()

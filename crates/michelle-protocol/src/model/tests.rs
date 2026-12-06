@@ -1372,9 +1372,20 @@ fn list_projection_never_copies_session_detail() {
     assert_eq!(projection.title, "Visible title");
     assert_eq!(projection.model.as_deref(), Some("gpt-5"));
     assert_eq!(projection.status, SessionStatus::Working);
+    assert_eq!(
+        projection.last_message_timestamp(),
+        session.last_message_timestamp()
+    );
+    assert!(projection.last_message_timestamp().is_some());
     assert!(!projection.detail_loaded);
     assert!(projection.messages.is_empty());
     assert!(projection.transcript_blocks.is_empty());
     assert!(projection.turns.is_empty());
     assert!(projection.queued_messages.is_empty());
+
+    session.release_transcript();
+    assert_eq!(
+        session.last_message_timestamp(),
+        projection.last_message_timestamp()
+    );
 }

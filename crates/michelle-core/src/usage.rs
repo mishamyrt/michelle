@@ -1324,15 +1324,20 @@ mod tests {
     #[test]
     fn reset_labels_stay_relative_until_a_day_out() {
         let now = 1_700_000_000;
-        assert_eq!(reset_label(now + 49 * 60, now), "Resets in 49 min");
+        let clock_format = "%H:%M";
         assert_eq!(
-            reset_label(now + 3 * 3600 + 120, now),
+            reset_label(now + 49 * 60, now, clock_format),
+            "Resets in 49 min"
+        );
+        assert_eq!(
+            reset_label(now + 3 * 3600 + 120, now, clock_format),
             "Resets in 3 hr 2 min"
         );
-        assert_eq!(reset_label(now - 5, now), "Resets soon");
+        assert_eq!(reset_label(now - 5, now, clock_format), "Resets soon");
         // Beyond a day the label goes absolute in local time; the exact text
         // depends on the machine's zone, so assert only the shape.
-        let far = reset_label(now + 3 * 24 * 3600, now);
+        let far = reset_label(now + 3 * 24 * 3600, now, clock_format);
         assert!(far.starts_with("Resets ") && !far.contains(" in "), "{far}");
+        assert!(!far.ends_with(" AM") && !far.ends_with(" PM"), "{far}");
     }
 }

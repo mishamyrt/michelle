@@ -492,6 +492,9 @@ pub struct AgentSession {
     /// then refreshed when the turn settles, whatever its outcome.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_reply_at: Option<u64>,
+    /// Timestamp of the last message retained in list-only sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_message_at: Option<u64>,
     #[serde(default)]
     pub provider_cursor: Option<ProviderResumeCursor>,
     /// Slash commands the provider reported for this session's live process,
@@ -563,6 +566,7 @@ impl AgentSession {
             created_at: now,
             updated_at: now,
             last_reply_at: None,
+            last_message_at: None,
             detail_loaded: true,
             provider_cursor: None,
             available_commands: Vec::new(),
@@ -601,6 +605,7 @@ impl AgentSession {
             created_at: self.created_at,
             updated_at: self.updated_at,
             last_reply_at: self.last_reply_at,
+            last_message_at: self.last_message_timestamp(),
             provider_cursor: None,
             available_commands: Vec::new(),
             thread_goal: None,
@@ -618,6 +623,14 @@ impl AgentSession {
 
     pub fn is_busy(&self) -> bool {
         self.status.is_busy()
+    }
+
+    pub fn last_message_timestamp(&self) -> Option<u64> {
+        if self.detail_loaded {
+            self.messages.last().map(|message| message.created_at)
+        } else {
+            self.last_message_at
+        }
     }
 
     pub fn accepts_review_reply(&self, thread: ReviewThreadRef) -> bool {
@@ -660,6 +673,7 @@ impl AgentSession {
     /// its list columns and cursors, and a later save of the skeleton only
     /// touches those columns, never the untouched detail row.
     pub fn release_transcript(&mut self) {
+        self.last_message_at = self.last_message_timestamp();
         self.messages = Vec::new();
         self.transcript_blocks = Vec::new();
         self.turns = Vec::new();

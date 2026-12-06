@@ -61,7 +61,7 @@ impl Michelle {
         let Some(generation) = self.skills.begin_scan(force) else {
             return;
         };
-        let projects = self.skill_scan_projects();
+        let projects = skill_scan_projects(&self.state.projects);
         let daemon = self.daemon.client();
         cx.spawn(async move |this, cx| {
             let catalog = cx
@@ -96,17 +96,6 @@ impl Michelle {
     fn invalidate_skills_catalog(&mut self, cx: &mut Context<Self>) {
         self.skills.invalidate();
         self.ensure_skills_catalog(true, cx);
-    }
-
-    /// `(display name, path)` per scannable project. Projectless workspaces
-    /// are generated directories that never hold curated skills.
-    fn skill_scan_projects(&self) -> Vec<(String, PathBuf)> {
-        self.state
-            .projects
-            .iter()
-            .filter(|project| !project.is_projectless())
-            .map(|project| (project.display_name(), project.path.clone()))
-            .collect()
     }
 
     // ── Mutations ──────────────────────────────────────────────────────────
@@ -247,9 +236,44 @@ impl Michelle {
     }
 }
 
+fn skill_scan_projects(projects: &[Project]) -> Vec<(String, PathBuf)> {
+    projects
+        .iter()
+        .filter(|project| !project.is_projectless())
+        // The daemon groups copies by this key, including on older servers.
+        // A checkout's path identifies the group even if its name is shared.
+        .map(|project| {
+            (
+                project.path.to_string_lossy().into_owned(),
+                project.path.clone(),
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skill_scan_groups_use_the_checkout_path() {
+        let first = Project::from_path(PathBuf::from("/work/client-a/web"));
+        let second = Project::from_path(PathBuf::from("/work/client-b/web"));
+        assert_eq!(first.name, second.name);
+        assert_eq!(
+            skill_scan_projects(&[first, second]),
+            vec![
+                (
+                    "/work/client-a/web".into(),
+                    PathBuf::from("/work/client-a/web")
+                ),
+                (
+                    "/work/client-b/web".into(),
+                    PathBuf::from("/work/client-b/web")
+                ),
+            ]
+        );
+    }
 
     #[test]
     fn invalidated_scan_cannot_overwrite_catalog_or_clear_new_request() {

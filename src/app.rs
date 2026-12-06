@@ -84,10 +84,13 @@ const TRAFFIC_LIGHT_CLEARANCE: f32 = 96.0;
 #[cfg(not(target_os = "macos"))]
 const TRAFFIC_LIGHT_CLEARANCE: f32 = 8.0;
 const CONTENT_MAX_WIDTH: f32 = 720.0;
-/// Menu-registry id of the composer's model picker, shared by its render site
-/// and the primary-modifier `/` toggle action.
-const SIDEBAR_MIN_WIDTH: f32 = 180.0;
-const SIDEBAR_MAX_WIDTH: f32 = 420.0;
+const DEFAULT_WORKSPACE_SIDEBAR_WIDTH: f32 = 430.0;
+const SIDEBAR_NAVIGATION_MIN_WIDTH: f32 = 164.0;
+const SIDEBAR_NAVIGATION_MAX_WIDTH: f32 = 340.0;
+const SIDEBAR_THREADS_MIN_WIDTH: f32 = 176.0;
+const SIDEBAR_THREADS_MAX_WIDTH: f32 = 480.0;
+const SIDEBAR_MIN_WIDTH: f32 = SIDEBAR_NAVIGATION_MIN_WIDTH + SIDEBAR_THREADS_MIN_WIDTH;
+const SIDEBAR_MAX_WIDTH: f32 = SIDEBAR_NAVIGATION_MAX_WIDTH + SIDEBAR_THREADS_MAX_WIDTH;
 const RIGHT_PANEL_MIN_WIDTH: f32 = 280.0;
 const RIGHT_PANEL_MAX_WIDTH: f32 = 1000.0;
 const DEFAULT_FILE_TREE_WIDTH: f32 = 184.0;
@@ -285,7 +288,6 @@ pub use goal_dialog::init as init_goal_dialog_keys;
 pub use image_preview::init as init_image_preview_keys;
 use project_picker::ProjectPickerSite;
 pub use settings::init as init_settings_keys;
-use sidebar::SidebarGroup;
 pub use sidebar::init as init_sidebar_keys;
 pub use skills_page::init as init_skills_keys;
 use streaming::*;

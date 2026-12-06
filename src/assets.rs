@@ -157,6 +157,9 @@ pub fn register_fonts(cx: &App) -> Result<()> {
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(svg) = crate::ui::primitives::spinner_svg(path) {
+            return Ok(Some(Cow::Owned(svg)));
+        }
         let (symbol_name, weight, natural) = symbols::parse_font_icon_path(path)
             .map_or((path, SfSymbolWeight::Regular, false), |(name, weight)| {
                 (name, weight, true)

@@ -149,7 +149,7 @@ impl Michelle {
                         this.branch_picker_ui.highlight = None;
                         let project_name = this
                             .selected_project()
-                            .map(Project::display_name)
+                            .map(|project| this.state.project_display_name(project))
                             .unwrap_or_else(|| tr!("project.project_lower"));
                         reset_search.update(cx, |input, cx| {
                             input.set_placeholder(

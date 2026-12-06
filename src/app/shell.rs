@@ -6,6 +6,7 @@ pub(super) use model::*;
 pub(super) struct ShellUi {
     pub(in crate::app) sidebar_visible: bool,
     pub(in crate::app) sidebar_width: f32,
+    pub(in crate::app) sidebar_navigation_width: Option<f32>,
     pub(in crate::app) right_panel_visible: bool,
     pub(in crate::app) right_panel_width: f32,
     /// The show/hide slide each panel is in the middle of, if any. Driven by
