@@ -1,4 +1,4 @@
-use gpui::{Hsla, hsla, rgb};
+use gpui::{Hsla, hsla, rgb, white};
 
 /// Color families shared by themes. These tokens have no application or
 /// component roles; a theme decides where each color is used.
@@ -60,8 +60,8 @@ impl Palette {
                 quaternary: hsla(220.0 / 360.0, 0.10, 0.90, 0.05),
             },
             separators: SeparatorColors {
-                standard: hsla(220.0 / 360.0, 0.10, 0.90, 0.07),
-                strong: hsla(220.0 / 360.0, 0.10, 0.90, 0.11),
+                standard: white().alpha(0.10),
+                strong: white().alpha(0.13),
             },
             colors: SystemColors {
                 blue: rgb(0x0A99FF).into(),

@@ -123,12 +123,12 @@ impl Theme {
         Self {
             is_dark: true,
             canvas: rgb(0x1E1E1E).into(),
-            sidebar: Hsla::from(rgb(0x181818)).opacity(0.95),
-            sidebar_drag_background: rgb(0x181818).into(),
-            sidebar_item_background: palette.fills.tertiary,
+            sidebar: Hsla::from(rgb(0x1E1E1E)).opacity(0.96),
+            sidebar_drag_background: rgb(0x1E1E1E).into(),
+            sidebar_item_background: palette.fills.primary,
             surface: rgb(0x1E1E1E).into(),
             raised: rgb(0x232323).into(),
-            composer: rgb(0x212121).into(),
+            composer: rgb(0x272727).into(),
             inset: rgb(0x151515).into(),
             terminal: rgb(0x181818).into(),
             overlay: palette.fills.quaternary,
@@ -139,7 +139,7 @@ impl Theme {
 
             border: palette.separators.standard,
             border_strong: palette.separators.strong,
-            sidebar_border: hsla(126.93 / 360.0, 0.000_000_1, 0.16077, 1.0),
+            sidebar_border: palette.separators.strong,
 
             toolbar_button_bg: hsla(0.0, 0.0, 1.0, 0.06),
             toolbar_button_border: hsla(0.0, 0.0, 0.72, 0.21),
