@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.2](https://github.com/mishamyrt/michelle/compare/v0.4.1..v0.4.2) - 2026-12-06
+
+### 🚀 Features
+
+- Use native menu
+
 ## [0.4.1](https://github.com/mishamyrt/michelle/compare/v0.4.0..v0.4.1) - 2026-12-06
 
 ### 🚀 Features
