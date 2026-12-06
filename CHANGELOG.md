@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.0](https://github.com/mishamyrt/michelle/compare/v0.3.1..v0.4.0) - 2026-12-06
+
+### 🚀 Features
+
+- Improve modals
+- Rework sidebar, add threads
+
+### 🚜 Refactor
+
+- Clean up
+
 ## [0.3.1](https://github.com/mishamyrt/michelle/compare/v0.3.0..v0.3.1) - 2026-11-25
 
 ### 🚀 Features
