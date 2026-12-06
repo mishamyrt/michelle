@@ -5,6 +5,7 @@
 //! and presentation; session, workspace, and right-panel operations stay with
 //! their existing owners.
 
+use crate::platform::ToolbarControl;
 use crate::ui::TextStyle;
 use crate::ui::primitives::timing::TOOLTIP_SHOW_DELAY_MS;
 use crate::ui::squircle::{SquircleStyled, squircle};
@@ -19,6 +20,7 @@ use super::*;
 
 const TAB_SCROLL_FADE_WIDTH: f32 = 24.0;
 const BACKGROUND_SUMMARY_MENU_ID: &str = "background-work-summary";
+pub(super) const ADD_SURFACE_MENU_ID: &str = "add-right-panel-surface";
 const OPEN_IN_MENU_ID: &str = "open-in-app";
 const TASK_ID_COPY_CONTROL_ID: &str = "background-summary-copy-task-id";
 const AGENT_THREAD_ID_COPY_CONTROL_ID: &str = "background-summary-copy-agent-thread-id";
@@ -85,10 +87,11 @@ fn toolbar_project_name(
 impl Michelle {
     pub(super) fn render_toolbar_main(
         &self,
-        _window: &Window,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = Theme::current(cx);
+
         let session = self.selected_session();
         let title = session
             .map(localized_session_title)
@@ -132,7 +135,7 @@ impl Michelle {
                             cx,
                         ),
                     )
-                    .child(self.render_sidebar_toggle(cx))
+                    .child(self.render_panel_toggle(ToolbarControl::ShowSidebar, window, cx))
             })
             .child(
                 self.window_drag_region(
@@ -198,13 +201,13 @@ impl Michelle {
                     cx,
                 ),
             )
-            .child(self.render_environment_controls(cx))
+            .child(self.render_environment_controls(window, cx))
             .when(!self.shell_ui.right_panel_visible, |element| {
                 element
                     .when(self.shell_ui.fps_counter_visible, |element| {
                         element.child(self.render_fps_counter(cx))
                     })
-                    .child(self.render_right_panel_toggle(cx))
+                    .child(self.render_panel_toggle(ToolbarControl::OpenPanel, window, cx))
             })
     }
 
@@ -277,22 +280,97 @@ impl Michelle {
             )
     }
 
-    fn render_sidebar_toggle(&self, cx: &mut Context<Self>) -> ToolbarButton {
-        let focus = self.transcript_control_focus("toggle-sidebar", cx);
-        ToolbarButton::new("toggle-sidebar", "sidebar.left")
-            .track_focus(&focus)
-            .tooltip(tr!("menu.toggle_sidebar"))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                cx.stop_propagation();
-            })
-            .on_activation(cx, |this, _, cx| {
-                this.set_sidebar_visible(!this.shell_ui.sidebar_visible, cx);
-            })
+    pub(super) fn glass_circle(
+        &self,
+        _id: ToolbarControl,
+        _symbol: &str,
+        _label: SharedString,
+        _activate: impl Fn(&mut Window, &mut App) + 'static,
+        _window: &Window,
+        _cx: &App,
+    ) -> Option<Stateful<Div>> {
+        #[cfg(target_os = "macos")]
+        {
+            let toolbar = self.shell_ui.glass_toolbar.as_ref()?;
+            if !toolbar.is_allowed(_id) {
+                return None;
+            }
+            let control = toolbar.control(_id, _symbol, _window, _cx)?;
+            let activate: crate::platform::glass_button::Activation = Rc::new(_activate);
+            let accent = Theme::current(_cx).accent;
+            Some(
+                div()
+                    .id(_symbol.to_owned())
+                    .flex_none()
+                    .size(px(38.0))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(gpui::transparent_black())
+                    .focus_visible(|style| style.border_color(accent))
+                    .child(
+                        canvas(
+                            move |bounds, _, _| control.place(bounds, &_label, activate.clone()),
+                            |_, _, _, _| {},
+                        )
+                        .size_full(),
+                    ),
+            )
+        }
+        #[cfg(not(target_os = "macos"))]
+        None
+    }
+
+    fn render_panel_toggle(
+        &self,
+        id: ToolbarControl,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (key, symbol, label, activate) = match id {
+            ToolbarControl::Sidebar | ToolbarControl::ShowSidebar => (
+                "toggle-sidebar",
+                "sidebar.left",
+                tr!("menu.toggle_sidebar"),
+                (|window: &mut Window, cx: &mut App| {
+                    window.dispatch_action(Box::new(ToggleSidebar), cx);
+                }) as fn(&mut Window, &mut App),
+            ),
+            ToolbarControl::ClosePanel | ToolbarControl::OpenPanel => (
+                "toggle-right-panel",
+                "sidebar.right",
+                tr!("right_panel.toggle"),
+                (|window: &mut Window, cx: &mut App| {
+                    window.dispatch_action(Box::new(ToggleRightPanel), cx);
+                }) as fn(&mut Window, &mut App),
+            ),
+            _ => unreachable!("only panel toggles have a toggle action"),
+        };
+        let focus = self.transcript_control_focus(key, cx);
+        let label: SharedString = label.into();
+        let on_activate = move |_: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            activate(window, cx);
+        };
+        if let Some(button) = self.glass_circle(id, symbol, label.clone(), activate, window, cx) {
+            button
+                .track_focus(&focus)
+                .tab_index(0)
+                .tab_stop(true)
+                .on_activation(cx, on_activate)
+                .into_any_element()
+        } else {
+            ToolbarButton::new(key, symbol)
+                .circular()
+                .track_focus(&focus)
+                .tooltip(label)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_activation(cx, on_activate)
+                .into_any_element()
+        }
     }
 
     pub(super) fn render_toolbar_sidebar(
         &self,
-        _window: &Window,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         div()
@@ -312,25 +390,16 @@ impl Michelle {
                     cx,
                 ),
             )
-            .child(div().child(self.render_sidebar_toggle(cx)).mr(px(8.0)))
-    }
-
-    fn render_right_panel_toggle(&self, cx: &mut Context<Self>) -> ToolbarButton {
-        let focus = self.transcript_control_focus("toggle-right-panel", cx);
-        ToolbarButton::new("toggle-right-panel", "sidebar.right")
-            .track_focus(&focus)
-            .tooltip(tr!("right_panel.toggle"))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                cx.stop_propagation();
-            })
-            .on_activation(cx, |this, _, cx| {
-                this.set_right_panel_visible(!this.shell_ui.right_panel_visible, cx);
-            })
+            .child(
+                div()
+                    .child(self.render_panel_toggle(ToolbarControl::Sidebar, window, cx))
+                    .mr(px(8.0)),
+            )
     }
 
     pub(super) fn render_toolbar_right_panel(
         &self,
-        _window: &Window,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let theme = Theme::current(cx);
@@ -488,50 +557,76 @@ impl Michelle {
                 RightPanelSurface::Files,
                 RightPanelSurface::Diff,
             ];
-            let handle = self.menu_handle("add-right-panel-surface", cx);
+            let handle = self.menu_handle(ADD_SURFACE_MENU_ID, cx);
+            let native_handle = handle.clone();
+            let items = move |_: &mut App| {
+                options
+                    .iter()
+                    .cloned()
+                    .map(|surface| {
+                        let weak = weak.clone();
+                        let already_open =
+                            reusable_surface_index(&existing_surfaces, &surface).is_some();
+                        let icon = surface.icon_path();
+                        MenuItem::new(surface.label(), move |_, cx| {
+                            let _ = weak.update(cx, |this, cx| {
+                                this.open_right_panel_surface(surface.clone(), cx);
+                            });
+                        })
+                        .icon(icon)
+                        .selected(already_open)
+                    })
+                    .collect()
+            };
+            let label: SharedString = tr!("right_panel.open_surface").into();
+            let menu = if let Some(button) = self.glass_circle(
+                ToolbarControl::AddSurface,
+                "plus",
+                label.clone(),
+                move |window, cx| {
+                    crate::ui::menu::toggle_dropdown(
+                        &native_handle,
+                        MenuAlign::BelowRight,
+                        window,
+                        cx,
+                    )
+                },
+                window,
+                cx,
+            ) {
+                dropdown_menu(
+                    button.tab_stop(true),
+                    "add-right-panel-surface-menu",
+                    &handle,
+                    MenuAlign::BelowRight,
+                    items,
+                )
+            } else {
+                dropdown_menu(
+                    ToolbarButton::new("add-right-panel-surface", "plus")
+                        .circular()
+                        .tooltip(label),
+                    "add-right-panel-surface-menu",
+                    &handle,
+                    MenuAlign::BelowRight,
+                    items,
+                )
+            };
             header = header.child(
                 div()
                     .flex_none()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                        cx.stop_propagation();
-                    })
-                    .child(dropdown_menu(
-                        icon_button(
-                            "add-right-panel-surface",
-                            "plus",
-                            crate::ui::UiColors::from(theme),
-                        ),
-                        "add-right-panel-surface-menu",
-                        &handle,
-                        MenuAlign::BelowRight,
-                        move |_| {
-                            options
-                                .clone()
-                                .into_iter()
-                                .map(|surface| {
-                                    let weak = weak.clone();
-                                    let open_surface = surface.clone();
-                                    let already_open =
-                                        reusable_surface_index(&existing_surfaces, &surface)
-                                            .is_some();
-                                    MenuItem::new(surface.label(), move |_, cx| {
-                                        let _ = weak.update(cx, |this, cx| {
-                                            this.open_right_panel_surface(open_surface.clone(), cx);
-                                        });
-                                    })
-                                    .icon(surface.icon_path())
-                                    .selected(already_open)
-                                })
-                                .collect()
-                        },
-                    )),
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(menu),
             );
         }
 
-        self.window_drag_region(header.child(self.render_right_panel_toggle(cx)), cx)
+        self.window_drag_region(
+            header.child(self.render_panel_toggle(ToolbarControl::ClosePanel, window, cx)),
+            cx,
+        )
     }
 
-    fn render_environment_controls(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_environment_controls(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let session = self.selected_session();
         let session_id = session.map(|session| session.id);
         let identifiers = session.map(|session| TaskIdentifierSection {
@@ -567,12 +662,7 @@ impl Michelle {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let workspace_path = session
-            .and_then(|session| self.workspace_path_for_session(session))
-            .or_else(|| {
-                self.selected_project()
-                    .map(|project| project.path.as_path())
-            });
+        let workspace_path = self.toolbar_workspace_path();
         let environment = Some(EnvironmentSummary {
             commit_status: self.commit_operation_status_label(),
             commit_focus: self.transcript_control_focus("environment-summary-commit", cx),
@@ -593,12 +683,13 @@ impl Michelle {
             }
         });
         let trigger = ToolbarButton::new("environment-summary-trigger", "info.circle")
+            .circular()
             .relative()
             .selected(handle.is_open())
             .tooltip(if summary.is_empty() {
                 tr!("environment.summary")
             } else {
-                summary
+                summary.clone()
             })
             .when(has_live_work, |trigger| {
                 trigger.child(
@@ -609,25 +700,50 @@ impl Michelle {
                         .child(pulse_dot(5.0, theme.accent)),
                 )
             });
-        let open_in = self.render_open_in_control(workspace_path, cx);
+        let open_in = self.render_open_in_control(workspace_path, window, cx);
         let entries = Rc::new(entries);
         let weak = cx.entity().downgrade();
-        let info = popover(
-            trigger,
-            &handle,
-            MenuAlign::BelowRight,
-            move |handle, _, cx| {
-                render_background_summary_card(
-                    handle,
-                    session_id.unwrap_or_else(Uuid::nil),
-                    identifiers.clone(),
-                    environment.clone(),
-                    entries.clone(),
-                    weak.clone(),
-                    cx,
-                )
+        let content = move |handle: &ContextMenuHandle, _: &mut Window, cx: &mut App| {
+            render_background_summary_card(
+                handle,
+                session_id.unwrap_or_else(Uuid::nil),
+                identifiers.clone(),
+                environment.clone(),
+                entries.clone(),
+                weak.clone(),
+                cx,
+            )
+        };
+        let native_handle = handle.clone();
+        let label: SharedString = if summary.is_empty() {
+            tr!("environment.summary")
+        } else {
+            summary
+        }
+        .into();
+        let info = if let Some(button) = self.glass_circle(
+            ToolbarControl::Environment,
+            if has_live_work {
+                "info.circle.fill"
+            } else {
+                "info.circle"
             },
-        );
+            label,
+            move |window, cx| {
+                crate::ui::menu::toggle_popover(&native_handle, MenuAlign::BelowRight, window, cx)
+            },
+            window,
+            cx,
+        ) {
+            popover(
+                button.tab_stop(true),
+                &handle,
+                MenuAlign::BelowRight,
+                content,
+            )
+        } else {
+            popover(trigger, &handle, MenuAlign::BelowRight, content)
+        };
         div()
             .id("header-environment-controls")
             .tab_group()
@@ -639,6 +755,22 @@ impl Michelle {
             .children(open_in)
             .child(info)
             .into_any_element()
+    }
+
+    fn toolbar_workspace_path(&self) -> Option<&Path> {
+        self.selected_session()
+            .and_then(|session| self.workspace_path_for_session(session))
+            .or_else(|| {
+                self.selected_project()
+                    .map(|project| project.path.as_path())
+            })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn glass_editor_available(&self) -> bool {
+        !self.daemon.is_remote()
+            && self.toolbar_workspace_path().is_some()
+            && self.preferred_open_in_app().is_some()
     }
 
     /// The app the primary "open in" button targets: the persisted choice
@@ -670,6 +802,7 @@ impl Michelle {
     fn render_open_in_control(
         &self,
         workspace_path: Option<&Path>,
+        _window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if self.daemon.is_remote() {
@@ -685,12 +818,29 @@ impl Michelle {
         let handle = self.menu_handle(OPEN_IN_MENU_ID, cx);
         let focus = self.transcript_control_focus("header-open-in", cx);
 
+        #[cfg(target_os = "macos")]
+        let glass = self.shell_ui.glass_toolbar.as_ref().and_then(|toolbar| {
+            toolbar
+                .is_allowed(ToolbarControl::Editor)
+                .then(|| toolbar.control(ToolbarControl::Editor, "ellipsis", _window, cx))
+                .flatten()
+        });
+        #[cfg(target_os = "macos")]
+        let is_native = glass.is_some();
+        #[cfg(not(target_os = "macos"))]
+        let is_native = false;
+        let open_label: SharedString = tr!("open_in.open", app = preferred_label).into();
+        let choose_label: SharedString = tr!("open_in.choose").into();
         let primary_path = path.clone();
         let primary = toolbar_button_segment("header-open-in", crate::ui::UiColors::from(theme))
             .track_focus(&focus)
-            .tooltip(Tooltip::text(tr!("open_in.open", app = preferred_label)))
-            .tooltip_show_delay(TOOLTIP_SHOW_DELAY_MS)
-            .child(img(preferred_icon).size(px(22.0)).flex_none())
+            .tab_stop(true)
+            .when(!is_native, |button| {
+                button
+                    .tooltip(Tooltip::text(open_label.clone()))
+                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY_MS)
+                    .child(img(preferred_icon.clone()).size(px(22.0)).flex_none())
+            })
             .on_mouse_down(MouseButton::Left, |_, _, cx| {
                 cx.stop_propagation();
             })
@@ -699,16 +849,21 @@ impl Michelle {
             });
 
         let more = toolbar_button_segment("header-open-in-caret", crate::ui::UiColors::from(theme))
+            .tab_stop(true)
             .when(handle.is_open(), |style| style.bg(theme.overlay_strong))
-            .tooltip(Tooltip::text(tr!("open_in.choose")))
-            .tooltip_show_delay(TOOLTIP_SHOW_DELAY_MS)
-            .child(sf_icon(
-                "ellipsis",
-                IconSize::Regular.font_size(),
-                theme.text,
-            ));
+            .when(!is_native, |button| {
+                button
+                    .tooltip(Tooltip::text(choose_label.clone()))
+                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY_MS)
+                    .child(sf_icon(
+                        "ellipsis",
+                        IconSize::Regular.font_size(),
+                        theme.text,
+                    ))
+            });
 
         let weak = cx.entity().downgrade();
+        let menu_path = path.clone();
         let menu = dropdown_menu(
             more,
             "header-open-in-menu",
@@ -718,7 +873,7 @@ impl Michelle {
                 apps.iter()
                     .map(|app| {
                         let weak = weak.clone();
-                        let path = path.clone();
+                        let path = menu_path.clone();
                         let app_id = app.id;
                         MenuItem::new(app.label, move |_, cx| {
                             let _ = weak.update(cx, |this, cx| {
@@ -731,6 +886,47 @@ impl Michelle {
                     .collect()
             },
         );
+
+        #[cfg(target_os = "macos")]
+        if let Some(glass) = glass {
+            use crate::platform::glass_button::Activation;
+            let entity = cx.entity().downgrade();
+            let open: Activation = Rc::new(move |_, cx| {
+                let _ = entity.update(cx, |this, cx| {
+                    this.open_workspace_in_app(&path, preferred_id, cx)
+                });
+            });
+            let choose: Activation = Rc::new(move |window, cx| {
+                crate::ui::menu::toggle_dropdown(&handle, MenuAlign::BelowRight, window, cx);
+            });
+            return Some(
+                div()
+                    .relative()
+                    .flex_none()
+                    .flex()
+                    .h(px(36.0))
+                    .child(primary)
+                    .child(menu)
+                    .child(
+                        canvas(
+                            move |bounds, _, _| {
+                                glass.place_editor(
+                                    bounds,
+                                    &preferred_icon,
+                                    &open_label,
+                                    open.clone(),
+                                    &choose_label,
+                                    choose.clone(),
+                                )
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .inset_0(),
+                    )
+                    .into_any_element(),
+            );
+        }
 
         Some(
             toolbar_split_button(primary, menu, crate::ui::UiColors::from(theme))

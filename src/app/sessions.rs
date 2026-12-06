@@ -109,9 +109,20 @@ impl Michelle {
     pub(super) fn toggle_right_panel_action(
         &mut self,
         _: &ToggleRightPanel,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shell_ui.right_panel_visible {
+            let menu = self
+                .shell_ui
+                .menus
+                .borrow()
+                .get(toolbar::ADD_SURFACE_MENU_ID)
+                .cloned();
+            if let Some(menu) = menu {
+                menu.close(window, cx);
+            }
+        }
         self.set_right_panel_visible(!self.shell_ui.right_panel_visible, cx);
     }
 

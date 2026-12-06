@@ -66,8 +66,7 @@ use crate::terminal::TerminalView;
 use crate::theme::{Theme, ThemeDefinition, ThemePreference, sp};
 use crate::ui::text_field::TextField;
 use crate::ui::{
-    MenuChip, StyledTypography, TOOLBAR_HEIGHT, TextStyle, contain_scroll, file_icon, icon,
-    icon_button, motion,
+    MenuChip, StyledTypography, TOOLBAR_HEIGHT, TextStyle, contain_scroll, file_icon, icon, motion,
 };
 use crate::{
     CancelTaskSwitch, CancelTurn, CloseFind, CloseWindow, ConfirmTaskSwitch, CopySelection,

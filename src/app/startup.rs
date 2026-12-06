@@ -668,6 +668,8 @@ impl Michelle {
                     computer_use_preview_position: None,
                 },
                 shell_ui: shell::ShellUi {
+                    #[cfg(target_os = "macos")]
+                    glass_toolbar: crate::platform::glass_button::Toolbar::new(window, cx),
                     sidebar_visible,
                     sidebar_width,
                     sidebar_navigation_width: state.sidebar_navigation_width,

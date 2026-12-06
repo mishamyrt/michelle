@@ -23,6 +23,7 @@ pub struct ToolbarButton {
     selected: bool,
     state: ControlState,
     loading: bool,
+    circular: bool,
     size: ControlSize,
 }
 
@@ -35,6 +36,7 @@ impl ToolbarButton {
             selected: false,
             state: ControlState::default(),
             loading: false,
+            circular: false,
             size: ControlSize::Large,
         }
     }
@@ -56,6 +58,11 @@ impl ToolbarButton {
 
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    pub fn circular(mut self) -> Self {
+        self.circular = true;
         self
     }
 
@@ -103,7 +110,11 @@ impl RenderOnce for ToolbarButton {
         let theme = UiColors::current(cx);
         let mut button = with_defaults(self.base, |base| {
             base.size(self.size.height())
-                .rounded(px(radius::CONTROL))
+                .rounded(if self.circular {
+                    self.size.height() / 2.0
+                } else {
+                    px(radius::CONTROL)
+                })
                 .flex_none()
                 .flex()
                 .items_center()
@@ -136,7 +147,11 @@ impl RenderOnce for ToolbarButton {
             button
         };
 
-        button.squircle()
+        if self.circular {
+            button.into_any_element()
+        } else {
+            button.squircle().into_any_element()
+        }
     }
 }
 
@@ -157,6 +172,7 @@ pub fn toolbar_split_button(
         .flex()
         .items_center()
         .child(primary)
+        .child(div().w(px(1.0)).h(px(12.0)).bg(theme.control_border))
         .child(secondary)
         .squircle()
 }

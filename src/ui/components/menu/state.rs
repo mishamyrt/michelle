@@ -1,9 +1,41 @@
 use super::*;
+use std::{collections::HashMap, rc::Weak};
+
+#[derive(Default)]
+struct WindowMenus(HashMap<gpui::WindowId, Weak<Cell<usize>>>);
+
+impl gpui::Global for WindowMenus {}
+
+pub(crate) fn window_menu_activity(window: &Window, cx: &mut App) -> Rc<Cell<usize>> {
+    let windows = &mut cx.default_global::<WindowMenus>().0;
+    let id = window.window_handle().window_id();
+    if let Some(activity) = windows.get(&id).and_then(Weak::upgrade) {
+        return activity;
+    }
+    windows.retain(|_, activity| activity.strong_count() > 0);
+    let activity = Rc::new(Cell::new(0));
+    windows.insert(id, Rc::downgrade(&activity));
+    activity
+}
+
+struct OpenMenu {
+    activity: Rc<Cell<usize>>,
+    mounted: Cell<bool>,
+}
+
+impl Drop for OpenMenu {
+    fn drop(&mut self) {
+        if self.mounted.get() {
+            self.activity.set(self.activity.get() - 1);
+        }
+    }
+}
 
 /// Where an open menu is anchored, in window coordinates.
 #[derive(Default)]
 pub(super) struct MenuState {
     pub(super) open: Option<Point<Pixels>>,
+    open_menu: Option<Rc<OpenMenu>>,
     /// A nested hit target can contribute actions to its ancestor's menu.
     /// Snapshot them on opening so streaming/reflow cannot retarget an action.
     pub(super) pending_context_items: Vec<MenuItem>,
@@ -102,6 +134,7 @@ impl ContextMenuHandle {
             let mut state = self.state.borrow_mut();
             let was_open = state.open.is_some();
             state.open = None;
+            state.open_menu = None;
             state.pending_context_items.clear();
             state.context_items.clear();
             state.highlighted = None;
@@ -115,6 +148,43 @@ impl ContextMenuHandle {
         if was_open {
             self.notify_toggle(false, window, cx);
         }
+    }
+
+    pub(super) fn track_open_card(&self) -> impl IntoElement {
+        let handle = self.clone();
+        canvas(
+            move |_, window, cx| {
+                let Some(menu) = handle.state.borrow().open_menu.as_ref().map(Rc::downgrade) else {
+                    return;
+                };
+                let key = ("open-menu-card", menu.as_ptr() as usize);
+                window.use_keyed_state(key, cx, move |window, cx| {
+                    if let Some(menu) = menu.upgrade()
+                        && !menu.mounted.replace(true)
+                    {
+                        menu.activity.set(menu.activity.get() + 1);
+                    }
+                    let window_handle = window.window_handle();
+                    cx.on_release(move |_, cx| {
+                        let _ = window_handle.update(cx, |_, window, cx| {
+                            let still_open = handle
+                                .state
+                                .borrow()
+                                .open_menu
+                                .as_ref()
+                                .is_some_and(|open| Rc::as_ptr(open) == menu.as_ptr());
+                            if still_open {
+                                handle.close(window, cx);
+                            }
+                        });
+                    })
+                    .detach();
+                });
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0()
     }
 
     /// Dismiss for a mouse down outside the card, except a left click on a
@@ -150,6 +220,12 @@ impl ContextMenuHandle {
         let was_open = {
             let mut state = self.state.borrow_mut();
             let was_open = state.open.is_some();
+            if !was_open {
+                state.open_menu = Some(Rc::new(OpenMenu {
+                    activity: window_menu_activity(window, cx),
+                    mounted: Cell::new(false),
+                }));
+            }
             state.open = Some(position);
             state.context_items = std::mem::take(&mut state.pending_context_items);
             state.highlighted = None;

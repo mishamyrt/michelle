@@ -1,5 +1,20 @@
 use gpui::Window;
 
+#[cfg(target_os = "macos")]
+pub(crate) mod glass_button;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum ToolbarControl {
+    Sidebar,
+    ShowSidebar,
+    NewChat,
+    OpenPanel,
+    ClosePanel,
+    AddSurface,
+    Environment,
+    Editor,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ClockFormat {
     TwelveHour,

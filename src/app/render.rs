@@ -255,6 +255,10 @@ impl Render for Michelle {
         let task_switcher = self.render_task_switcher(window, cx);
         let remove_project_dialog = self.render_remove_project_dialog(cx);
         if self.settings_ui.page.is_some() {
+            #[cfg(target_os = "macos")]
+            if let Some(toolbar) = &self.shell_ui.glass_toolbar {
+                toolbar.update(false, |_| false);
+            }
             let command_palette = self.render_command_palette(window, cx);
             let commit_dialog = self.render_commit_dialog(cx);
             let goal_dialog = self.render_goal_dialog(window, cx);
@@ -294,6 +298,31 @@ impl Render for Michelle {
         let commit_dialog = self.render_commit_dialog(cx);
         let goal_dialog = self.render_goal_dialog(window, cx);
         let toast = self.render_active_toast(cx);
+        #[cfg(target_os = "macos")]
+        if let Some(toolbar) = &self.shell_ui.glass_toolbar {
+            use crate::platform::ToolbarControl::*;
+            // GPUI handles menu and dialog input even while AppKit draws the toolbar.
+            let modal = computer_use.is_some()
+                || command_palette.is_some()
+                || commit_dialog.is_some()
+                || goal_dialog.is_some()
+                || remove_project_dialog.is_some()
+                || image_preview.is_some()
+                || task_switcher.is_some();
+            toolbar.update(modal, |control| match control {
+                Sidebar | NewChat => self.shell_ui.sidebar_visible && !panels.sidebar_sliding,
+                ShowSidebar => !self.shell_ui.sidebar_visible,
+                OpenPanel => !self.shell_ui.right_panel_visible,
+                ClosePanel => self.shell_ui.right_panel_visible && !panels.right_panel_sliding,
+                AddSurface => {
+                    self.shell_ui.right_panel_visible
+                        && !panels.right_panel_sliding
+                        && !self.right_panel_ui.surfaces.is_empty()
+                }
+                Environment => true,
+                Editor => self.glass_editor_available(),
+            });
+        }
         let content = div()
             .key_context("Michelle")
             .on_action(cx.listener(Self::close_window_or_right_panel_tab_action))

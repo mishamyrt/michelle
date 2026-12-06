@@ -424,6 +424,39 @@ impl Michelle {
             thread_count
         };
         let compose_focus = self.transcript_control_focus("sidebar-compose", cx);
+        let compose_label: SharedString = tr!("menu.new_task").into();
+        let compose =
+            move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| match scope {
+                SidebarScope::Project(group) => {
+                    this.open_new_task_for_sidebar_group(group, window, cx)
+                }
+                _ => this.new_session_action(&NewSession, window, cx),
+            };
+        let weak = cx.entity().downgrade();
+        let compose_button = if let Some(button) = self.glass_circle(
+            crate::platform::ToolbarControl::NewChat,
+            "square.and.pencil",
+            compose_label.clone(),
+            move |window, cx| {
+                let _ = weak.update(cx, |this, cx| compose(this, window, cx));
+            },
+            window,
+            cx,
+        ) {
+            button
+                .track_focus(&compose_focus)
+                .tab_index(0)
+                .tab_stop(true)
+                .on_activation(cx, compose)
+                .into_any_element()
+        } else {
+            ToolbarButton::new("sidebar-compose", "square.and.pencil")
+                .circular()
+                .track_focus(&compose_focus)
+                .tooltip(compose_label)
+                .on_activation(cx, compose)
+                .into_any_element()
+        };
         let entity = cx.entity().downgrade();
         div()
             .id("sidebar-threads")
@@ -477,17 +510,7 @@ impl Michelle {
                                     .child(summary),
                             ),
                     )
-                    .child(
-                        ToolbarButton::new("sidebar-compose", "square.and.pencil")
-                            .track_focus(&compose_focus)
-                            .tooltip(tr!("menu.new_task"))
-                            .on_activation(cx, move |this, window, cx| match scope {
-                                SidebarScope::Project(group) => {
-                                    this.open_new_task_for_sidebar_group(group, window, cx)
-                                }
-                                _ => this.new_session_action(&NewSession, window, cx),
-                            }),
-                    ),
+                    .child(compose_button),
             )
             .child(
                 div()

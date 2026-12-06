@@ -20,6 +20,7 @@ impl RenderOnce for PopoverCard {
         let body = (self.content)(&self.handle, window, cx);
         div()
             .occlude()
+            .child(self.handle.track_open_card())
             .key_context(MENU_CONTEXT)
             .on_action({
                 let handle = self.handle.clone();
@@ -110,6 +111,7 @@ impl RenderOnce for MenuCard {
 
         let mut surface = div()
             .occlude()
+            .child(self.handle.track_open_card())
             .track_focus(&self.handle.focus)
             .key_context(MENU_CONTEXT)
             .flex()

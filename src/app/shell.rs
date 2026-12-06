@@ -4,6 +4,8 @@ pub(super) mod model;
 pub(super) use model::*;
 
 pub(super) struct ShellUi {
+    #[cfg(target_os = "macos")]
+    pub(super) glass_toolbar: Option<crate::platform::glass_button::Toolbar>,
     pub(in crate::app) sidebar_visible: bool,
     pub(in crate::app) sidebar_width: f32,
     pub(in crate::app) sidebar_navigation_width: Option<f32>,

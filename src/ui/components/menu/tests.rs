@@ -26,6 +26,62 @@ struct FocusedPopoverHarness {
     descendant_focus: FocusHandle,
 }
 
+struct DismissibleMenuHarness {
+    handle: ContextMenuHandle,
+    mounted: bool,
+}
+
+impl Render for DismissibleMenuHarness {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().when(self.mounted, |root| {
+            root.child(context_menu(
+                div().size_full(),
+                "local-menu",
+                &self.handle,
+                |_| vec![MenuItem::new("Entry", |_, _| {})],
+            ))
+        })
+    }
+}
+
+#[gpui::test]
+fn local_context_menu_tracks_window_activity_until_dismissed_or_unmounted(cx: &mut TestAppContext) {
+    cx.update(init);
+    let handle = cx.update(ContextMenuHandle::new);
+    let (view, cx) = cx.add_window_view(|_, _| DismissibleMenuHarness {
+        handle: handle.clone(),
+        mounted: true,
+    });
+    let activity = cx.update(|window, cx| window_menu_activity(window, cx));
+    for remove_trigger in [false, true] {
+        cx.simulate_mouse_down(
+            point(px(10.0), px(10.0)),
+            MouseButton::Right,
+            Modifiers::none(),
+        );
+        cx.run_until_parked();
+        assert!(handle.is_open());
+        assert_eq!(activity.get(), 1);
+        cx.update(|window, cx| {
+            if remove_trigger {
+                view.update(cx, |view, cx| {
+                    view.mounted = false;
+                    cx.notify();
+                });
+            } else {
+                handle.close(window, cx);
+                window.refresh();
+            }
+        });
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(activity.get(), 0, "trigger removed={remove_trigger}");
+        assert!(!handle.is_open());
+    }
+}
+
 struct SubmenuHarness {
     handle: ContextMenuHandle,
     activated: Rc<Cell<bool>>,
