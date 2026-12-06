@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.1](https://github.com/mishamyrt/michelle/compare/v0.4.0..v0.4.1) - 2026-12-06
+
+### 🚀 Features
+
+- Tune dark theme colors
+- Use glass toolbar buttons
+
+### 🐛 Bug Fixes
+
+- Avoid selection jump on thread creation
+
 ## [0.4.0](https://github.com/mishamyrt/michelle/compare/v0.3.1..v0.4.0) - 2026-12-06
 
 ### 🚀 Features
