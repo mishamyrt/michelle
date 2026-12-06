@@ -55,6 +55,10 @@ fn load_sidebar_thread_dates(
 }
 
 impl SidebarScope {
+    fn follows_session(self, session: &AgentSession) -> bool {
+        self != Self::Active || session.has_started()
+    }
+
     fn shows_project_name(self) -> bool {
         !matches!(self, Self::Project(_))
     }
@@ -198,6 +202,7 @@ impl Michelle {
         let rows = self.sidebar_thread_rows_cached();
         if sidebar_session_row_index(&rows, session_id).is_none()
             && let Some(session) = self.sidebar_thread_session(session_id)
+            && self.sidebar_ui.scope.follows_session(session)
             && !self
                 .state
                 .sidebar_hidden_projects
@@ -819,6 +824,19 @@ impl Michelle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn active_sidebar_keeps_its_scope_when_opening_a_draft() {
+        let project_id = Uuid::new_v4();
+        let mut session = AgentSession::new(project_id, ProviderKind::Codex);
+        assert!(!SidebarScope::Active.follows_session(&session));
+        assert!(SidebarScope::Project(SidebarGroup::Project(project_id)).follows_session(&session));
+
+        session
+            .messages
+            .push(Message::new(MessageRole::User, "Hello"));
+        assert!(SidebarScope::Active.follows_session(&session));
+    }
 
     #[test]
     fn sidebar_thread_date_stays_visible_during_hydration() {
