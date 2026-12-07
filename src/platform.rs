@@ -2,6 +2,12 @@ use gpui::Window;
 
 #[cfg(target_os = "macos")]
 pub(crate) mod glass_button;
+#[cfg(target_os = "macos")]
+pub(crate) mod system_appearance;
+#[cfg(target_os = "macos")]
+mod theme_snapshot;
+#[cfg(target_os = "macos")]
+pub(crate) mod theme_transition;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ToolbarControl {
@@ -715,14 +721,14 @@ pub fn set_sidebar_material_width(window: &Window, width: f32) {
 #[cfg(not(target_os = "macos"))]
 pub fn set_sidebar_material_width(_: &Window, _: f32) {}
 
-/// Follow macOS when `dark` is `None`, otherwise force the native titlebar,
-/// traffic lights, menus, and vibrancy to the selected appearance.
+/// Apply the selected appearance, sampling the app's current system appearance
+/// when `dark` is `None`. Pin it so AppKit waits for the theme transition.
 #[cfg(target_os = "macos")]
 pub fn set_window_appearance(window: &Window, dark: Option<bool>) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-        NSView,
+        NSApplication, NSView,
     };
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -732,7 +738,7 @@ pub fn set_window_appearance(window: &Window, dark: Option<bool>) {
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
         return;
     };
-    let Some(_main_thread) = MainThreadMarker::new() else {
+    let Some(main_thread) = MainThreadMarker::new() else {
         return;
     };
 
@@ -741,13 +747,14 @@ pub fn set_window_appearance(window: &Window, dark: Option<bool>) {
         let Some(native_window) = view.window() else {
             return;
         };
-        let appearance = dark.and_then(|dark| {
-            NSAppearance::appearanceNamed(if dark {
+        let appearance = match dark {
+            Some(dark) => NSAppearance::appearanceNamed(if dark {
                 NSAppearanceNameDarkAqua
             } else {
                 NSAppearanceNameAqua
-            })
-        });
+            }),
+            None => Some(NSApplication::sharedApplication(main_thread).effectiveAppearance()),
+        };
         native_window.setAppearance(appearance.as_deref());
     }
 }

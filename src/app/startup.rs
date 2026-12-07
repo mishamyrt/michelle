@@ -146,6 +146,7 @@ impl Michelle {
         crate::theme::apply_theme_preference(
             state.app_settings.theme,
             &ThemeDefinition::default(),
+            false,
             window,
             cx,
         );
@@ -359,9 +360,33 @@ impl Michelle {
                 task_switcher.record_access(selected_session);
             }
 
+            #[cfg(target_os = "macos")]
+            {
+                let (observation, changes) = crate::platform::system_appearance::observe();
+                let task = cx.spawn_in(window, async move |this, cx| {
+                    let _observation = observation;
+                    while changes.recv().await.is_ok() {
+                        if this
+                            .update_in(cx, |this, window, cx| {
+                                if this.state.app_settings.theme == ThemePreference::System {
+                                    this.apply_theme(true, window, cx);
+                                    cx.notify();
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                });
+                cx.on_release(move |_, _| drop(task)).detach();
+            }
+            #[cfg(not(target_os = "macos"))]
             cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
-                if this.state.app_settings.theme == ThemePreference::System {
-                    this.apply_theme(window, cx);
+                if this.state.app_settings.theme == ThemePreference::System
+                    && crate::theme::system_color_scheme_changed(cx)
+                {
+                    this.apply_theme(true, window, cx);
                     cx.notify();
                 }
             })

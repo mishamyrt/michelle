@@ -6,6 +6,8 @@ Michelle is a fork of Waku, to which I’ve added features that I need. You prob
 
 ### macOS
 
+Requires macOS 26 Tahoe or later.
+
 ```sh
 brew install --cask mishamyrt/tap/michelle
 ```

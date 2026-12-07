@@ -82,6 +82,7 @@ daemon_executable="$contents/MacOS/michelle-daemon"
 swift_module_cache="$cargo_target_dir/$profile/swift-module-cache"
 helper_source="resources/computer-use/MichelleComputerUse.swift"
 helper_sdk_source="resources/computer-use/CuaDriver.swift"
+helper_target="$(uname -m)-apple-macos26.0"
 cua_sdk_directory=$(bun scripts/cua-host.ts)
 cua_sdk_library="$cua_sdk_directory/libcua_driver_sdk.dylib"
 helper_fingerprint="$({
@@ -93,7 +94,7 @@ helper_fingerprint="$({
     "$cua_sdk_directory/cua-host.h" \
     resources/computer-use/CUA-LICENSE \
     resources/computer-use/Info.plist
-  printf '%s\n' "cua-in-process-v1" "$helper_name" "$bundle_identifier.computer-use" "$codesign_identity" "$codesign_options" "$(uname -m)-apple-macos13.0"
+  printf '%s\n' "cua-in-process-v1" "$helper_name" "$bundle_identifier.computer-use" "$codesign_identity" "$codesign_options" "$helper_target"
   xcrun swiftc -version
 } | shasum -a 256 | awk '{ print $1 }')"
 helper_cache_root=".michelle-cache/computer-use/$profile"
@@ -125,7 +126,7 @@ if [ ! -d "$cached_helper_bundle" ]; then
     -O \
     -parse-as-library \
     -module-cache-path "$swift_module_cache" \
-    -target "$(uname -m)-apple-macos13.0" \
+    -target "$helper_target" \
     -import-objc-header "$cua_sdk_directory/cua-host.h" \
     -L "$cached_helper_contents/Frameworks" -lcua_driver_sdk \
     -Xlinker -rpath -Xlinker @executable_path/../Frameworks \

@@ -18,7 +18,7 @@ export function renderHomebrewCask(tag: string, sha256: string, downloadUrl: str
   homepage "https://github.com/mishamyrt/michelle"
 
   depends_on arch: :arm64
-  depends_on macos: :ventura
+  depends_on macos: :tahoe
 
   app "Michelle.app"
 

@@ -8,6 +8,7 @@ rust-version = "1.98.1"
 
 [workspace]
 members = ["crates/michelle-client", "crates/michelle-core", "crates/michelle-daemon", "crates/michelle-protocol", "crates/michelle-computer-use"]
+exclude = ["crates/gpui_apple"]
 default-members = [
   ".",
   "crates/michelle-client",
@@ -72,6 +73,7 @@ libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
+gpui_apple = { path = "crates/gpui_apple" }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "std",
@@ -119,6 +121,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSFileManager",
   "NSFormatter",
   "NSGeometry",
+  "NSKeyValueObserving",
   "NSLocale",
   "NSProcessInfo",
   "NSString",
@@ -136,7 +139,11 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 objc2-quartz-core = { version = "0.3", default-features = false, features = [
   "std",
   "CALayer",
+  "CAMetalDisplayLink",
+  "CAMetalLayer",
+  "objc2-core-foundation",
   "objc2-core-graphics",
+  "objc2-metal",
 ] }
 raw-window-handle = "0.6"
 
@@ -157,3 +164,6 @@ opt-level = 2
 # is the crates.io release plus the future-incompatibility fix only.
 [patch.crates-io]
 block = { git = "https://github.com/Dicklesworthstone/rust-block", rev = "b39ae859d1ee8e8cb5eef6a516471f1578d26b96" }
+
+[patch."https://github.com/zed-industries/zed"]
+gpui_apple = { path = "crates/gpui_apple" }

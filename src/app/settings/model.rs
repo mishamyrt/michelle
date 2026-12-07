@@ -311,10 +311,11 @@ impl Michelle {
             .unwrap_or(&self.settings.themes[0])
     }
 
-    pub(in crate::app) fn apply_theme(&self, window: &mut Window, cx: &mut App) {
+    pub(in crate::app) fn apply_theme(&self, animate: bool, window: &mut Window, cx: &mut App) {
         crate::theme::apply_theme_preference(
             self.state.app_settings.theme,
             self.selected_theme(),
+            animate,
             window,
             cx,
         );
@@ -329,7 +330,7 @@ impl Michelle {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.settings.themes = Rc::new(themes);
                 if this.settings.themes.len() > 1 {
-                    this.apply_theme(window, cx);
+                    this.apply_theme(false, window, cx);
                     cx.notify();
                 }
             });
@@ -347,7 +348,7 @@ impl Michelle {
             return;
         }
         self.state.app_settings.theme_name = file;
-        self.apply_theme(window, cx);
+        self.apply_theme(false, window, cx);
         self.save();
         cx.notify();
     }
@@ -362,7 +363,7 @@ impl Michelle {
             return;
         }
         self.state.app_settings.theme = preference;
-        self.apply_theme(window, cx);
+        self.apply_theme(true, window, cx);
         self.save();
         cx.notify();
     }
