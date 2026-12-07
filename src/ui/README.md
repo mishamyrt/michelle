@@ -214,9 +214,10 @@ builder order cannot re-enable it. `loading` alone will not disable an action.
 Button, IconButton and ToolbarButton render a shared reduce-motion-aware
 spinner while loading. Disabled controls retain focus and show 55% opacity;
 their semantic handler is omitted. Tooltip builders use the shared show delay.
-Toggle's `on_change` proposes the inverse of the rendered value; the owner
-keeps storage, pending-operation guards and notifications. `on_activation`
-remains available when the owner must read state at event time.
+Toggle hosts an AppKit `NSSwitch` on macOS and participates in the GPUI form's
+focus order. Set `accessibility_label` to the row's label. `on_change` proposes
+the inverse of the rendered value. The owner keeps storage, pending-operation
+guards and notifications.
 
 `icon_button`, `toolbar_button_segment` and `toolbar_split_button` remain used
 for raw menu triggers and the split toolbar's prepared halves. They keep their
@@ -268,15 +269,14 @@ Picker::new(
     "scheme", selected_label, "scheme-menu", &self.scheme_menu,
     move |_| items.clone(), // Selected MenuItems and handlers belong to the owner.
 )
-.w(px(116.0))
 .disabled(self.pending);
 
 SearchField::new("search", self.search.clone());
 ```
 
-Picker composes an outlined `MenuChip` and the existing dropdown without an
-extra layout node. It retains the supplied trigger/menu IDs and handle; menu
-items are built only while open. `align` defaults to `BelowRight` and
+Picker shows the selected label and a circular chevron that merges into the
+trigger fill on hover. It uses the native dropdown on macOS and builds its menu
+items on demand. `align` defaults to `BelowRight` and
 `control_size` sets the trigger height. Selected MenuItems and their event-time
 guards remain caller-owned. Disabled preserves trigger focus and blocks both
 opening handlers; modified Enter/Space chords do not open anchored menus.

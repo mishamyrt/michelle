@@ -152,7 +152,6 @@ impl Michelle {
                                 input.set_content(applied.allowed_origins_text(), cx)
                             });
                         this.save();
-                        this.show_success_toast(tr!("daemon.settings_applied"));
                     }
                     Err(error) => {
                         this.show_toast(tr!("daemon.restart_failed", error = error.to_string()))
@@ -395,9 +394,6 @@ impl Michelle {
         });
         self.project_picker_ui.search.update(cx, |input, cx| {
             input.set_placeholder(tr!("input.search_projects"), cx)
-        });
-        self.settings_ui.search.update(cx, |input, cx| {
-            input.set_placeholder(tr!("settings.search"), cx)
         });
         self.skills_ui.search.update(cx, |input, cx| {
             input.set_placeholder(tr!("skills.search"), cx)

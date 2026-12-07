@@ -4,7 +4,8 @@ use michelle_client::persistence::SidebarProjectGroup;
 use crate::ui::{
     ActivationExt, Button, ButtonStyle, IconSize, StyledTypography, TextStyle,
     sidebar::{
-        SIDEBAR_ITEM_HEIGHT, SIDEBAR_SECTION_HEADER_HEIGHT, SidebarDisclosure, SidebarItemProps,
+        SIDEBAR_HORIZONTAL_PADDING, SIDEBAR_ITEM_GAP, SIDEBAR_ITEM_HEIGHT,
+        SIDEBAR_SECTION_HEADER_HEIGHT, SIDEBAR_TOP_PADDING, SidebarDisclosure, SidebarItemProps,
         sidebar_item, sidebar_section_header,
     },
 };
@@ -97,8 +98,6 @@ const SIDEBAR_SESSION_ROW_GAP: f32 = 1.0;
 const SIDEBAR_THREAD_HEIGHT: f32 = 50.0;
 const SIDEBAR_GROUP_HEADER_HEIGHT: f32 = SIDEBAR_ITEM_HEIGHT;
 const SIDEBAR_COLLECTION_HEADER_HEIGHT: f32 = SIDEBAR_SECTION_HEADER_HEIGHT;
-const SIDEBAR_GROUP_HEADER_BOTTOM_GAP: f32 = 1.0;
-const SIDEBAR_TOP_PADDING: f32 = 6.0;
 const SIDEBAR_PROJECTS_TOP_PADDING: f32 = 16.0;
 const SIDEBAR_PROJECTS_HEADER_HEIGHT: f32 = 24.0;
 const SIDEBAR_GROUP_SPACER_HEIGHT: f32 = 16.0;
@@ -555,7 +554,7 @@ fn sidebar_row_height(row: SidebarRow) -> Pixels {
         SidebarRow::TopSpacer => SIDEBAR_TOP_PADDING,
         SidebarRow::Filter(_) => SIDEBAR_ITEM_HEIGHT,
         SidebarRow::Header(_) | SidebarRow::Collection(SidebarCollection::Group(_)) => {
-            SIDEBAR_GROUP_HEADER_HEIGHT + SIDEBAR_GROUP_HEADER_BOTTOM_GAP
+            SIDEBAR_GROUP_HEADER_HEIGHT + SIDEBAR_ITEM_GAP
         }
         SidebarRow::Session(_) => SIDEBAR_THREAD_HEIGHT + SIDEBAR_SESSION_ROW_GAP,
         SidebarRow::Collection(SidebarCollection::Projects) => {
@@ -904,7 +903,7 @@ impl Michelle {
                 this.commit_sidebar_drag(drag, window, cx);
             }))
             .child(
-                div().px(px(10.0)).size_full().child(
+                div().px(px(SIDEBAR_HORIZONTAL_PADDING)).size_full().child(
                     list(
                         self.sidebar_ui.list_state.clone(),
                         move |index, window, cx| {
@@ -964,7 +963,11 @@ impl Michelle {
             .flex()
             .flex_col()
             .bg(transparent_black())
-            .child(self.render_toolbar_sidebar(window, cx))
+            .child(self.render_toolbar_sidebar(
+                crate::platform::ToolbarControl::Sidebar,
+                window,
+                cx,
+            ))
             .child(history);
         let navigation = context_menu(sidebar, "sidebar-background-menu", &menu, move |cx| {
             weak.upgrade()
@@ -1092,7 +1095,7 @@ impl Michelle {
             SidebarRow::TopSpacer => div().w_full().h(px(SIDEBAR_TOP_PADDING)).into_any_element(),
             SidebarRow::Collection(id @ SidebarCollection::Group(_)) => div()
                 .w_full()
-                .pb(px(SIDEBAR_GROUP_HEADER_BOTTOM_GAP))
+                .pb(px(SIDEBAR_ITEM_GAP))
                 .child(self.render_sidebar_collection(id, window, true, cx))
                 .into_any_element(),
             SidebarRow::Collection(id @ SidebarCollection::Projects) => div()
@@ -1218,7 +1221,7 @@ impl Michelle {
         if renaming {
             return div()
                 .w_full()
-                .pb(px(SIDEBAR_GROUP_HEADER_BOTTOM_GAP))
+                .pb(px(SIDEBAR_ITEM_GAP))
                 .child(header)
                 .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
                     if this.sidebar_ui.rename_row == Some(row) {
@@ -1297,10 +1300,7 @@ impl Michelle {
                     .unwrap_or_default()
             },
         );
-        div()
-            .w_full()
-            .pb(px(SIDEBAR_GROUP_HEADER_BOTTOM_GAP))
-            .child(header)
+        div().w_full().pb(px(SIDEBAR_ITEM_GAP)).child(header)
     }
 
     fn sidebar_group_menu_items(

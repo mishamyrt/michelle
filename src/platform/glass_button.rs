@@ -74,7 +74,7 @@ define_class!(
     }
 );
 
-use super::ToolbarControl as Control;
+use super::{ToolbarControl as Control, appkit_frame};
 
 pub(crate) struct Toolbar {
     overlay: RefCell<Option<Retained<ToolbarOverlay>>>,
@@ -167,6 +167,8 @@ impl Toolbar {
         use Control::*;
         for id in [
             Sidebar,
+            SettingsBack,
+            UsageRefresh,
             ShowSidebar,
             NewChat,
             OpenPanel,
@@ -437,19 +439,6 @@ fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
 }
 
-fn appkit_frame(bounds: Bounds<Pixels>, parent_height: f64, flipped: bool) -> NSRect {
-    let width = f64::from(f32::from(bounds.size.width));
-    let height = f64::from(f32::from(bounds.size.height));
-    let x = f64::from(f32::from(bounds.origin.x));
-    let top = f64::from(f32::from(bounds.origin.y));
-    let y = if flipped {
-        top
-    } else {
-        parent_height - top - height
-    };
-    rect(x, y, width, height)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -466,6 +455,29 @@ mod tests {
             assert!(toolbar.is_allowed(Control::Editor));
             assert_eq!(toolbar.input.passes_through(), count != 0);
         }
+    }
+
+    #[test]
+    fn settings_controls_replace_workspace_controls_and_respect_modal_input() {
+        let toolbar = Toolbar::with_menu_activity(Rc::default(), false);
+        toolbar.update(false, |control| control == Control::Sidebar);
+        assert!(toolbar.is_allowed(Control::Sidebar));
+        assert!(!toolbar.is_allowed(Control::SettingsBack));
+        assert!(!toolbar.is_allowed(Control::UsageRefresh));
+
+        toolbar.update(true, |control| {
+            matches!(control, Control::SettingsBack | Control::UsageRefresh)
+        });
+        assert!(toolbar.is_allowed(Control::SettingsBack));
+        assert!(toolbar.is_allowed(Control::UsageRefresh));
+        assert!(!toolbar.is_allowed(Control::Sidebar));
+        assert!(toolbar.input.passes_through());
+
+        toolbar.update(false, |control| control == Control::Sidebar);
+        assert!(toolbar.is_allowed(Control::Sidebar));
+        assert!(!toolbar.is_allowed(Control::SettingsBack));
+        assert!(!toolbar.is_allowed(Control::UsageRefresh));
+        assert!(!toolbar.input.passes_through());
     }
 
     #[test]

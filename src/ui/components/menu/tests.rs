@@ -1,7 +1,10 @@
 use std::{cell::Cell, rc::Rc};
 
 use crate::ui::Picker;
-use gpui::{Context, Modifiers, Render, TestAppContext, point, size};
+use gpui::{
+    Context, KeyUpEvent, Keystroke, Modifiers, Render, TestAppContext, VisualTestContext, point,
+    size,
+};
 
 use super::placement::resolve_floating_placement;
 use super::state::next_highlight;
@@ -131,6 +134,15 @@ impl Render for PickerHarness {
     }
 }
 
+fn press_picker_keys(cx: &mut VisualTestContext, keys: &str) {
+    for key in keys.split_ascii_whitespace() {
+        cx.simulate_keystrokes(key);
+        cx.simulate_event(KeyUpEvent {
+            keystroke: Keystroke::parse(key).unwrap(),
+        });
+    }
+}
+
 #[gpui::test]
 fn picker_selects_every_choice_and_keeps_menu_keyboard_behavior(cx: &mut TestAppContext) {
     cx.update(init);
@@ -144,13 +156,17 @@ fn picker_selects_every_choice_and_keeps_menu_keyboard_behavior(cx: &mut TestApp
         item_builds: item_builds.clone(),
     });
     assert_eq!(item_builds.get(), 0, "closed pickers build no menu items");
+    assert!(
+        handle.item_builder().is_some(),
+        "picker uses the native dropdown"
+    );
     cx.update(|window, cx| window.focus(handle.trigger_focus_handle(), cx));
-    cx.simulate_keystrokes("cmd-enter shift-space alt-enter ctrl-space");
+    press_picker_keys(cx, "cmd-enter shift-space alt-enter ctrl-space");
     assert!(!handle.is_open());
 
     for choice in 0..3 {
         cx.update(|window, cx| window.focus(handle.trigger_focus_handle(), cx));
-        cx.simulate_keystrokes(if choice == 1 { "space" } else { "enter" });
+        press_picker_keys(cx, if choice == 1 { "space" } else { "enter" });
         assert!(handle.is_open());
         cx.update(|window, cx| window.simulate_next_frame(cx));
         cx.update(|window, cx| window.simulate_next_frame(cx));
@@ -166,11 +182,9 @@ fn picker_selects_every_choice_and_keeps_menu_keyboard_behavior(cx: &mut TestApp
     }
     view.read_with(cx, |view, _| assert_eq!(view.choices, [0, 1, 2]));
 
-    cx.simulate_mouse_down(
-        point(px(10.0), px(10.0)),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
+    let trigger = point(px(10.0), px(10.0));
+    cx.simulate_mouse_down(trigger, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(trigger, MouseButton::Left, Modifiers::none());
     assert!(handle.is_open());
     cx.update(|window, cx| window.simulate_next_frame(cx));
     cx.update(|window, cx| window.simulate_next_frame(cx));
@@ -193,12 +207,10 @@ fn disabled_picker_blocks_both_triggers_and_owner_closes_open_menu(cx: &mut Test
         item_builds: item_builds.clone(),
     });
     cx.update(|window, cx| window.focus(handle.trigger_focus_handle(), cx));
-    cx.simulate_keystrokes("enter space");
-    cx.simulate_mouse_down(
-        point(px(10.0), px(10.0)),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
+    press_picker_keys(cx, "enter space");
+    let trigger = point(px(10.0), px(10.0));
+    cx.simulate_mouse_down(trigger, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(trigger, MouseButton::Left, Modifiers::none());
     assert!(!handle.is_open());
     assert_eq!(item_builds.get(), 0);
     cx.update(|window, _| assert!(handle.trigger_focus_handle().is_focused(window)));
@@ -207,7 +219,7 @@ fn disabled_picker_blocks_both_triggers_and_owner_closes_open_menu(cx: &mut Test
         view.disabled = false;
         cx.notify();
     });
-    cx.simulate_keystrokes("enter");
+    press_picker_keys(cx, "enter");
     assert!(handle.is_open());
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
@@ -218,12 +230,9 @@ fn disabled_picker_blocks_both_triggers_and_owner_closes_open_menu(cx: &mut Test
     });
     assert!(!handle.is_open());
     cx.update(|window, cx| window.focus(handle.trigger_focus_handle(), cx));
-    cx.simulate_keystrokes("enter space");
-    cx.simulate_mouse_down(
-        point(px(10.0), px(10.0)),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
+    press_picker_keys(cx, "enter space");
+    cx.simulate_mouse_down(trigger, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(trigger, MouseButton::Left, Modifiers::none());
     assert!(!handle.is_open());
     view.read_with(cx, |view, _| assert!(view.choices.is_empty()));
 }

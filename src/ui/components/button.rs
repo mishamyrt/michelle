@@ -86,6 +86,19 @@ impl Button {
         }
     }
 
+    pub(crate) fn form(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Self {
+        let fill = colors(cx).overlay_strong;
+        Self::new(id, label)
+            .button_style(ButtonStyle::Ghost)
+            .h(px(24.0))
+            .px(px(spacing::LG))
+            .border_0()
+            .flex_none()
+            .bg(fill)
+            .hover(|style| style.bg(fill.alpha((fill.a * 1.15).min(1.0))))
+            .active(|style| style.bg(fill.alpha((fill.a * 1.7).min(1.0))))
+    }
+
     pub fn button_style(mut self, style: ButtonStyle) -> Self {
         self.appearance = style;
         self
@@ -190,7 +203,7 @@ impl RenderOnce for Button {
             .when_some(self.icon.filter(|_| !self.loading), |button, icon| {
                 button.child(icon)
             })
-            .child(self.label)
+            .when(!self.label.is_empty(), |button| button.child(self.label))
             .squircle()
     }
 }

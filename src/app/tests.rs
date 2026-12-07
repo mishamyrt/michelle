@@ -3,7 +3,6 @@ use super::composer::attachments::{dropped_file_mention, pasted_text_attachment_
 use super::composer::model::merged_submission;
 use super::composer::{ComposerSubmitAction, composer_submit_action};
 use super::runtime::{merge_remote_session_catalog, session_has_active_provider_turn};
-use super::settings::visible_settings_pages;
 use super::{
     ESCAPE_STOP_CONFIRMATION_TIMEOUT, EscapeStopConfirmation, EscapeStopPress, EscapeStopTarget,
     NAVIGATION_RAIL_TICK_HEIGHT, NAVIGATION_RAIL_TURN_HEIGHT, PendingUserInput, SessionNavigation,
@@ -1838,44 +1837,6 @@ fn model_picker_highlight_wraps_at_both_ends() {
 
     // An empty result list has nothing to land on.
     assert_eq!(next_picker_highlight(None, 0, "down"), None);
-}
-
-#[test]
-fn settings_search_filters_pages_for_arrow_cycling() {
-    use super::SettingsPage;
-
-    let pages = |query: &str| {
-        visible_settings_pages(query)
-            .map(|(page, ..)| page)
-            .collect::<Vec<_>>()
-    };
-
-    // An empty query keeps every page in sidebar order, so the arrows cycle
-    // the full navigation even before anything is typed.
-    let all_pages = vec![
-        SettingsPage::General,
-        SettingsPage::Appearance,
-        SettingsPage::Providers,
-        SettingsPage::Skills,
-        SettingsPage::Usage,
-        SettingsPage::Daemon,
-        SettingsPage::ComputerUse,
-    ];
-    assert_eq!(pages(""), all_pages);
-
-    assert_eq!(pages("theme"), vec![SettingsPage::Appearance]);
-    assert_eq!(pages("skill"), vec![SettingsPage::Skills]);
-
-    // A keyword shared across pages keeps them all reachable.
-    let codex_pages = vec![
-        SettingsPage::Providers,
-        SettingsPage::Skills,
-        SettingsPage::Usage,
-        SettingsPage::ComputerUse,
-    ];
-    assert_eq!(pages("codex"), codex_pages);
-
-    assert_eq!(pages("no such setting"), vec![]);
 }
 
 #[test]

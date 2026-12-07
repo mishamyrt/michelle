@@ -59,11 +59,6 @@ impl Michelle {
                 .clear_on_escape()
                 .placeholder(tr!("input.search_projects"))
         });
-        let settings_search = cx.new(|cx| {
-            TextInput::new(window, cx)
-                .clear_on_escape()
-                .placeholder(tr!("settings.search"))
-        });
         let daemon_port = state.app_settings.daemon_exposure.port.to_string();
         let daemon_origins = state.app_settings.daemon_exposure.allowed_origins_text();
         let daemon_port_input = cx.new(|cx| {
@@ -505,15 +500,6 @@ impl Michelle {
             project_picker::subscribe_search(&project_search, cx);
             cx.subscribe(
                 &branch_create_input,
-                |_: &mut Self, _, event: &InputEvent, cx| {
-                    if matches!(event, InputEvent::Edited) {
-                        cx.notify();
-                    }
-                },
-            )
-            .detach();
-            cx.subscribe(
-                &settings_search,
                 |_: &mut Self, _, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Edited) {
                         cx.notify();
@@ -976,7 +962,7 @@ impl Michelle {
                 },
                 settings_ui: settings::SettingsUi {
                     page: None,
-                    search: settings_search,
+                    modal: false,
                     daemon_port_input,
                     daemon_origins_input,
                     daemon_token_revealed: false,

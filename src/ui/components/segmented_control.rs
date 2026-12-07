@@ -40,6 +40,7 @@ pub struct SegmentedControl<T: Clone + PartialEq + 'static> {
     selected: T,
     options: Vec<Segment<T>>,
     size: ControlSize,
+    pill: bool,
     change: Option<ChangeHandler<T>>,
 }
 
@@ -54,12 +55,18 @@ impl<T: Clone + PartialEq + 'static> SegmentedControl<T> {
             selected,
             options: options.into_iter().collect(),
             size: ControlSize::Small,
+            pill: false,
             change: None,
         }
     }
 
     pub fn control_size(mut self, size: ControlSize) -> Self {
         self.size = size;
+        self
+    }
+
+    pub(crate) fn pill(mut self) -> Self {
+        self.pill = true;
         self
     }
 
@@ -94,12 +101,19 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for SegmentedControl<T> {
                 .collect::<Vec<_>>(),
         );
         let len = self.options.len();
+        let pill = self.pill;
         let base = with_defaults(self.base, |base| {
             base.rounded(px(7.0))
                 .border_1()
                 .border_color(colors.border_strong)
                 .flex()
                 .overflow_hidden()
+                .when(pill, |base| {
+                    base.rounded_full()
+                        .p(px(2.0))
+                        .bg(colors.control_fill)
+                        .border_color(colors.control_border)
+                })
         })
         .tab_group();
         base.children(self.options.into_iter().enumerate().map(|(index, option)| {
@@ -126,9 +140,18 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for SegmentedControl<T> {
                 } else {
                     colors.text_secondary
                 })
-                .when(index == 0, |segment| segment.rounded_l(px(6.0)))
-                .when(index + 1 == len, |segment| segment.rounded_r(px(6.0)))
-                .when(selected, |segment| segment.bg(colors.overlay))
+                .when(pill, |segment| segment.rounded_full())
+                .when(!pill && index == 0, |segment| segment.rounded_l(px(6.0)))
+                .when(!pill && index + 1 == len, |segment| {
+                    segment.rounded_r(px(6.0))
+                })
+                .when(selected, |segment| {
+                    segment.bg(if pill {
+                        colors.overlay_strong
+                    } else {
+                        colors.overlay
+                    })
+                })
                 .when(!selected, |segment| {
                     segment.hover(|style| style.text_color(colors.text))
                 })

@@ -1,7 +1,6 @@
 //! The settings Usage page: historical token and cost usage across provider
-//! transcripts, mirroring T3 Code's usage dashboard — a windowed headline with
-//! per-provider share bars, a layered daily chart, a metric strip, a
-//! model/day breakdown, and cost quality. Data comes from
+//! transcripts, with a daily chart, monthly statements and project rankings.
+//! Data comes from
 //! [`crate::usage_history`], scanned by the daemon; frames read only the
 //! snapshot stored on the entity.
 
@@ -11,7 +10,11 @@ use chrono::{Datelike, Local, NaiveDate};
 use gpui::{PathBuilder, relative};
 
 use super::*;
-use crate::ui::{ControlSize, InlineNotice, ProgressBar, Segment, SegmentedControl, Skeleton};
+use crate::platform::ToolbarControl;
+use crate::ui::{
+    ActivationExt, ControlSize, Divider, FormRow, InlineNotice, Label, Picker, ProgressBar,
+    Segment, SegmentedControl, Skeleton, Surface, ToolbarButton,
+};
 
 pub(super) mod model;
 
@@ -94,7 +97,7 @@ use crate::usage_history::{
     UsageProvider, UsageWindow, WINDOW_CHOICES,
 };
 
-/// Rendered chart height, matching T3's `h-56` plot.
+/// Height of the daily plot.
 const CHART_HEIGHT: f32 = 224.0;
 /// Sliver above the top gridline so a peak's 2px stroke is not shaved off.
 const CHART_PLOT_TOP: f32 = 8.0;
@@ -103,7 +106,7 @@ const CHART_TICKS: usize = 4;
 const CHART_GUTTER: f32 = 56.0;
 /// Uniform height hint for the virtualized project rows, so the scrollbar
 /// knows the total extent before rows are measured.
-const USAGE_PROJECT_ROW_HEIGHT: f32 = 96.0;
+const USAGE_PROJECT_ROW_HEIGHT: f32 = 82.0;
 fn provider_kind(provider: UsageProvider) -> ProviderKind {
     match provider {
         UsageProvider::Claude => ProviderKind::Claude,
@@ -143,7 +146,6 @@ impl Michelle {
 
     pub(super) fn render_usage_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::current(cx);
-        let pending = self.usage.pending_for.is_some();
         let expected = self.effective_usage_window();
         // A snapshot of the other shape (statement months vs trailing days)
         // must not masquerade as this view's data — a 30-day scan rendered as
@@ -162,6 +164,19 @@ impl Michelle {
         let range = history
             .map(|history| (history.since_day, history.until_day))
             .unwrap_or_else(|| expected.bounds(Local::now().date_naive()));
+        let range_label = if self.usage_ui.view == UsageViewMode::Monthly {
+            tr!(
+                "usage.range",
+                start = format_month_short(range.0),
+                end = format_month_short(range.1)
+            )
+        } else {
+            tr!(
+                "usage.range",
+                start = format_day_short(range.0),
+                end = format_day_short(range.1)
+            )
+        };
 
         let mut page = div()
             .flex()
@@ -177,7 +192,14 @@ impl Michelle {
                     element.flex_1().min_h_0().pb(px(16.0))
                 },
             )
-            .child(self.render_usage_header(range, pending, &theme, cx));
+            .when(self.usage_ui.view != UsageViewMode::Daily, |page| {
+                page.child(
+                    Label::new(range_label.clone())
+                        .mt(px(8.0))
+                        .px(px(12.0))
+                        .text_color(theme.text_secondary),
+                )
+            });
 
         let Some(history) = history else {
             // First scan (or a window-shape switch) still in flight: a
@@ -194,25 +216,11 @@ impl Michelle {
 
         page = match self.usage_ui.view {
             UsageViewMode::Daily => page
-                .child(
-                    div()
-                        .mt(px(20.0))
-                        .flex()
-                        .items_start()
-                        .gap(px(28.0))
-                        .child(self.render_usage_summary(history, &theme, cx))
-                        .child(self.render_usage_chart_column(history, &theme, cx)),
-                )
+                .child(self.render_usage_chart_card(history, range_label, &theme, cx))
+                .child(self.render_usage_providers(history, &theme))
+                .child(self.render_usage_breakdown(history, &theme, cx))
                 .child(usage_metric_strip(history, &theme))
-                .child(
-                    div()
-                        .mt(px(24.0))
-                        .flex()
-                        .items_start()
-                        .gap(px(32.0))
-                        .child(self.render_usage_breakdown(history, &theme, cx))
-                        .child(usage_quality_panel(history, &theme)),
-                ),
+                .child(usage_quality_panel(history)),
             UsageViewMode::Monthly => page.child(usage_month_list(
                 self,
                 history,
@@ -225,33 +233,28 @@ impl Michelle {
         };
 
         page.child(
-            // What the numbers above are built from, so the totals are
-            // auditable at a glance.
-            div()
-                .mt(px(18.0))
-                .text_size(sp(12.5))
-                .text_color(theme.text_ghost)
-                .child(SharedString::from(tr!(
-                    "usage.scan_summary",
-                    scanned = format_count(history.scanned_files as u64),
-                    skipped = format_count(history.skipped_files as u64),
-                    records = format_count(history.records),
-                    seconds = format!("{:.1}", history.scan_duration.as_secs_f64())
-                ))),
+            Label::new(tr!(
+                "usage.scan_summary",
+                scanned = format_count(history.scanned_files as u64),
+                skipped = format_count(history.skipped_files as u64),
+                records = format_count(history.records),
+                seconds = format!("{:.1}", history.scan_duration.as_secs_f64())
+            ))
+            .mt(px(12.0))
+            .px(px(12.0))
+            .text_color(theme.text_secondary),
         )
         .into_any_element()
     }
 
-    /// The range caption plus the view switcher, the window selector (when
-    /// the view honors it), and the refresh control.
-    fn render_usage_header(
+    pub(super) fn render_usage_toolbar(
         &self,
-        range: (NaiveDate, NaiveDate),
-        pending: bool,
-        theme: &Theme,
+        window: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> (AnyElement, Div) {
+        let theme = Theme::current(cx);
         let monthly = self.usage_ui.view == UsageViewMode::Monthly;
+        let pending = self.usage.pending_for.is_some();
 
         let view_options = SegmentedControl::new(
             "usage-views",
@@ -273,6 +276,8 @@ impl Michelle {
                 Segment::new(id, value, label, &self.transcript_control_focus(id, cx))
             }),
         )
+        .pill()
+        .flex_none()
         .on_change(cx, |this, view, _, cx| this.set_usage_view(view, cx));
 
         // The statement view fixes its own range, so the window selector
@@ -281,23 +286,11 @@ impl Michelle {
             let selected = self.usage_ui.window;
             let weak = cx.entity().downgrade();
             let handle = self.menu_handle("usage-window-selector", cx);
-            dropdown_menu(
-                MenuChip::new("usage-window-selector")
-                    .label(window_choice_label(selected))
-                    .outlined()
-                    // Heights here are border-box: the view switcher is its
-                    // 26px options plus 1px of border each side, so every
-                    // control in this row targets 28px total — and the
-                    // chip's raised-card fill would read as a pill on the
-                    // page surface.
-                    .height(px(28.0))
-                    .background(theme.surface)
-                    .selected(handle.is_open())
-                    .w(px(124.0))
-                    .justify_between(),
+            Picker::new(
+                "usage-window-selector",
+                window_choice_label(selected),
                 "usage-window-selector-menu",
                 &handle,
-                MenuAlign::BelowRight,
                 move |_| {
                     WINDOW_CHOICES
                         .into_iter()
@@ -313,133 +306,67 @@ impl Michelle {
                         .collect()
                 },
             )
+            .control_size(ControlSize::Regular)
         });
 
-        let refresh_glyph: AnyElement = if pending {
-            motion::spinner(12.0, theme.text_tertiary)
+        let label = SharedString::from(if pending {
+            tr!("usage.scanning")
         } else {
-            icon("arrow.clockwise", 12.0, theme.text_tertiary).into_any_element()
-        };
-        let refresh = div()
-            .id("usage-refresh")
-            .tab_index(0)
-            .focus_visible(|style| style.border_color(theme.accent))
-            .h(px(28.0))
-            .px(px(8.0))
-            .rounded(px(7.0))
-            .border_1()
-            .border_color(theme.border_strong)
-            .flex()
-            .items_center()
-            .cursor_default()
-            .hover(|element| element.bg(theme.overlay))
-            .tooltip(Tooltip::text(if pending {
-                tr!("usage.scanning")
-            } else {
-                tr!("usage.rescan")
-            }))
-            .child(refresh_glyph)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.ensure_usage_history(true, cx);
-            }));
-
-        let range_label = if monthly {
-            tr!(
-                "usage.range",
-                start = format_month_short(range.0),
-                end = format_month_short(range.1)
-            )
+            tr!("usage.rescan")
+        });
+        let focus = self.transcript_control_focus("usage-refresh", cx);
+        let weak = cx.entity().downgrade();
+        let refresh = if let Some(button) = self.glass_circle(
+            ToolbarControl::UsageRefresh,
+            "arrow.clockwise",
+            label.clone(),
+            move |_, cx| {
+                let _ = weak.update(cx, |this, cx| this.ensure_usage_history(true, cx));
+            },
+            window,
+            cx,
+        ) {
+            button
+                .track_focus(&focus)
+                .tab_index(0)
+                .on_activation(cx, |this, _, cx| this.ensure_usage_history(true, cx))
+                .into_any_element()
         } else {
-            tr!(
-                "usage.range",
-                start = format_day_short(range.0),
-                end = format_day_short(range.1)
-            )
+            ToolbarButton::new("usage-refresh", "arrow.clockwise")
+                .circular()
+                .size(px(38.0))
+                .rounded_full()
+                .bg(theme.toolbar_button_bg)
+                .border(px(0.5))
+                .border_color(theme.toolbar_button_border)
+                .track_focus(&focus)
+                .tooltip(label)
+                .loading(pending)
+                .on_activation(cx, |this, _, cx| this.ensure_usage_history(true, cx))
+                .into_any_element()
         };
-
-        div()
-            .mt(px(6.0))
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(sp(12.5))
-                    .text_color(theme.text_secondary)
-                    .child(SharedString::from(range_label)),
-            )
-            .child(view_options)
-            .children(window_selector)
-            .child(refresh)
+        (
+            view_options.into_any_element(),
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.0))
+                .children(window_selector)
+                .child(refresh),
+        )
     }
 
-    /// The headline figure in the active metric plus one share bar per
-    /// provider. The summary follows the chart toggle so the headline and the
-    /// series always read the same units.
-    fn render_usage_summary(
-        &self,
-        history: &UsageHistory,
-        theme: &Theme,
-        _cx: &mut Context<Self>,
-    ) -> Div {
+    /// The provider rows also identify the series in the chart above them.
+    fn render_usage_providers(&self, history: &UsageHistory, theme: &Theme) -> Div {
         let metric = self.usage_ui.metric;
-        let headline = match metric {
-            UsageMetric::Cost => format!("{}*", format_usd(history.cost_usd)),
-            UsageMetric::Tokens => format_tokens_compact(history.total_tokens as f64),
-        };
-        let caption = match metric {
-            UsageMetric::Cost => tr!("usage.full_api_rate_note"),
-            UsageMetric::Tokens => tr!(
-                "usage.sessions_summary",
-                count = format_count(history.sessions)
-            ),
-        };
+        let mut card = Surface::new();
 
-        let mut column = div()
-            .w(px(300.0))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(18.0))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.0))
-                    .child(
-                        div()
-                            .text_size(sp(12.5))
-                            .text_color(theme.text_tertiary)
-                            .child(match metric {
-                                UsageMetric::Cost => tr!("usage.raw_token_cost"),
-                                UsageMetric::Tokens => tr!("usage.processed_tokens_upper"),
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_size(sp(30.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(SharedString::from(headline)),
-                    )
-                    .child(
-                        div()
-                            .text_size(sp(12.5))
-                            .text_color(theme.text_tertiary)
-                            .child(SharedString::from(caption)),
-                    ),
-            );
-
-        // Ranked by whatever the toggle is showing, so the bars always
-        // descend.
-        let mut providers = history.providers.clone();
+        let mut providers: Vec<_> = history.providers.iter().collect();
         if metric == UsageMetric::Tokens {
             providers.sort_by(|a, b| b.total_tokens.cmp(&a.total_tokens));
         }
-        for provider in &providers {
+        for (index, provider) in providers.into_iter().enumerate() {
             let kind = provider_kind(provider.provider);
             let color = provider_color(theme, kind);
             let share = match metric {
@@ -462,80 +389,71 @@ impl Michelle {
                     cost = format_usd(provider.cost_usd)
                 ),
             };
-            column = column.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(provider_mark(kind, 14.0, color))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(sp(12.5))
-                                    .text_color(theme.text)
-                                    .child(provider.provider.label()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(sp(12.5))
-                                    .text_color(theme.text)
-                                    .child(SharedString::from(value)),
-                            ),
-                    )
-                    .child(
-                        ProgressBar::new(Some(share))
-                            .h(px(4.0))
-                            .track_color(theme.overlay_strong)
-                            .fill_color(color),
-                    )
-                    .child(
-                        div()
-                            .text_size(sp(12.5))
-                            .text_color(theme.text_tertiary)
-                            .child(SharedString::from(detail)),
-                    ),
-            );
+            card = card
+                .when(index > 0, |card| {
+                    card.child(Divider::horizontal().inset(px(12.0)))
+                })
+                .child(
+                    FormRow::new(provider.provider.label())
+                        .description(detail)
+                        .leading(provider_mark(kind, 14.0, color))
+                        .px(px(12.0))
+                        .gap(px(10.0))
+                        .control(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .gap(px(12.0))
+                                .child(
+                                    ProgressBar::new(Some(share))
+                                        .w(px(96.0))
+                                        .h(px(4.0))
+                                        .track_color(theme.overlay_strong)
+                                        .fill_color(color),
+                                )
+                                .child(usage_amount(value)),
+                        ),
+                );
         }
-        if history.providers.is_empty() {
-            column = column.child(
-                div()
-                    .text_size(sp(12.5))
-                    .text_color(theme.text_tertiary)
-                    .child(tr!("usage.no_activity_window")),
-            );
-        }
-        column
+        let card = card.when(history.providers.is_empty(), |card| {
+            card.child(usage_list_empty_row(theme, tr!("usage.no_activity_window")))
+        });
+        usage_section(tr!("settings.providers"), card)
     }
 
-    /// The chart header (title, metric toggle, legend), the layered daily
-    /// chart, and its x-axis labels.
-    fn render_usage_chart_column(
+    fn render_usage_chart_card(
         &self,
         history: &UsageHistory,
+        range_label: String,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Div {
         let metric = self.usage_ui.metric;
+        let (title, headline, caption) = match metric {
+            UsageMetric::Cost => (
+                tr!("usage.raw_token_cost"),
+                format!("{}*", format_usd(history.cost_usd)),
+                tr!("usage.full_api_rate_note"),
+            ),
+            UsageMetric::Tokens => (
+                tr!("usage.processed_tokens"),
+                format_tokens_compact(history.total_tokens as f64),
+                tr!(
+                    "usage.sessions_summary",
+                    count = format_count(history.sessions)
+                ),
+            ),
+        };
         let toggle = SegmentedControl::new(
             "usage-metrics",
             metric,
             [
-                (
-                    UsageMetric::Cost,
-                    "usage-metric-cost",
-                    tr!("usage.cost_upper"),
-                ),
+                (UsageMetric::Cost, "usage-metric-cost", tr!("usage.cost")),
                 (
                     UsageMetric::Tokens,
                     "usage-metric-tokens",
-                    tr!("usage.tokens_upper"),
+                    tr!("usage.tokens"),
                 ),
             ]
             .map(|(value, id, label)| {
@@ -550,51 +468,36 @@ impl Michelle {
             }
         });
 
-        let mut legend = div().flex().items_center().gap(px(14.0));
-        for provider in UsageProvider::ALL {
-            let kind = provider_kind(provider);
-            legend = legend.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.0))
-                    .child(provider_mark(kind, 12.0, provider_color(theme, kind)))
-                    .child(
-                        div()
-                            .text_size(sp(12.5))
-                            .text_color(theme.text_secondary)
-                            .child(provider.label()),
-                    ),
-            );
-        }
-
         let days = usage_history::enumerate_days(history.since_day, history.until_day);
-        div()
-            .flex_1()
-            .min_w(px(320.0))
-            .flex()
-            .flex_col()
+        let card = Surface::new()
+            .px(px(12.0))
+            .py(px(16.0))
             .gap(px(10.0))
             .child(
                 div()
                     .flex()
-                    .items_center()
+                    .items_start()
                     .gap(px(12.0))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
-                            .text_size(sp(12.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(match metric {
-                                UsageMetric::Cost => tr!("usage.daily_cost"),
-                                UsageMetric::Tokens => tr!("usage.daily_processed_tokens"),
-                            }),
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.0))
+                            .child(Label::new(headline).text_style(TextStyle::LARGE_TITLE.bold()))
+                            .child(Label::new(caption).text_color(theme.text_secondary)),
                     )
-                    .child(toggle)
-                    .child(legend),
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .items_end()
+                            .gap(px(6.0))
+                            .child(toggle)
+                            .child(Label::new(range_label).text_color(theme.text_secondary)),
+                    ),
             )
             .child(self.render_usage_chart(history, &days, theme, cx))
             .child(
@@ -602,8 +505,8 @@ impl Michelle {
                     .pl(px(CHART_GUTTER + 8.0))
                     .flex()
                     .justify_between()
-                    .text_size(sp(12.5))
-                    .text_color(theme.text_tertiary)
+                    .text_style(TextStyle::SUBHEADLINE)
+                    .text_color(theme.text_secondary)
                     .child(SharedString::from(
                         days.first()
                             .copied()
@@ -622,7 +525,8 @@ impl Michelle {
                             .map(format_day_short)
                             .unwrap_or_default(),
                     )),
-            )
+            );
+        usage_section(title, card).mt(px(8.0))
     }
 
     /// The plot: y-axis gutter, layered per-provider curves, and the hover
@@ -638,28 +542,26 @@ impl Michelle {
         cx: &mut Context<Self>,
     ) -> Div {
         let metric = self.usage_ui.metric;
-        let day_count = days.len();
         // One column per day, per provider in ALL order. The chart paths and
         // the hover readout both consume this, so the number under the cursor
         // is by construction the number that was plotted.
         let series: Vec<[f64; 2]> = days
             .iter()
             .map(|day| {
-                let slice = history.day(*day);
-                let value = |provider: UsageProvider| {
+                history.day(*day).map_or([0.0; 2], |slice| {
                     slice
-                        .map(|slice| {
-                            let entry = slice.by_provider[provider.index()];
-                            match metric {
-                                UsageMetric::Cost => entry.cost_usd,
-                                UsageMetric::Tokens => entry.total_tokens as f64,
-                            }
-                        })
-                        .unwrap_or(0.0)
-                };
-                [value(UsageProvider::Claude), value(UsageProvider::Codex)]
+                        .by_provider
+                        .each_ref()
+                        .map(|entry| usage_provider_value(entry, metric == UsageMetric::Cost))
+                })
             })
             .collect();
+        let visible = usage_chart_visible_providers(&series);
+        let day_count = if visible.contains(&true) {
+            days.len()
+        } else {
+            0
+        };
         // The scale tops out at the largest single provider-day, not the
         // largest sum: layered series each measure from zero, so a combined
         // peak would leave the plot permanently half empty.
@@ -704,12 +606,13 @@ impl Michelle {
         }
 
         let hover = self.usage_ui.chart_hover.filter(|index| *index < day_count);
+        let hover_day = hover.map(|index| (index, days[index], series[index]));
         let colors = [
             provider_color(theme, ProviderKind::Claude),
             provider_color(theme, ProviderKind::Codex),
         ];
         let bounds_cell = self.usage_ui.chart_bounds.clone();
-        let paint_series = series.clone();
+        let paint_series = series;
         let paint_ticks = ticks.clone();
         let grid_color = theme.border;
         let hover_color = theme.text_ghost;
@@ -729,7 +632,7 @@ impl Michelle {
                         grid_color,
                     ));
                 }
-                if paint_series.is_empty() {
+                if day_count == 0 {
                     return;
                 }
 
@@ -739,6 +642,7 @@ impl Michelle {
                     width / (paint_series.len() - 1) as f32
                 };
                 let mut layers: Vec<(usize, f64)> = (0..colors.len())
+                    .filter(|&provider| visible[provider])
                     .map(|provider| {
                         (
                             provider,
@@ -825,6 +729,7 @@ impl Michelle {
 
         let plot = div()
             .id("usage-chart-plot")
+            .track_focus(&self.transcript_control_focus("usage-chart-plot", cx))
             .relative()
             .flex_1()
             .min_w(px(0.0))
@@ -856,7 +761,7 @@ impl Michelle {
             // The hover readout is also keyboard reachable: focus the plot
             // and step days with the arrows.
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                if day_count == 0 {
+                if day_count == 0 || event.keystroke.modifiers.modified() {
                     return;
                 }
                 let last = day_count - 1;
@@ -883,22 +788,20 @@ impl Michelle {
                 }
             }))
             .child(plot_canvas.size_full())
-            .when_some(
-                hover.and_then(|index| days.get(index).map(|day| (index, *day))),
-                |element, (index, day)| {
-                    element.child(usage_chart_readout(
-                        history,
-                        day,
-                        if day_count <= 1 {
-                            0.0
-                        } else {
-                            index as f32 / (day_count - 1) as f32
-                        },
-                        metric,
-                        theme,
-                    ))
-                },
-            );
+            .when_some(hover_day, |element, (index, day, values)| {
+                element.child(usage_chart_readout(
+                    day,
+                    values,
+                    visible,
+                    if day_count <= 1 {
+                        0.0
+                    } else {
+                        index as f32 / (day_count - 1) as f32
+                    },
+                    metric,
+                    theme,
+                ))
+            });
 
         div().flex().gap(px(8.0)).child(gutter).child(plot)
     }
@@ -918,13 +821,9 @@ impl Michelle {
                 (
                     UsageBreakdown::Model,
                     "usage-breakdown-model",
-                    tr!("usage.model_upper"),
+                    tr!("usage.model"),
                 ),
-                (
-                    UsageBreakdown::Day,
-                    "usage-breakdown-day",
-                    tr!("usage.day_upper"),
-                ),
+                (UsageBreakdown::Day, "usage-breakdown-day", tr!("usage.day")),
             ]
             .map(|(value, id, label)| {
                 Segment::new(id, value, label, &self.transcript_control_focus(id, cx))
@@ -938,31 +837,18 @@ impl Michelle {
             }
         });
 
-        div()
-            .flex_1()
-            .min_w(px(0.0))
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(sp(12.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(tr!("usage.breakdown")),
-                    )
-                    .child(toggle),
-            )
-            .child(match breakdown {
+        usage_section(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .child(div().flex_1().child(tr!("usage.breakdown")))
+                .child(toggle),
+            Surface::new().p(px(12.0)).child(match breakdown {
                 UsageBreakdown::Model => usage_model_table(history, theme),
                 UsageBreakdown::Day => usage_day_table(history, theme),
-            })
+            }),
+        )
     }
 
     /// The per-project ranking: one row per working directory the sessions
@@ -1032,12 +918,12 @@ impl Michelle {
         let entity = cx.entity().downgrade();
         let body: AnyElement = if history.projects.is_empty() {
             div()
-                .px(px(20.0))
+                .px(px(12.0))
                 .child(usage_list_empty_row(theme, tr!("usage.no_activity_window")))
                 .into_any_element()
         } else if indices.is_empty() {
             div()
-                .px(px(20.0))
+                .px(px(12.0))
                 .child(usage_list_empty_row(theme, tr!("usage.no_projects_match")))
                 .into_any_element()
         } else {
@@ -1049,7 +935,7 @@ impl Michelle {
                 .min_h_0()
                 .relative()
                 .child(
-                    div().px(px(20.0)).size_full().child(
+                    div().px(px(12.0)).size_full().child(
                         list(
                             self.usage_ui.projects_list.clone(),
                             move |index, _window, cx| {
@@ -1073,73 +959,25 @@ impl Michelle {
                 .into_any_element()
         };
 
-        div()
-            .mt(px(20.0))
-            .flex_1()
-            .min_h_0()
-            .pb(px(8.0))
-            .rounded(px(13.0))
-            .bg(theme.raised)
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex_none()
-                    .px(px(20.0))
-                    .py(px(13.0))
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .flex()
-                    .items_center()
-                    .gap(px(16.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_size(sp(13.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme.text)
-                                    .child(tr!("usage.by_project")),
-                            )
-                            .child(
-                                div()
-                                    .mt(px(3.0))
-                                    .flex()
-                                    .items_baseline()
-                                    .gap(px(6.0))
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .text_size(sp(12.5))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(theme.text)
-                                            .child(SharedString::from(usage_headline_value(
-                                                history, by_cost,
-                                            ))),
-                                    )
-                                    .child(
-                                        div()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_size(sp(12.5))
-                                            .text_color(theme.text_tertiary)
-                                            .child(SharedString::from(format!("· {caption}"))),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        TextField::new(
-                            "usage-project-filter",
-                            self.usage_ui.project_filter.clone(),
-                        )
+        usage_section(
+            usage_list_header(
+                theme,
+                tr!("usage.by_project"),
+                caption,
+                usage_headline_value(history, by_cost),
+                Some(
+                    TextField::new("usage-project-filter", self.usage_ui.project_filter.clone())
                         .icon("magnifyingglass", 13.0)
-                        .w(px(240.0))
-                        .flex_none(),
-                    ),
-            )
-            .child(body)
+                        .control_size(ControlSize::Small)
+                        .w(px(200.0))
+                        .flex_none()
+                        .into_any_element(),
+                ),
+            ),
+            Surface::new().flex_1().min_h_0().pb(px(8.0)).child(body),
+        )
+        .flex_1()
+        .min_h_0()
     }
 
     /// Keep the virtualized project list in sync with the filtered indices.
@@ -1224,77 +1062,52 @@ impl Michelle {
             cx,
         );
 
-        div()
-            // The list lays items out at their content size; without an
-            // explicit width the row and its bars shrink-wrap the text.
-            .w_full()
-            .py(px(13.0))
-            .when(!last, |element| {
-                element.border_b_1().border_color(theme.border)
-            })
-            .flex()
-            .flex_col()
+        usage_list_row(&theme, last)
             .child(
                 div()
                     .flex()
                     .items_baseline()
                     .gap(px(8.0))
                     .child(
-                        div()
-                            .text_size(sp(13.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(SharedString::from(name)),
+                        Label::new(name)
+                            .text_style(TextStyle::BODY.bold())
+                            .truncate(),
                     )
                     .when_some(path_caption, |element, path| {
-                        element.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(sp(12.5))
-                                .text_color(theme.text_ghost)
-                                .child(SharedString::from(path)),
-                        )
+                        element.child(Label::new(path).truncate().text_color(theme.text_secondary))
                     })
                     .child(div().flex_1())
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(sp(14.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(SharedString::from(usage_value_label(
-                                project.cost_usd,
-                                project.total_tokens,
-                                by_cost,
-                            ))),
-                    ),
+                    .child(usage_amount(usage_value_label(
+                        project.cost_usd,
+                        project.total_tokens,
+                        by_cost,
+                    ))),
             )
             .child(
-                div()
-                    .mt(px(2.0))
-                    .text_size(sp(12.5))
-                    .text_color(theme.text_tertiary)
+                Label::new(caption_parts.join(" · "))
                     .truncate()
-                    .child(SharedString::from(caption_parts.join(" · "))),
+                    .text_color(theme.text_secondary),
             )
-            .child(div().mt(px(9.0)).child(usage_split_bar(
-                &theme,
-                colors,
-                if peak <= 0.0 {
-                    0.0
-                } else {
-                    (row_value / peak) as f32
-                },
-                &project.by_provider,
-                by_cost,
-            )))
             .child(
                 div()
-                    .mt(px(7.0))
                     .flex()
                     .items_center()
                     .gap(px(12.0))
+                    .child(
+                        usage_split_bar(
+                            &theme,
+                            colors,
+                            if peak <= 0.0 {
+                                0.0
+                            } else {
+                                (row_value / peak) as f32
+                            },
+                            &project.by_provider,
+                            by_cost,
+                        )
+                        .w(px(96.0))
+                        .flex_none(),
+                    )
                     .child(usage_provider_values(&theme, &project.by_provider, by_cost))
                     .child(div().flex_1())
                     .when_some(models_control, |element, control| element.child(control)),
@@ -1402,24 +1215,13 @@ fn usage_notices(history: &UsageHistory, theme: &Theme) -> InlineNotice {
 /// One day's per-provider values under the cursor, anchored to the hovered
 /// column and flipped near the right edge so it stays inside the plot.
 fn usage_chart_readout(
-    history: &UsageHistory,
     day: NaiveDate,
+    values: [f64; 2],
+    visible: [bool; 2],
     fraction: f32,
     metric: UsageMetric,
     theme: &Theme,
 ) -> Div {
-    let slice = history.day(day);
-    let value = |provider: UsageProvider| {
-        slice
-            .map(|slice| {
-                let entry = slice.by_provider[provider.index()];
-                match metric {
-                    UsageMetric::Cost => entry.cost_usd,
-                    UsageMetric::Tokens => entry.total_tokens as f64,
-                }
-            })
-            .unwrap_or(0.0)
-    };
     let format_value = |value: f64| match metric {
         UsageMetric::Cost => format_usd(value),
         UsageMetric::Tokens => format_tokens_compact(value),
@@ -1450,9 +1252,12 @@ fn usage_chart_readout(
                 .child(SharedString::from(format_day_short(day))),
         );
     let mut total = 0.0;
-    for provider in UsageProvider::ALL {
+    for provider in UsageProvider::ALL
+        .into_iter()
+        .filter(|provider| visible[provider.index()])
+    {
         let kind = provider_kind(provider);
-        let amount = value(provider);
+        let amount = values[provider.index()];
         total += amount;
         readout = readout.child(
             div()
@@ -1496,8 +1301,12 @@ fn usage_chart_readout(
     )
 }
 
+fn usage_chart_visible_providers(series: &[[f64; 2]]) -> [bool; 2] {
+    UsageProvider::ALL.map(|provider| series.iter().any(|day| day[provider.index()] != 0.0))
+}
+
 /// The five-figure strip under the chart: token mix and cache economics.
-fn usage_metric_strip(history: &UsageHistory, theme: &Theme) -> Div {
+fn usage_metric_strip(history: &UsageHistory, theme: &Theme) -> Surface {
     let active_days = history
         .daily
         .iter()
@@ -1566,12 +1375,7 @@ fn usage_metric_strip(history: &UsageHistory, theme: &Theme) -> Div {
         ),
     ];
 
-    let mut strip = div()
-        .mt(px(24.0))
-        .border_t_1()
-        .border_b_1()
-        .border_color(theme.border)
-        .flex();
+    let mut strip = Surface::new().mt(px(12.0)).flex_row();
     for (index, (label, value, detail)) in tiles.into_iter().enumerate() {
         strip = strip.child(
             div()
@@ -1587,23 +1391,20 @@ fn usage_metric_strip(history: &UsageHistory, theme: &Theme) -> Div {
                 .gap(px(2.0))
                 .child(
                     div()
-                        .text_size(sp(12.5))
-                        .text_color(theme.text_tertiary)
-                        .truncate()
+                        .text_style(TextStyle::SUBHEADLINE)
+                        .text_color(theme.text_secondary)
                         .child(label),
                 )
                 .child(
                     div()
-                        .text_size(sp(15.0))
+                        .text_style(TextStyle::TITLE_3)
                         .text_color(theme.text)
-                        .truncate()
                         .child(SharedString::from(value)),
                 )
                 .child(
                     div()
-                        .text_size(sp(12.5))
-                        .text_color(theme.text_tertiary)
-                        .truncate()
+                        .text_style(TextStyle::SUBHEADLINE)
+                        .text_color(theme.text_secondary)
                         .child(SharedString::from(detail)),
                 ),
         );
@@ -1757,57 +1558,33 @@ fn usage_day_table(history: &UsageHistory, theme: &Theme) -> Div {
 
 /// How much of the window's cost is provider-reported, table-priced, or
 /// unpriced — the reader's confidence in the headline number.
-fn usage_quality_panel(history: &UsageHistory, theme: &Theme) -> Div {
+fn usage_quality_panel(history: &UsageHistory) -> Div {
     let row = |label: String, value: String| {
-        div()
-            .py(px(8.0))
-            .border_b_1()
-            .border_color(theme.border)
-            .flex()
-            .items_center()
-            .gap(px(12.0))
-            .text_size(sp(12.5))
-            .child(div().flex_1().text_color(theme.text_secondary).child(label))
-            .child(
-                div()
-                    .text_color(theme.text)
-                    .child(SharedString::from(value)),
-            )
+        FormRow::new(label)
+            .px(px(12.0))
+            .control(usage_amount(value))
     };
-    div()
-        .w(px(240.0))
-        .flex_none()
-        .flex()
-        .flex_col()
-        .gap(px(10.0))
-        .child(
-            div()
-                .text_size(sp(12.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child(tr!("usage.cost_quality")),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .child(row(
-                    tr!("usage.provider_reported"),
-                    format_percent(history.quality.provider_reported_share),
-                ))
-                .child(row(
-                    tr!("usage.model_priced"),
-                    format_percent(history.quality.model_priced_share),
-                ))
-                .child(row(
-                    tr!("usage.unpriced"),
-                    format_percent(history.quality.unpriced_share),
-                ))
-                .child(row(
-                    tr!("usage.cache_savings"),
-                    format_usd(history.quality.cache_savings_usd),
-                )),
-        )
+    let card = Surface::new()
+        .child(row(
+            tr!("usage.provider_reported"),
+            format_percent(history.quality.provider_reported_share),
+        ))
+        .child(Divider::horizontal().inset(px(12.0)))
+        .child(row(
+            tr!("usage.model_priced"),
+            format_percent(history.quality.model_priced_share),
+        ))
+        .child(Divider::horizontal().inset(px(12.0)))
+        .child(row(
+            tr!("usage.unpriced"),
+            format_percent(history.quality.unpriced_share),
+        ))
+        .child(Divider::horizontal().inset(px(12.0)))
+        .child(row(
+            tr!("usage.cache_savings"),
+            format_usd(history.quality.cache_savings_usd),
+        ));
+    usage_section(tr!("usage.cost_quality"), card)
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1833,83 +1610,55 @@ fn usage_skeleton(view: UsageViewMode, theme: &Theme) -> AnyElement {
     };
 
     let body = match view {
-        UsageViewMode::Daily => {
-            let provider_group = || {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(7.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .child(bar(110.0, 12.0))
-                            .child(div().flex_1())
-                            .child(bar(56.0, 12.0)),
-                    )
-                    .child(track())
-                    .child(bar(150.0, 8.0))
-            };
+        UsageViewMode::Daily => usage_section(
             div()
-                .mt(px(20.0))
+                .h(TextStyle::HEADLINE.line_height())
                 .flex()
-                .items_start()
-                .gap(px(28.0))
+                .items_center()
+                .child(bar(96.0, 12.0)),
+            Surface::new()
+                .px(px(12.0))
+                .py(px(16.0))
+                .gap(px(10.0))
                 .child(
                     div()
-                        .w(px(300.0))
-                        .flex_none()
                         .flex()
-                        .flex_col()
-                        .gap(px(18.0))
+                        .justify_between()
+                        .items_start()
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
                                 .gap(px(6.0))
-                                .child(bar(96.0, 9.0))
-                                .child(bar(150.0, 26.0))
-                                .child(bar(180.0, 9.0)),
+                                .child(bar(124.0, 26.0))
+                                .child(bar(145.0, 10.0)),
                         )
-                        .child(provider_group())
-                        .child(provider_group()),
+                        .child(bar(104.0, 24.0)),
+                )
+                .child(
+                    Skeleton::new()
+                        .h(px(CHART_HEIGHT))
+                        .rounded(px(8.0))
+                        .bg(theme.overlay),
                 )
                 .child(
                     div()
-                        .flex_1()
-                        .min_w(px(320.0))
+                        .pl(px(CHART_GUTTER + 8.0))
+                        .h(TextStyle::SUBHEADLINE.line_height())
                         .flex()
-                        .flex_col()
-                        .gap(px(10.0))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .child(bar(90.0, 12.0))
-                                .child(div().flex_1())
-                                .child(bar(150.0, 10.0)),
-                        )
-                        .child(
-                            Skeleton::new()
-                                .h(px(CHART_HEIGHT))
-                                .rounded(px(8.0))
-                                .bg(theme.overlay),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .justify_between()
-                                .child(bar(40.0, 8.0))
-                                .child(bar(40.0, 8.0))
-                                .child(bar(40.0, 8.0)),
-                        ),
-                )
-                .into_any_element()
-        }
+                        .items_center()
+                        .justify_between()
+                        .child(bar(40.0, 8.0))
+                        .child(bar(40.0, 8.0))
+                        .child(bar(40.0, 8.0)),
+                ),
+        )
+        .mt(px(8.0))
+        .into_any_element(),
         UsageViewMode::Monthly | UsageViewMode::Projects => {
             let row = || {
                 div()
-                    .py(px(13.0))
+                    .py(px(10.0))
                     .flex()
                     .flex_col()
                     .gap(px(7.0))
@@ -1922,44 +1671,30 @@ fn usage_skeleton(view: UsageViewMode, theme: &Theme) -> AnyElement {
                             .child(bar(64.0, 12.0)),
                     )
                     .child(bar(210.0, 8.0))
-                    .child(track())
+                    .child(track().w(px(96.0)))
             };
-            let mut card = div()
-                .mt(px(20.0))
-                .px(px(20.0))
-                .rounded(px(13.0))
-                .bg(theme.raised)
+            let heading = div()
                 .flex()
-                .flex_col()
+                .items_center()
+                .gap(px(16.0))
                 .child(
                     div()
-                        .py(px(13.0))
+                        .flex_1()
                         .flex()
-                        .items_center()
-                        .gap(px(16.0))
-                        .child(
-                            div()
-                                .flex_1()
-                                .flex()
-                                .flex_col()
-                                .gap(px(5.0))
-                                .child(bar(90.0, 12.0))
-                                .child(bar(170.0, 8.0)),
-                        )
-                        .when(view == UsageViewMode::Projects, |element| {
-                            element.child(
-                                Skeleton::new()
-                                    .h(px(26.0))
-                                    .w(px(240.0))
-                                    .rounded(px(7.0))
-                                    .bg(theme.overlay_strong),
-                            )
-                        }),
-                );
+                        .flex_col()
+                        .gap(px(5.0))
+                        .child(bar(90.0, 12.0))
+                        .child(bar(170.0, 8.0)),
+                )
+                .when(view == UsageViewMode::Projects, |element| {
+                    element.child(bar(200.0, 26.0).rounded(px(7.0)))
+                })
+                .child(bar(64.0, 16.0));
+            let mut card = Surface::new().px(px(12.0));
             for _ in 0..4 {
                 card = card.child(row());
             }
-            card.into_any_element()
+            usage_section(heading, card).into_any_element()
         }
     };
 
@@ -2003,42 +1738,70 @@ fn usage_value_label(cost_usd: f64, total_tokens: u64, by_cost: bool) -> String 
 /// The card's lead-in row: what the list covers on the left, the period
 /// total on the right. Carries the card's horizontal padding itself so its
 /// hairline spans the full card width.
-fn usage_list_header(theme: &Theme, title: String, caption: String, total: String) -> Div {
+fn usage_amount(value: String) -> Label {
+    Label::new(value)
+        .text_style(TextStyle::HEADLINE)
+        .min_w(px(84.0))
+        .flex_none()
+        .text_right()
+}
+
+fn usage_list_row(theme: &Theme, last: bool) -> Div {
     div()
-        .px(px(20.0))
-        .py(px(13.0))
-        .border_b_1()
-        .border_color(theme.border)
+        .w_full()
+        .py(px(10.0))
+        .when(!last, |row| row.border_b_1().border_color(theme.border))
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+}
+
+fn usage_section(heading: impl IntoElement, card: Surface) -> Div {
+    div()
+        .mt(px(12.0))
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .child(
+            div()
+                .flex_none()
+                .px(px(12.0))
+                .text_style(TextStyle::BODY.bold())
+                .child(heading),
+        )
+        .child(card)
+}
+
+fn usage_list_header(
+    theme: &Theme,
+    title: String,
+    caption: String,
+    total: String,
+    control: Option<AnyElement>,
+) -> Div {
+    div()
+        .flex_none()
         .flex()
         .items_center()
         .gap(px(16.0))
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_size(sp(13.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .mt(px(3.0))
-                        .truncate()
-                        .text_size(sp(12.5))
-                        .text_color(theme.text_tertiary)
-                        .child(SharedString::from(caption)),
-                ),
+            div().flex_1().min_w_0().child(title).child(
+                Label::new(caption)
+                    .mt(px(3.0))
+                    .truncate()
+                    .text_color(theme.text_secondary),
+            ),
         )
+        .children(control)
         .child(
             div()
+                .flex()
                 .flex_none()
-                .text_size(sp(15.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child(SharedString::from(total)),
+                .flex_col()
+                .items_end()
+                .gap(px(3.0))
+                .child(usage_amount(total).text_style(TextStyle::TITLE_3.bold()))
+                .child(Label::new(tr!("usage.total")).text_color(theme.text_secondary)),
         )
 }
 
@@ -2309,7 +2072,7 @@ fn usage_month_list(
         .fold(0.0_f64, f64::max);
     let current_month = usage_history::first_of_month(history.until_day);
 
-    let mut rows = div().px(px(20.0)).flex().flex_col();
+    let mut rows = div().px(px(12.0)).flex().flex_col();
     if let Some(earliest) = history.months.first().map(|month| month.first_day) {
         let months = usage_history::enumerate_months(earliest, history.until_day);
         let count = months.len();
@@ -2347,29 +2110,19 @@ fn usage_month_list(
         ));
     }
 
-    div()
-        .mt(px(20.0))
-        .flex_1()
-        .min_h_0()
-        .pb(px(8.0))
-        .rounded(px(13.0))
-        .bg(theme.raised)
-        .flex()
-        .flex_col()
-        .child(
-            usage_list_header(
-                theme,
-                tr!("usage.last_12_months"),
-                tr!(
-                    "usage.tokens_and_sessions",
-                    tokens = format_tokens_compact(history.total_tokens as f64),
-                    sessions = count_noun(history.sessions, "session")
-                ),
-                usage_headline_value(history, by_cost),
-            )
-            .flex_none(),
-        )
-        .child(
+    usage_section(
+        usage_list_header(
+            theme,
+            tr!("usage.last_12_months"),
+            tr!(
+                "usage.tokens_and_sessions",
+                tokens = format_tokens_compact(history.total_tokens as f64),
+                sessions = count_noun(history.sessions, "session")
+            ),
+            usage_headline_value(history, by_cost),
+            None,
+        ),
+        Surface::new().flex_1().min_h_0().pb(px(8.0)).child(
             // Full-bleed relative wrapper so the overlay scrollbar pins to
             // the card's edge; content padding lives on the rows column.
             div()
@@ -2385,7 +2138,10 @@ fn usage_month_list(
                         .child(rows),
                 )
                 .child(scrollbar::vertical(scroll, scrollbar_state)),
-        )
+        ),
+    )
+    .flex_1()
+    .min_h_0()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2406,66 +2162,38 @@ fn usage_month_row(
     } else {
         month.total_tokens as f64
     };
-    div()
-        .py(px(13.0))
-        .when(!last, |element| {
-            element.border_b_1().border_color(theme.border)
-        })
-        .flex()
-        .flex_col()
+    usage_list_row(theme, last)
         .child(
             div()
                 .flex()
                 .items_baseline()
                 .gap(px(8.0))
-                .child(
-                    div()
-                        .text_size(sp(13.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child(SharedString::from(format_month(month.first_day))),
-                )
+                .child(Label::new(format_month(month.first_day)).text_style(TextStyle::BODY.bold()))
                 .when(current, |element| {
-                    element.child(
-                        div()
-                            .text_size(sp(12.5))
-                            .text_color(theme.text_ghost)
-                            .child(tr!("usage.so_far")),
-                    )
+                    element.child(Label::new(tr!("usage.so_far")).text_color(theme.text_secondary))
                 })
                 .child(div().flex_1())
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(sp(14.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child(SharedString::from(usage_value_label(
-                            month.cost_usd,
-                            month.total_tokens,
-                            by_cost,
-                        ))),
-                ),
+                .child(usage_amount(usage_value_label(
+                    month.cost_usd,
+                    month.total_tokens,
+                    by_cost,
+                ))),
         )
         .child(
             div()
-                .mt(px(2.0))
                 .flex()
-                .items_end()
+                .items_center()
                 .gap(px(12.0))
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(sp(12.5))
-                        .text_color(theme.text_tertiary)
-                        .child(SharedString::from(tr!(
-                            "usage.month_caption",
-                            tokens = format_tokens_compact(month.total_tokens as f64),
-                            sessions = count_noun(month.sessions, "session"),
-                            days = count_noun(u64::from(month.active_days), "active day")
-                        ))),
+                    Label::new(tr!(
+                        "usage.month_caption",
+                        tokens = format_tokens_compact(month.total_tokens as f64),
+                        sessions = count_noun(month.sessions, "session"),
+                        days = count_noun(u64::from(month.active_days), "active day")
+                    ))
+                    .flex_1()
+                    .truncate()
+                    .text_color(theme.text_secondary),
                 )
                 .child(usage_month_strip(
                     history,
@@ -2475,23 +2203,26 @@ fn usage_month_row(
                     colors,
                 )),
         )
-        .child(div().mt(px(9.0)).child(usage_split_bar(
-            theme,
-            colors,
-            if peak <= 0.0 {
-                0.0
-            } else {
-                (value / peak) as f32
-            },
-            &month.by_provider,
-            by_cost,
-        )))
         .child(
             div()
-                .mt(px(7.0))
                 .flex()
                 .items_center()
                 .gap(px(12.0))
+                .child(
+                    usage_split_bar(
+                        theme,
+                        colors,
+                        if peak <= 0.0 {
+                            0.0
+                        } else {
+                            (value / peak) as f32
+                        },
+                        &month.by_provider,
+                        by_cost,
+                    )
+                    .w(px(96.0))
+                    .flex_none(),
+                )
                 .child(usage_provider_values(theme, &month.by_provider, by_cost))
                 .child(div().flex_1())
                 .when_some(models_control, |element, control| element.child(control)),
@@ -2772,6 +2503,23 @@ fn count_noun(count: u64, noun: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chart_visibility_depends_on_the_entire_period() {
+        assert_eq!(usage_chart_visible_providers(&[]), [false, false]);
+        assert_eq!(
+            usage_chart_visible_providers(&[[0.0, 0.0], [0.0, 0.0]]),
+            [false, false]
+        );
+        assert_eq!(
+            usage_chart_visible_providers(&[[0.0, 2.0], [0.0, 0.0]]),
+            [false, true]
+        );
+        assert_eq!(
+            usage_chart_visible_providers(&[[1.0, 0.0], [0.0, 2.0]]),
+            [true, true]
+        );
+    }
 
     #[gpui::test]
     fn provider_mix_bars_keep_cost_and_token_shares(cx: &mut gpui::TestAppContext) {

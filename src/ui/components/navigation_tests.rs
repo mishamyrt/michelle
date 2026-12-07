@@ -15,6 +15,7 @@ enum Kind {
     Rows,
     Tabs,
     Segments,
+    PillSegments,
     Sidebar,
 }
 
@@ -44,7 +45,7 @@ impl Render for NavigationHarness {
             }
         };
         let control = match self.kind {
-            Kind::Segments => SegmentedControl::new(
+            Kind::Segments | Kind::PillSegments => SegmentedControl::new(
                 "segments",
                 self.selected,
                 self.order.iter().map(|&value| {
@@ -56,6 +57,7 @@ impl Render for NavigationHarness {
                     )
                 }),
             )
+            .when(self.kind == Kind::PillSegments, |segments| segments.pill())
             .on_change(cx, |this, value, _, cx| {
                 this.selected = value;
                 this.changes.push(value);
@@ -129,7 +131,7 @@ fn harness(kind: Kind, cx: &mut gpui::Context<NavigationHarness>) -> NavigationH
 
 #[gpui::test]
 fn navigation_keeps_identity_and_keyboard_focus_after_reordering(cx: &mut TestAppContext) {
-    for kind in [Kind::Tabs, Kind::Segments] {
+    for kind in [Kind::Tabs, Kind::Segments, Kind::PillSegments] {
         let (view, cx) = cx.add_window_view(|_, cx| harness(kind, cx));
         let focuses = view.read_with(cx, |view, _| view.focuses.clone());
         cx.update(|window, cx| window.focus(&focuses[0], cx));

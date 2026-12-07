@@ -41,21 +41,7 @@ pub fn dropdown_menu<E>(
 where
     E: ParentElement + Styled + InteractiveElement + IntoElement + 'static,
 {
-    dropdown_menu_with_enabled(trigger, id, handle, align, true, Rc::new(items))
-}
-
-pub(crate) fn dropdown_menu_with_enabled<E>(
-    trigger: E,
-    id: impl Into<ElementId>,
-    handle: &ContextMenuHandle,
-    align: MenuAlign,
-    enabled: bool,
-    items: Rc<MenuItems>,
-) -> AnyElement
-where
-    E: ParentElement + Styled + InteractiveElement + IntoElement + 'static,
-{
-    dropdown_surface(trigger, id, handle, align, enabled, items, false)
+    dropdown_surface(trigger, id, handle, align, true, Rc::new(items), false)
 }
 
 /// A choice menu that uses AppKit when the trigger has a native window.
@@ -69,7 +55,21 @@ pub fn native_dropdown_menu<E>(
 where
     E: ParentElement + Styled + InteractiveElement + IntoElement + 'static,
 {
-    dropdown_surface(trigger, id, handle, align, true, Rc::new(items), true)
+    native_dropdown_menu_with_enabled(trigger, id, handle, align, true, Rc::new(items))
+}
+
+pub(crate) fn native_dropdown_menu_with_enabled<E>(
+    trigger: E,
+    id: impl Into<ElementId>,
+    handle: &ContextMenuHandle,
+    align: MenuAlign,
+    enabled: bool,
+    items: Rc<MenuItems>,
+) -> AnyElement
+where
+    E: ParentElement + Styled + InteractiveElement + IntoElement + 'static,
+{
+    dropdown_surface(trigger, id, handle, align, enabled, items, true)
 }
 
 fn dropdown_surface<E>(

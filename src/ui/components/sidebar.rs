@@ -1,18 +1,21 @@
 use crate::ui::squircle::SquircleExt;
 use gpui::{
-    AnyElement, App, BoxShadow, Context, Div, ElementId, FocusHandle, Interactivity, IntoElement,
-    RenderOnce, Stateful, StyleRefinement, Window, div, prelude::*, px,
+    AnyElement, App, BoxShadow, Context, Div, ElementId, FocusHandle, Hsla, Interactivity,
+    IntoElement, RenderOnce, Stateful, StyleRefinement, Window, black, div, prelude::*, px, white,
 };
 
 use super::control::with_defaults;
 use crate::ui::primitives::activation::{ActivationHandler, activation_listener, with_activation};
-use crate::ui::{ActivationExt, IconSize, StyledTypography, TextStyle, UiColors};
+use crate::ui::{ActivationExt, IconSize, Palette, StyledTypography, TextStyle, UiColors};
 use crate::ui::{
     SfSymbolWeight, sf_icon,
     squircle::{SquircleStyled, squircle},
 };
 
 pub const SIDEBAR_ITEM_HEIGHT: f32 = 32.0;
+pub const SIDEBAR_ITEM_GAP: f32 = 1.0;
+pub const SIDEBAR_HORIZONTAL_PADDING: f32 = 10.0;
+pub const SIDEBAR_TOP_PADDING: f32 = 6.0;
 pub const SIDEBAR_SECTION_HEADER_HEIGHT: f32 = 16.0;
 const ITEM_PADDING: f32 = 8.0;
 const INDENT_STEP: f32 = 9.0;
@@ -34,6 +37,7 @@ pub struct SidebarItemProps {
     pub disclosure: SidebarDisclosure,
     pub icon_size: IconSize,
     pub icon_weight: SfSymbolWeight,
+    pub icon_tile: Option<Hsla>,
 }
 
 #[derive(IntoElement)]
@@ -68,6 +72,11 @@ impl SidebarItem {
 
     pub fn disclosure(mut self, disclosure: SidebarDisclosure) -> Self {
         self.props.disclosure = disclosure;
+        self
+    }
+
+    pub fn icon_tile(mut self, color: Hsla) -> Self {
+        self.props.icon_tile = Some(color);
         self
     }
 
@@ -140,6 +149,28 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
     props: SidebarItemProps,
     theme: &UiColors,
 ) -> E {
+    let tiled_selection = props.selected && props.icon_tile.is_some();
+    let icon = if let Some(color) = props.icon_tile {
+        div()
+            .squircle()
+            .size(px(20.0))
+            .relative()
+            .left(px(-6.0))
+            .rounded(px(5.0))
+            .bg(color)
+            .shadow(vec![
+                BoxShadow::new(px(0.0), px(1.0), black().opacity(0.15)).blur_radius(px(1.0)),
+            ])
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(sf_icon(icon, 13.0, white()).weight(SfSymbolWeight::Semibold))
+            .into_any_element()
+    } else {
+        sf_icon(icon, props.icon_size.font_size(), theme.accent)
+            .weight(props.icon_weight)
+            .into_any_element()
+    };
     let leading = div()
         .flex_none()
         .flex()
@@ -174,10 +205,7 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(
-                    sf_icon(icon, props.icon_size.font_size(), theme.accent)
-                        .weight(props.icon_weight),
-                ),
+                .child(icon),
         );
 
     let left_padding = if props.disclosure != SidebarDisclosure::None {
@@ -198,13 +226,16 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
         .items_center()
         .gap(px(4.0))
         .cursor_default()
-        .text_color(theme.text)
+        .text_color(if tiled_selection { white() } else { theme.text })
         .text_style(if props.selected {
             TextStyle::BODY.bold()
         } else {
             TextStyle::BODY
         })
-        .when(props.selected, |item| {
+        .when(tiled_selection, |item| {
+            item.bg(Palette::light().colors.blue_deep)
+        })
+        .when(props.selected && !tiled_selection, |item| {
             item.child(
                 squircle()
                     .rounded(px(7.5))
@@ -214,9 +245,17 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
         })
         .focus_visible(|style| {
             style.shadow(vec![
-                BoxShadow::new(px(0.0), px(0.0), theme.accent)
-                    .spread_radius(px(1.0))
-                    .inset(),
+                BoxShadow::new(
+                    px(0.0),
+                    px(0.0),
+                    if tiled_selection {
+                        white()
+                    } else {
+                        theme.accent
+                    },
+                )
+                .spread_radius(px(1.0))
+                .inset(),
             ])
         })
         .child(leading)

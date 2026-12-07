@@ -1,6 +1,7 @@
 use gpui::{
     AnyElement, App, Div, RenderOnce, SharedString, StyleRefinement, Window, prelude::*, px,
 };
+use ratex_parser::Mode::Text;
 
 use super::{Label, control::with_defaults};
 use crate::ui::{TextStyle, UiColors, h_stack, v_stack};
@@ -69,7 +70,7 @@ impl RenderOnce for FormRow {
         let colors = UiColors::current(cx);
         let label = self.label_content.unwrap_or_else(|| {
             Label::new(self.label)
-                .text_style(TextStyle::HEADLINE)
+                .text_style(TextStyle::BODY)
                 .text_color(colors.text)
                 .into_any_element()
         });
@@ -77,14 +78,15 @@ impl RenderOnce for FormRow {
             self.description.map(|description| {
                 Label::new(description)
                     .text_color(colors.text_secondary)
+                    .text_style(TextStyle::SUBHEADLINE)
                     .into_any_element()
             })
         });
         with_defaults(self.base, |base| {
             base.w_full()
-                .min_h(px(60.0))
-                .px(px(20.0))
-                .py(px(12.0))
+                .min_h(px(44.0))
+                .px(px(10.0))
+                .py(px(10.0))
                 .flex()
                 .items_center()
                 .gap(px(24.0))
@@ -94,7 +96,7 @@ impl RenderOnce for FormRow {
             v_stack()
                 .flex_1()
                 .min_w_0()
-                .gap(px(5.0))
+                .gap(px(3.0))
                 .child(label)
                 .children(description),
         )

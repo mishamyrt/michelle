@@ -3,15 +3,39 @@ use gpui::Window;
 #[cfg(target_os = "macos")]
 pub(crate) mod glass_button;
 #[cfg(target_os = "macos")]
+pub(crate) mod native_switch;
+#[cfg(target_os = "macos")]
 pub(crate) mod system_appearance;
 #[cfg(target_os = "macos")]
 mod theme_snapshot;
 #[cfg(target_os = "macos")]
 pub(crate) mod theme_transition;
 
+#[cfg(target_os = "macos")]
+fn appkit_frame(
+    bounds: gpui::Bounds<gpui::Pixels>,
+    parent_height: f64,
+    flipped: bool,
+) -> objc2_foundation::NSRect {
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+
+    let width = f64::from(bounds.size.width);
+    let height = f64::from(bounds.size.height);
+    let x = f64::from(bounds.origin.x);
+    let top = f64::from(bounds.origin.y);
+    let y = if flipped {
+        top
+    } else {
+        parent_height - top - height
+    };
+    NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ToolbarControl {
     Sidebar,
+    SettingsBack,
+    UsageRefresh,
     ShowSidebar,
     NewChat,
     OpenPanel,

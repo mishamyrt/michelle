@@ -61,7 +61,7 @@ impl UiColors {
         let palette = Palette::dark();
         Self {
             is_dark: true,
-            raised: rgb(0x232323).into(),
+            raised: rgb(0x262626).into(),
             inset: rgb(0x151515).into(),
             overlay: palette.fills.quaternary,
             overlay_strong: palette.fills.primary,

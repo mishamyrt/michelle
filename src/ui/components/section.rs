@@ -45,14 +45,18 @@ impl ParentElement for Section {
 impl RenderOnce for Section {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = UiColors::current(cx);
-        with_defaults(self.base, |base| base.flex().flex_col().gap(px(5.0)))
+        with_defaults(self.base, |base| base.flex().flex_col().gap(px(3.0)))
             .child(
                 Label::new(self.title)
-                    .text_style(TextStyle::HEADLINE)
+                    .text_style(TextStyle::BODY)
                     .text_color(colors.text),
             )
             .when_some(self.description, |base, description| {
-                base.child(Label::new(description).text_color(colors.text_secondary))
+                base.child(
+                    Label::new(description)
+                        .text_style(TextStyle::SUBHEADLINE)
+                        .text_color(colors.text_secondary),
+                )
             })
             .children(self.children)
     }

@@ -149,26 +149,12 @@ settings.daemon:
   en: Daemon
 settings.computer_use:
   en: Computer Use
-settings.general_keywords:
-  en: general local projects conversations privacy math latex formula expression
-settings.appearance_keywords:
-  en: appearance theme color scheme system light dark language english russian font size text editor
-settings.providers_keywords:
-  en: providers agents models cli version install detect claude codex cursor opencode amp grok pi
+settings.computer_use_sidebar:
+  en: Computer Use
 settings.skills:
   en: Skills
-settings.skills_keywords:
-  en: skills skill library agent disable enable delete claude codex cursor opencode pi amp shared
-settings.usage_keywords:
-  en: usage tokens cost spend cache daily chart model breakdown history claude codex
-settings.daemon_keywords:
-  en: daemon server remote web network expose origin token port websocket
-settings.computer_use_keywords:
-  en: computer use screen recording accessibility apps control codex
 settings.back:
   en: Back
-settings.search:
-  en: Search Settings
 daemon.expose_title:
   en: Expose managed daemon
 daemon.expose_description:
@@ -249,8 +235,6 @@ daemon.invalid_settings:
   en: "Invalid daemon settings: %{error}"
 daemon.stop_active_tasks:
   en: Stop active tasks before changing daemon access
-daemon.settings_applied:
-  en: Daemon access updated
 daemon.restart_failed:
   en: "Could not restart daemon: %{error}"
 daemon.url_copied:
@@ -424,10 +408,6 @@ computer_use.windows_access_description:
   en: Control apps in your current Windows desktop session. Windows may restrict access to elevated apps and secure desktops.
 computer_use.linux_access_description:
   en: Control apps in your current Linux desktop session. Capture and input support depend on your compositor and accessibility services.
-computer_use.macos_access:
-  en: macOS access
-computer_use.helper_access:
-  en: Grant access to %{helper}, Michelle's isolated control helper
 computer_use.screen_recording:
   en: Screen Recording
 computer_use.screen_recording_description:
@@ -440,8 +420,6 @@ computer_use.always_allowed_apps:
   en: Always allowed apps
 computer_use.always_allowed_apps_description:
   en: Michelle pins these grants to the app's bundle ID and signing team
-computer_use.no_always_allowed_apps:
-  en: No apps are always allowed. Task-scoped grants stay in memory only
 computer_use.access_granted:
   en: Access Granted
 computer_use.grant_access:
@@ -2032,28 +2010,14 @@ usage.full_api_rate_note:
   en: "* if billed at full API rate"
 usage.sessions_summary:
   en: Input, cache reads and output across %{count} sessions
-usage.raw_token_cost:
-  en: RAW TOKEN COST
-usage.processed_tokens_upper:
-  en: PROCESSED TOKENS
 usage.cost_share:
   en: "%{share} of cost · %{tokens} tokens"
 usage.token_share:
   en: "%{share} of tokens · %{cost}"
 usage.no_activity_window:
   en: No activity in this window
-usage.cost_upper:
-  en: COST
-usage.tokens_upper:
-  en: TOKENS
-usage.daily_cost:
-  en: Daily cost
-usage.daily_processed_tokens:
-  en: Daily processed tokens
-usage.model_upper:
-  en: MODEL
-usage.day_upper:
-  en: DAY
+usage.raw_token_cost:
+  en: Estimated cost
 usage.breakdown:
   en: Breakdown
 usage.no_projects_match:

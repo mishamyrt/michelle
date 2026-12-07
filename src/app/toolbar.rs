@@ -15,6 +15,7 @@ use crate::ui::{ActivationExt, IconButton, IconSize, StyledTypography, TabBar, T
 use super::background_work::{rendered_work_status_icon, work_status_icon};
 use super::presentation::project_label;
 use super::right_panel::{file_icon_for_path, reusable_surface_index};
+use super::settings::CloseSettings;
 use super::sidebar::model::sidebar_project_is_projectless;
 use super::*;
 
@@ -135,7 +136,7 @@ impl Michelle {
                             cx,
                         ),
                     )
-                    .child(self.render_panel_toggle(ToolbarControl::ShowSidebar, window, cx))
+                    .child(self.render_toolbar_control(ToolbarControl::ShowSidebar, window, cx))
             })
             .child(
                 self.window_drag_region(
@@ -207,7 +208,7 @@ impl Michelle {
                     .when(self.shell_ui.fps_counter_visible, |element| {
                         element.child(self.render_fps_counter(cx))
                     })
-                    .child(self.render_panel_toggle(ToolbarControl::OpenPanel, window, cx))
+                    .child(self.render_toolbar_control(ToolbarControl::OpenPanel, window, cx))
             })
     }
 
@@ -327,7 +328,7 @@ impl Michelle {
         None
     }
 
-    fn render_panel_toggle(
+    fn render_toolbar_control(
         &self,
         id: ToolbarControl,
         window: &Window,
@@ -342,6 +343,14 @@ impl Michelle {
                     window.dispatch_action(Box::new(ToggleSidebar), cx);
                 }) as fn(&mut Window, &mut App),
             ),
+            ToolbarControl::SettingsBack => (
+                "settings-back",
+                "arrow.left",
+                tr!("settings.back"),
+                (|window: &mut Window, cx: &mut App| {
+                    window.dispatch_action(Box::new(CloseSettings), cx);
+                }) as fn(&mut Window, &mut App),
+            ),
             ToolbarControl::ClosePanel | ToolbarControl::OpenPanel => (
                 "toggle-right-panel",
                 "sidebar.right",
@@ -350,7 +359,7 @@ impl Michelle {
                     window.dispatch_action(Box::new(ToggleRightPanel), cx);
                 }) as fn(&mut Window, &mut App),
             ),
-            _ => unreachable!("only panel toggles have a toggle action"),
+            _ => unreachable!("control has a dedicated renderer"),
         };
         let focus = self.transcript_control_focus(key, cx);
         let label: SharedString = label.into();
@@ -377,6 +386,7 @@ impl Michelle {
 
     pub(super) fn render_toolbar_sidebar(
         &self,
+        control: ToolbarControl,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -399,7 +409,7 @@ impl Michelle {
             )
             .child(
                 div()
-                    .child(self.render_panel_toggle(ToolbarControl::Sidebar, window, cx))
+                    .child(self.render_toolbar_control(control, window, cx))
                     .mr(px(8.0)),
             )
     }
@@ -628,7 +638,7 @@ impl Michelle {
         }
 
         self.window_drag_region(
-            header.child(self.render_panel_toggle(ToolbarControl::ClosePanel, window, cx)),
+            header.child(self.render_toolbar_control(ToolbarControl::ClosePanel, window, cx)),
             cx,
         )
     }

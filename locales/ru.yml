@@ -75,16 +75,9 @@ settings.providers: Провайдеры
 settings.usage: Использование
 settings.daemon: Демон
 settings.computer_use: Управление компьютером
-settings.general_keywords: основные локальные проекты диалоги приватность математика latex формулы выражения general local privacy math
-settings.appearance_keywords: внешний вид тема цветовая схема системная светлая тёмная язык русский английский шрифт размер текст редактор appearance theme color scheme language russian english font
-settings.providers_keywords: провайдеры агенты модели cli версия установка обнаружение claude codex cursor opencode amp grok pi providers agents
+settings.computer_use_sidebar: Управление ПК
 settings.skills: Навыки
-settings.skills_keywords: навыки библиотека агент выключить включить удалить общие skills skill claude codex cursor opencode pi amp shared
-settings.usage_keywords: использование токены стоимость расходы кеш день график модели история usage tokens cost cache claude codex
-settings.daemon_keywords: демон сервер удалённый сеть доступ источник токен порт daemon web origin websocket
-settings.computer_use_keywords: управление компьютером запись экрана универсальный доступ приложения codex computer use accessibility
 settings.back: Назад
-settings.search: Поиск в настройках
 daemon.expose_title: Разрешить подключения к демону
 daemon.expose_description: Разрешить другим клиентам Michelle подключаться к этому компьютеру. При изменении перезапускается только демон.
 daemon.status_local: Только локально
@@ -125,7 +118,6 @@ daemon.phase_error: Ошибка
 daemon.invalid_port: Введите порт от 1 до 65535
 daemon.invalid_settings: "Некорректные настройки демона: %{error}"
 daemon.stop_active_tasks: Остановите активные задачи перед изменением доступа к демону
-daemon.settings_applied: Доступ к демону обновлён
 daemon.restart_failed: "Не удалось перезапустить демон: %{error}"
 daemon.url_copied: URL WebSocket скопирован
 daemon.token_copied: Токен демона скопирован
@@ -212,15 +204,12 @@ computer_use.availability: Управление компьютером дост�
 computer_use.desktop_access: Доступ к рабочему столу
 computer_use.windows_access_description: Управление приложениями в текущей сессии Windows. Windows может ограничивать доступ к приложениям с повышенными правами и защищённым рабочим столам.
 computer_use.linux_access_description: Управление приложениями в текущей сессии Linux. Захват экрана и ввод зависят от композитора и служб доступности.
-computer_use.macos_access: Доступ в macOS
-computer_use.helper_access: "Предоставьте доступ %{helper} — отдельному помощнику Michelle для управления приложениями"
 computer_use.screen_recording: Запись экрана
 computer_use.screen_recording_description: Захватывается только окно одобренного приложения
 computer_use.accessibility: Универсальный доступ
 computer_use.accessibility_description: После одобрения отправляет события мыши и клавиатуры
 computer_use.always_allowed_apps: Приложения с постоянным доступом
 computer_use.always_allowed_apps_description: Michelle привязывает разрешения к ID пакета приложения и команде, подписавшей его
-computer_use.no_always_allowed_apps: Постоянный доступ не выдан ни одному приложению. Разрешения для отдельных задач хранятся только в памяти
 computer_use.access_granted: Доступ предоставлен
 computer_use.grant_access: Предоставить доступ
 computer_use.permission_check_failed: Не удалось проверить разрешения на управление компьютером
@@ -1008,17 +997,10 @@ usage.rescan: Повторно проверить диалоги провайд�
 usage.range: "%{start} — %{end}"
 usage.full_api_rate_note: "* при оплате по полному тарифу API"
 usage.sessions_summary: "Ввод, чтение из кеша и вывод · сессий: %{count}"
-usage.raw_token_cost: РАСЧЁТНАЯ СТОИМОСТЬ ТОКЕНОВ
-usage.processed_tokens_upper: ОБРАБОТАННЫЕ ТОКЕНЫ
 usage.cost_share: "%{share} стоимости · токенов: %{tokens}"
 usage.token_share: "%{share} токенов · %{cost}"
 usage.no_activity_window: Нет активности за этот период
-usage.cost_upper: СТОИМОСТЬ
-usage.tokens_upper: ТОКЕНЫ
-usage.daily_cost: Стоимость по дням
-usage.daily_processed_tokens: Обработанные токены по дням
-usage.model_upper: МОДЕЛЬ
-usage.day_upper: ДЕНЬ
+usage.raw_token_cost: Расчётная стоимость
 usage.breakdown: Детализация
 usage.no_projects_match: Проекты не найдены
 usage.by_project: По проектам

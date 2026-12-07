@@ -14,9 +14,7 @@ use gpui::KeyBinding;
 
 use crate::skills::{SkillEntry, SkillSource, SkillsCatalog};
 use crate::ui::primitives::navigation::next_picker_highlight;
-use crate::ui::{
-    ActivationExt, Button, ButtonStyle, EmptyState, InfoRow, SearchField, TextStyle, Toggle,
-};
+use crate::ui::{ActivationExt, Button, ButtonRole, EmptyState, InfoRow, SearchField, TextStyle};
 
 use super::*;
 
@@ -752,16 +750,14 @@ impl Michelle {
         };
         let caption = format!("{} · {}", skill.sources_label(), scope_caption);
 
-        let toggle = Toggle::new(
-            SharedString::from(format!("skill-enabled-{}", skill.row_key)),
-            enabled,
-        )
-        .on_change(cx, {
-            let dir = dir.clone();
-            move |this, enabled, _, cx| {
-                this.toggle_skill_enabled(dir.clone(), enabled, cx);
-            }
-        });
+        let toggle = self
+            .settings_toggle("skill-enabled", skill.name.clone(), enabled)
+            .on_change(cx, {
+                let dir = dir.clone();
+                move |this, enabled, _, cx| {
+                    this.toggle_skill_enabled(dir.clone(), enabled, cx);
+                }
+            });
 
         let mut contents = Vec::new();
         if skill.supporting_files == 1 {
@@ -827,26 +823,15 @@ impl Michelle {
             );
         }
 
-        let action_button = |id: SharedString, icon_path: &'static str, label: String| {
-            Button::new(id, label)
-                .button_style(ButtonStyle::Ghost)
-                .h(px(26.0))
-                .px(px(10.0))
-                .rounded(px(6.0))
-                .border_1()
-                .border_color(theme.border_strong)
-                .flex_none()
-                .gap(px(5.0))
-                .text_size(px(12.5))
-                .text_color(theme.text_secondary)
-                .hover(|style| style.bg(theme.overlay))
-                .icon(icon(icon_path, 11.0, theme.text_tertiary))
+        let action_button = |id: SharedString, icon_path: &'static str, label: String, cx: &App| {
+            Button::form(id, label, cx).icon(icon(icon_path, 11.0, theme.text))
         };
 
         let open_button = action_button(
             SharedString::from(format!("skill-open-{}", skill.row_key)),
             "pencil",
             tr!("skills.open_file"),
+            cx,
         )
         .on_activation(cx, {
             let skill_file = skill_file.clone();
@@ -864,6 +849,7 @@ impl Michelle {
             SharedString::from(format!("skill-reveal-{}", skill.row_key)),
             "folder",
             tr!("skills.reveal"),
+            cx,
         )
         .on_activation(cx, {
             let skill_file = skill_file.clone();
@@ -887,6 +873,7 @@ impl Michelle {
             } else {
                 tr!("skills.copy_path")
             },
+            cx,
         )
         .on_activation(cx, {
             let dir = dir.clone();
@@ -897,42 +884,27 @@ impl Michelle {
             }
         });
 
-        let delete_button = Button::new(
+        let delete_button = Button::form(
             SharedString::from(format!("skill-delete-{}", skill.row_key)),
             if armed {
                 tr!("skills.confirm_delete")
             } else {
                 tr!("skills.delete")
             },
+            cx,
         )
-        .button_style(ButtonStyle::Ghost)
-        .h(px(26.0))
-        .px(px(10.0))
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(if armed {
-            theme.danger
-        } else {
-            theme.border_strong
+        .when(armed, |button| {
+            button
+                .role(ButtonRole::Destructive)
+                .bg(theme.danger_soft)
+                .hover(|style| style.bg(theme.danger.opacity(0.14)))
+                .active(|style| style.bg(theme.danger.opacity(0.20)))
         })
-        .when(armed, |button| button.bg(theme.danger.opacity(0.12)))
-        .flex_none()
-        .gap(px(5.0))
-        .text_size(px(12.5))
-        .text_color(if armed {
-            theme.danger
-        } else {
-            theme.text_secondary
-        })
-        .hover(|style| style.bg(theme.overlay).text_color(theme.danger))
+        .hover(|style| style.text_color(theme.danger))
         .icon(icon(
             "trash",
             11.0,
-            if armed {
-                theme.danger
-            } else {
-                theme.text_tertiary
-            },
+            if armed { theme.danger } else { theme.text },
         ))
         .on_activation(cx, {
             let dir = dir.clone();

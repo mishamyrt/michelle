@@ -58,8 +58,8 @@ use self::presentation::{
     provider_mark, status_color,
 };
 use crate::persistence::{
-    ComposerDraftStore, ComposerDrafts, DEFAULT_RIGHT_PANEL_WIDTH, DEFAULT_SIDEBAR_WIDTH,
-    PersistedState, PersistedWindowState, SidebarOrdering, StateStore,
+    ComposerDraftStore, ComposerDrafts, DEFAULT_RIGHT_PANEL_WIDTH, PersistedState,
+    PersistedWindowState, SidebarOrdering, StateStore,
 };
 use crate::query::{Query, QueryCache};
 use crate::review_diff::{Snapshot as ReviewDiffSnapshot, Source as ReviewDiffSource};
@@ -287,7 +287,6 @@ use components::*;
 pub use goal_dialog::init as init_goal_dialog_keys;
 pub use image_preview::init as init_image_preview_keys;
 use project_picker::ProjectPickerSite;
-pub use settings::init as init_settings_keys;
 pub use sidebar::init as init_sidebar_keys;
 pub use skills_page::init as init_skills_keys;
 use streaming::*;

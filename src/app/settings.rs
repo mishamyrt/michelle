@@ -1,10 +1,14 @@
-use gpui::transparent_black;
+use gpui::{ElementId, transparent_black};
 
 use super::*;
+use crate::platform::ToolbarControl;
 use crate::ui::primitives::navigation::next_picker_highlight;
+use crate::ui::sidebar::{
+    SIDEBAR_HORIZONTAL_PADDING, SIDEBAR_ITEM_GAP, SIDEBAR_TOP_PADDING, SidebarDisclosure,
+};
 use crate::ui::{
-    ActivationExt, Badge, Button, ButtonStyle, Divider, FormRow, IconButton, InfoRow, Label,
-    Picker, SearchField, Section, StatusTone, Surface, Toggle, v_stack,
+    ActivationExt, Badge, Button, Divider, FormRow, IconButton, InfoRow, Label, Picker, Section,
+    StatusTone, Surface, Toggle, v_stack,
 };
 
 pub(super) mod model;
@@ -33,7 +37,7 @@ impl SettingsPage {
 /// Focus, form fields and navigation for the Settings interface.
 pub(super) struct SettingsUi {
     pub(in crate::app) page: Option<SettingsPage>,
-    pub(in crate::app) search: Entity<TextInput>,
+    pub(super) modal: bool,
     pub(in crate::app) daemon_port_input: Entity<TextInput>,
     pub(in crate::app) daemon_origins_input: Entity<TextInput>,
     pub(in crate::app) daemon_token_revealed: bool,
@@ -47,91 +51,60 @@ pub(super) struct SettingsUi {
 
 use crate::ui::SidebarItem;
 
+gpui::actions!(michelle_settings, [CloseSettings]);
+
+const SETTINGS_SIDEBAR_WIDTH: f32 = 216.0;
 const SETTINGS_CONTENT_MAX_WIDTH: f32 = 760.0;
 
 /// The Usage page is a dashboard, not a form; it mirrors T3 Code's wide
 /// two-column layout and needs the extra room for the chart.
 const SETTINGS_USAGE_MAX_WIDTH: f32 = 1024.0;
 
-/// Key context the settings sidebar declares around its search field.
-const SETTINGS_SIDEBAR_CONTEXT: &str = "SettingsSidebar";
-
-/// The search field while focused inside the sidebar. The field holds real
-/// focus the whole time — the sidebar's selection is only drawn — so `up` and
-/// `down` have to be claimed from under it, and only a binding can do that:
-/// they arrive as actions, which consume the keystroke before the field sees
-/// it.
-const SETTINGS_SEARCH_CONTEXT: &str = "SettingsSidebar > TextInput";
-
-/// The sidebar's rows in display order, each with the keyword haystack the
-/// search field filters against.
-const SETTINGS_PAGES: [(SettingsPage, &str, &str, &str); 7] = [
+const SETTINGS_PAGES: [(SettingsPage, &str, &str, u32); 7] = [
     (
         SettingsPage::General,
         "settings.general",
         "gearshape",
-        "settings.general_keywords",
+        0x626B79,
     ),
     (
         SettingsPage::Appearance,
         "settings.appearance",
         "circle.lefthalf.filled",
-        "settings.appearance_keywords",
+        0x814DCC,
     ),
     (
         SettingsPage::Providers,
         "settings.providers",
         "cpu",
-        "settings.providers_keywords",
+        0x166BCA,
     ),
     (
         SettingsPage::Skills,
         "settings.skills",
         "shippingbox",
-        "settings.skills_keywords",
+        0xB45413,
     ),
-    (
-        SettingsPage::Usage,
-        "settings.usage",
-        "chart.bar",
-        "settings.usage_keywords",
-    ),
+    (SettingsPage::Usage, "settings.usage", "chart.bar", 0x217B4B),
     (
         SettingsPage::Daemon,
         "settings.daemon",
         "server.rack",
-        "settings.daemon_keywords",
+        0xBC3D61,
     ),
     (
         SettingsPage::ComputerUse,
-        "settings.computer_use",
+        "settings.computer_use_sidebar",
         "cursorarrow.rays",
-        "settings.computer_use_keywords",
+        0x157578,
     ),
 ];
 
-/// Bind the search field's list-navigation keys. Called once at startup.
-pub fn init(cx: &mut App) {
-    use gpui::KeyBinding;
-    cx.bind_keys([
-        KeyBinding::new("down", SelectNextEntry, Some(SETTINGS_SEARCH_CONTEXT)),
-        KeyBinding::new("up", SelectPreviousEntry, Some(SETTINGS_SEARCH_CONTEXT)),
-    ]);
-}
-
-/// The sidebar rows the query leaves visible, in display order. `query` must
-/// already be trimmed and lowercased; when it is empty every page matches.
-pub(super) fn visible_settings_pages(
-    query: &str,
-) -> impl Iterator<Item = (SettingsPage, String, &'static str)> + '_ {
+fn visible_settings_pages() -> impl Iterator<Item = (SettingsPage, &'static str, &'static str, u32)>
+{
     SETTINGS_PAGES
         .into_iter()
         .filter(|(page, ..)| page.is_visible_in_navigation())
-        .filter_map(move |(page, label_key, icon, keywords_key)| {
-            let label = crate::i18n::translate(label_key);
-            let keywords = crate::i18n::translate(keywords_key).to_lowercase();
-            (query.is_empty() || keywords.contains(query)).then_some((page, label, icon))
-        })
 }
 
 fn settings_navigation_target(
@@ -169,7 +142,7 @@ impl Michelle {
         cx.notify();
     }
 
-    pub(super) fn render_settings(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_settings(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::current(cx);
 
         div()
@@ -179,6 +152,12 @@ impl Michelle {
             .on_action(cx.listener(Self::new_session_action))
             .on_action(cx.listener(Self::new_project_action))
             .on_action(cx.listener(Self::open_settings_action))
+            .on_action(cx.listener(|this, _: &CloseSettings, window, cx| {
+                this.settings_ui.page = None;
+                let focus = this.composer_focus(cx);
+                window.focus(&focus, cx);
+                cx.notify();
+            }))
             .on_action(cx.listener(Self::toggle_sidebar_action))
             .on_action(cx.listener(Self::toggle_right_panel_action))
             .on_action(cx.listener(Self::open_terminal_action))
@@ -193,19 +172,17 @@ impl Michelle {
             .capture_any_mouse_down(cx.listener(Self::navigation_mouse_down))
             .size_full()
             .flex()
-            .bg(theme.canvas)
             .text_color(theme.text)
             .font_family(".SystemUIFont")
             .text_style(TextStyle::BODY)
-            .child(self.render_settings_sidebar(cx))
-            .child(self.render_settings_content(cx))
+            .child(self.render_settings_sidebar(window, cx))
+            .child(self.render_settings_content(window, cx))
             .into_any_element()
     }
 
-    fn render_settings_sidebar(&self, cx: &mut Context<Self>) -> Div {
+    fn render_settings_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let current_page = self.settings_ui.page.unwrap_or(SettingsPage::General);
-        let query = self.settings_search_query(cx);
-        let mut navigation = div().flex().flex_col().gap(px(3.0));
+        let mut navigation = div().flex().flex_col().gap(px(SIDEBAR_ITEM_GAP));
         let focus_for = |id: SharedString, cx: &mut App| {
             self.settings_ui
                 .sidebar_focuses
@@ -214,22 +191,21 @@ impl Michelle {
                 .or_insert_with(|| cx.focus_handle())
                 .clone()
         };
-        let back_focus = focus_for("settings-back".into(), cx);
-
-        for (page, label, icon_path) in visible_settings_pages(&query) {
+        for (page, label_key, icon_path, icon_color) in visible_settings_pages() {
             let selected = current_page == page;
             let id = SharedString::from(format!("settings-tab-{page:?}"));
             let focus = focus_for(id.clone(), cx);
             navigation = navigation.child(
-                SidebarItem::new(id, icon_path, label)
+                SidebarItem::new(id, icon_path, crate::i18n::translate(label_key))
                     .selected(selected)
+                    .icon_tile(rgb(icon_color).into())
+                    .disclosure(SidebarDisclosure::Reserved)
                     .track_focus(&focus)
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                         if event.keystroke.modifiers.modified() {
                             return;
                         }
-                        let query = this.settings_search_query(cx);
-                        let pages = visible_settings_pages(&query)
+                        let pages = visible_settings_pages()
                             .map(|(page, ..)| page)
                             .collect::<Vec<_>>();
                         let Some(next) =
@@ -252,112 +228,46 @@ impl Michelle {
         }
 
         div()
-            .key_context(SETTINGS_SIDEBAR_CONTEXT)
-            .on_action(cx.listener(|this, _: &SelectNextEntry, _, cx| {
-                this.cycle_settings_page("down", cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectPreviousEntry, _, cx| {
-                this.cycle_settings_page("up", cx);
-            }))
-            .w(px(DEFAULT_SIDEBAR_WIDTH))
+            .w(px(SETTINGS_SIDEBAR_WIDTH))
             .h_full()
             .flex_none()
             .flex()
             .flex_col()
             .bg(transparent_black())
-            .child(self.render_settings_sidebar_titlebar(cx))
+            .child(self.render_toolbar_sidebar(ToolbarControl::SettingsBack, window, cx))
             .child(
-                div().px(px(12.0)).child(
-                    SidebarItem::new("settings-back", "arrow.left", tr!("settings.back"))
-                        .track_focus(&back_focus)
-                        .on_activation(cx, |this, window, cx| {
-                            this.settings_ui.page = None;
-                            let focus_handle = this.composer_focus(cx);
-                            window.focus(&focus_handle, cx);
-                            cx.notify();
-                        }),
-                ),
-            )
-            .child(div().px(px(12.0)).pt(px(8.0)).child(SearchField::new(
-                "settings-search-field",
-                self.settings_ui.search.clone(),
-            )))
-            .child(div().h(px(18.0)))
-            .child(div().px(px(12.0)).tab_group().child(navigation))
-    }
-
-    /// The search field's content, normalized the way the page filter expects.
-    fn settings_search_query(&self, cx: &App) -> String {
-        self.settings_ui
-            .search
-            .read(cx)
-            .content()
-            .trim()
-            .to_lowercase()
-    }
-
-    /// Step the selected page through the rows the search leaves visible,
-    /// wrapping at both ends. The field keeps focus so typing keeps narrowing
-    /// the list; the landing page renders immediately, so there is no separate
-    /// confirm step. A selection filtered out by the query re-enters the list
-    /// from whichever end matches the key.
-    fn cycle_settings_page(&mut self, key: &str, cx: &mut Context<Self>) {
-        let query = self.settings_search_query(cx);
-        let pages = visible_settings_pages(&query)
-            .map(|(page, ..)| page)
-            .collect::<Vec<_>>();
-        let current_page = self.settings_ui.page.unwrap_or(SettingsPage::General);
-        let Some(next) = settings_navigation_target(&pages, current_page, key) else {
-            return;
-        };
-        self.open_settings_page(next, cx);
-    }
-
-    fn render_settings_sidebar_titlebar(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        div()
-            .id("settings-sidebar-titlebar")
-            .h(px(TOOLBAR_HEIGHT))
-            .flex_none()
-            .flex()
-            .items_center()
-            .child(
-                self.window_drag_region(
-                    div()
-                        .id("settings-sidebar-traffic-light-drag-region")
-                        .w(px(TRAFFIC_LIGHT_CLEARANCE))
-                        .h_full()
-                        .flex_none(),
-                    cx,
-                ),
-            )
-            .child(
-                self.render_settings_drag_region("settings-sidebar-titlebar-drag-region", cx)
-                    .flex_1(),
+                div()
+                    .px(px(SIDEBAR_HORIZONTAL_PADDING))
+                    .pt(px(SIDEBAR_TOP_PADDING))
+                    .tab_group()
+                    .child(navigation),
             )
     }
 
-    fn render_settings_content(&self, cx: &mut Context<Self>) -> Div {
+    fn render_settings_content(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = Theme::current(cx);
         let page = self.settings_ui.page.unwrap_or(SettingsPage::General);
-        // The Skills page is a mail-style split that owns the whole content
-        // column — no page title, no titlebar strip, no width cap, no card.
-        // Window dragging stays with the sidebar's own titlebar region.
+        let content = div()
+            .flex_1()
+            .h_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .border_l(px(0.5))
+            .border_color(theme.sidebar_border)
+            .bg(if page == SettingsPage::Usage {
+                theme.canvas
+            } else {
+                theme.surface
+            });
+        // Skills fills the content column with its own split view.
         if page == SettingsPage::Skills {
-            return div()
-                .flex_1()
-                .h_full()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .border_l_1()
-                .border_color(theme.sidebar_border)
-                .bg(theme.surface)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .child(self.render_skills_settings(cx)),
-                );
+            return content.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.render_skills_settings(cx)),
+            );
         }
         // The Monthly and Projects list views own their own scrolling, so
         // their pages fill the viewport instead of riding the shared scroll
@@ -371,109 +281,153 @@ impl Michelle {
         // hairline marks the boundary so the clip edge reads as a header
         // rather than a glitch.
         let content_scrolled = !fills_viewport && self.settings_ui.scroll.offset().y < px(-1.0);
+        let max_width = px(match page {
+            SettingsPage::Usage => SETTINGS_USAGE_MAX_WIDTH,
+            _ => SETTINGS_CONTENT_MAX_WIDTH,
+        });
+        let title = match page {
+            SettingsPage::General => tr!("settings.general"),
+            SettingsPage::Providers => tr!("settings.providers"),
+            SettingsPage::Skills => unreachable!("skills has its own split view"),
+            SettingsPage::Usage => tr!("settings.usage"),
+            SettingsPage::Daemon => tr!("settings.daemon"),
+            SettingsPage::ComputerUse => tr!("settings.computer_use"),
+            SettingsPage::Appearance => tr!("settings.appearance"),
+        };
+        let title = div()
+            .left(px(-2.0))
+            .truncate()
+            .text_style(TextStyle::TITLE_3.bold())
+            .child(title);
+        let titlebar = if page == SettingsPage::Usage {
+            let (views, actions) = self.render_usage_toolbar(window, cx);
+            div()
+                .h(px(TOOLBAR_HEIGHT))
+                .flex_none()
+                .px(px(32.0))
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(max_width)
+                        .mx_auto()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(
+                            self.render_settings_drag_region("settings-content-titlebar", cx)
+                                .flex()
+                                .flex_1()
+                                .min_w_0()
+                                .items_center()
+                                .child(title),
+                        )
+                        .child(views)
+                        .child(div().flex_1().flex().justify_end().child(actions)),
+                )
+                .into_any_element()
+        } else {
+            self.render_settings_drag_region("settings-content-titlebar", cx)
+                .flex()
+                .items_center()
+                .px(px(32.0))
+                .child(title.w_full().max_w(max_width).mx_auto())
+                .into_any_element()
+        };
+        let content = content.child(div().relative().flex_none().child(titlebar).when(
+            content_scrolled,
+            |element| {
+                element.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(1.0))
+                        .bg(theme.border),
+                )
+            },
+        ));
 
         let inner = div()
             .w_full()
-            .max_w(px(match page {
-                SettingsPage::Usage => SETTINGS_USAGE_MAX_WIDTH,
-                _ => SETTINGS_CONTENT_MAX_WIDTH,
-            }))
+            .max_w(max_width)
             .mx_auto()
             .when(fills_viewport, |element| {
                 element.h_full().min_h_0().flex().flex_col()
             })
-            .child(
-                div()
-                    .pt(px(2.0))
-                    .flex_none()
-                    .text_size(sp(18.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(match page {
-                        SettingsPage::General => tr!("settings.general"),
-                        SettingsPage::Providers => tr!("settings.providers"),
-                        SettingsPage::Skills => tr!("settings.skills"),
-                        SettingsPage::Usage => tr!("settings.usage"),
-                        SettingsPage::Daemon => tr!("settings.daemon"),
-                        SettingsPage::ComputerUse => tr!("settings.computer_use"),
-                        SettingsPage::Appearance => tr!("settings.appearance"),
-                    }),
-            )
             .child(match page {
                 SettingsPage::General => self.render_general_settings(cx),
                 SettingsPage::Providers => self.render_providers_settings(cx),
-                SettingsPage::Skills => self.render_skills_settings(cx),
+                SettingsPage::Skills => unreachable!("skills has its own split view"),
                 SettingsPage::Usage => self.render_usage_settings(cx),
                 SettingsPage::Daemon => self.render_daemon_settings(cx),
                 SettingsPage::ComputerUse => self.render_computer_use_settings(cx),
                 SettingsPage::Appearance => self.render_appearance_settings(cx),
             });
 
-        div()
-            .flex_1()
-            .h_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .border_l_1()
-            .border_color(theme.sidebar_border)
-            .bg(theme.surface)
-            .child(
-                self.render_settings_drag_region("settings-content-titlebar", cx)
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .when(content_scrolled, |element| {
-                        element.border_b_1().border_color(theme.border)
-                    }),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .relative()
-                    .child(
-                        div()
-                            .id("settings-content-scroll")
-                            .size_full()
-                            .when(!fills_viewport, |element| {
-                                element
-                                    .overflow_y_scroll()
-                                    .track_scroll(&self.settings_ui.scroll)
-                                    .pb(px(48.0))
-                            })
-                            .when(fills_viewport, |element| {
-                                element.min_h_0().flex().flex_col()
-                            })
-                            .px(px(32.0))
-                            .child(inner),
-                    )
-                    .when(!fills_viewport, |element| {
-                        element.child(scrollbar::vertical(
-                            &self.settings_ui.scroll,
-                            &self.settings_ui.scrollbar,
-                        ))
-                    }),
-            )
+        content.child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .relative()
+                .child(
+                    div()
+                        .id("settings-content-scroll")
+                        .size_full()
+                        .when(!fills_viewport, |element| {
+                            element
+                                .overflow_y_scroll()
+                                .track_scroll(&self.settings_ui.scroll)
+                                .pb(px(48.0))
+                        })
+                        .when(fills_viewport, |element| {
+                            element.min_h_0().flex().flex_col()
+                        })
+                        .px(px(20.0))
+                        .child(inner),
+                )
+                .when(!fills_viewport, |element| {
+                    element.child(scrollbar::vertical(
+                        &self.settings_ui.scroll,
+                        &self.settings_ui.scrollbar,
+                    ))
+                }),
+        )
+    }
+
+    pub(super) fn settings_toggle(
+        &self,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        on: bool,
+    ) -> Toggle {
+        Toggle::new(id, on)
+            .accessibility_label(label)
+            .occluded(self.settings_ui.modal)
     }
 
     fn render_general_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         v_stack()
             .child(
-                Surface::new().mt(px(15.0)).px(px(20.0)).py(px(14.0)).child(
+                Surface::new().mt(px(4.0)).px(px(10.0)).py(px(10.0)).child(
                     Section::new(tr!("settings.local_by_default"))
                         .description(tr!("settings.local_by_default_description")),
                 ),
             )
             .child(
-                Surface::new().mt(px(15.0)).child(
+                Surface::new().mt(px(10.0)).child(
                     FormRow::new(tr!("settings.render_math"))
                         .description(tr!("settings.render_math_description"))
                         .control(
-                            Toggle::new("render-math-toggle", self.state.app_settings.render_math)
-                                .on_change(cx, |this, enabled, _, cx| {
-                                    this.set_render_math(enabled, cx)
-                                }),
+                            self.settings_toggle(
+                                "render-math-toggle",
+                                tr!("settings.render_math"),
+                                self.state.app_settings.render_math,
+                            )
+                            .on_change(cx, |this, enabled, _, cx| {
+                                this.set_render_math(enabled, cx)
+                            }),
                         ),
                 ),
             )
@@ -484,9 +438,9 @@ impl Michelle {
         let theme = Theme::current(cx);
         if self.daemon.is_remote() {
             return Surface::new()
-                .mt(px(15.0))
-                .px(px(20.0))
-                .py(px(16.0))
+                .mt(px(4.0))
+                .px(px(10.0))
+                // .py(px(10.0))
                 .child(
                     Section::new(tr!("daemon.external_title"))
                         .description(tr!("daemon.external_description")),
@@ -500,41 +454,27 @@ impl Michelle {
         let websocket_url = format!("ws://{}:{port}", self.settings.daemon_hostname);
         let token = self.state.app_settings.daemon_exposure.token.clone();
         let token_revealed = self.settings_ui.daemon_token_revealed;
-        let compact_button = |id: &'static str, label: String| {
-            Button::new(id, label)
-                .button_style(ButtonStyle::Ghost)
-                .h(px(27.0))
-                .px(px(9.0))
-                .rounded(px(6.0))
-                .border_1()
-                .border_color(theme.border_strong)
-                .text_size(px(12.5))
-                .text_color(theme.text_secondary)
-                .gap(px(5.0))
-                .hover(|style| style.bg(theme.overlay))
-        };
-        let apply_button = compact_button(
+        let apply_button = Button::form(
             "apply-daemon-settings",
             if pending {
                 tr!("daemon.restarting")
             } else {
                 tr!("daemon.apply")
             },
+            cx,
         )
-        .h(px(29.0))
-        .px(px(11.0))
-        .rounded(px(7.0))
         .disabled(pending || !fields_dirty)
         .on_activation(cx, |this, _, cx| this.apply_daemon_exposure_fields(cx));
         let url_copied = self.control_was_copied("daemon-url");
         let copy_url = websocket_url.clone();
-        let copy_url_button = compact_button(
+        let copy_url_button = Button::form(
             "copy-daemon-url",
             if url_copied {
                 tr!("common.copied")
             } else {
                 tr!("common.copy")
             },
+            cx,
         )
         .icon(icon(
             if url_copied {
@@ -543,7 +483,7 @@ impl Michelle {
                 "doc.on.doc"
             },
             11.0,
-            theme.text_tertiary,
+            theme.text,
         ))
         .on_activation(cx, move |this, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(copy_url.clone()));
@@ -551,13 +491,14 @@ impl Michelle {
         });
         let token_copied = self.control_was_copied("daemon-token");
         let copy_token = token.clone();
-        let copy_token_button = compact_button(
+        let copy_token_button = Button::form(
             "copy-daemon-token",
             if token_copied {
                 tr!("common.copied")
             } else {
                 tr!("common.copy")
             },
+            cx,
         )
         .icon(icon(
             if token_copied {
@@ -566,38 +507,36 @@ impl Michelle {
                 "doc.on.doc"
             },
             11.0,
-            theme.text_tertiary,
+            theme.text,
         ))
         .on_activation(cx, move |this, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(copy_token.clone()));
             this.show_control_copied("daemon-token", cx);
         });
-        let reveal_token_button = IconButton::new(
-            "reveal-daemon-token",
-            icon(
+        let reveal_token_button = Button::form("reveal-daemon-token", "", cx)
+            .w(px(24.0))
+            .px(px(0.0))
+            .icon(icon(
                 if token_revealed { "eye.slash" } else { "eye" },
                 12.0,
-                theme.text_tertiary,
-            ),
+                theme.text,
+            ))
+            .tooltip(if token_revealed {
+                tr!("daemon.hide_token")
+            } else {
+                tr!("daemon.reveal_token")
+            })
+            .on_activation(cx, |this, _, cx| {
+                this.settings_ui.daemon_token_revealed = !this.settings_ui.daemon_token_revealed;
+                cx.notify();
+            });
+        let regenerate_button = Button::form(
+            "regenerate-daemon-token",
+            tr!("daemon.regenerate_token"),
+            cx,
         )
-        .w(px(27.0))
-        .h(px(27.0))
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(theme.border_strong)
-        .tooltip(if token_revealed {
-            tr!("daemon.hide_token")
-        } else {
-            tr!("daemon.reveal_token")
-        })
-        .on_activation(cx, |this, _, cx| {
-            this.settings_ui.daemon_token_revealed = !this.settings_ui.daemon_token_revealed;
-            cx.notify();
-        });
-        let regenerate_button =
-            compact_button("regenerate-daemon-token", tr!("daemon.regenerate_token"))
-                .disabled(pending)
-                .on_activation(cx, |this, _, cx| this.regenerate_daemon_token(cx));
+        .disabled(pending)
+        .on_activation(cx, |this, _, cx| this.regenerate_daemon_token(cx));
         let mono_value = |value: String| {
             div()
                 .min_w_0()
@@ -608,7 +547,7 @@ impl Michelle {
                 .child(SharedString::from(value))
         };
         v_stack()
-            .mt(px(15.0))
+            .mt(px(4.0))
             .w_full()
             .gap(px(12.0))
             .child(
@@ -621,7 +560,7 @@ impl Michelle {
                                 .gap(px(7.0))
                                 .child(
                                     Label::new(tr!("daemon.expose_title"))
-                                        .text_style(TextStyle::HEADLINE),
+                                        .text_style(TextStyle::BODY),
                                 )
                                 .child(
                                     Badge::new(if pending {
@@ -635,18 +574,26 @@ impl Michelle {
                                         StatusTone::Success
                                     } else {
                                         StatusTone::Neutral
+                                    })
+                                    .text_style(TextStyle::SUBHEADLINE)
+                                    .px(px(5.0))
+                                    .py(px(1.0))
+                                    .when(!enabled, |badge| {
+                                        badge.text_color(theme.text.opacity(0.8))
                                     }),
                                 ),
                         )
                         .description(tr!("daemon.expose_description"))
-                        .min_h(px(66.0))
-                        .py(px(13.0))
                         .control(
-                            Toggle::new("daemon-exposure-toggle", enabled)
-                                .disabled(pending)
-                                .on_change(cx, |this, enabled, _, cx| {
-                                    this.set_daemon_exposure_enabled(enabled, cx)
-                                }),
+                            self.settings_toggle(
+                                "daemon-exposure-toggle",
+                                tr!("daemon.expose_title"),
+                                enabled,
+                            )
+                            .disabled(pending)
+                            .on_change(cx, |this, enabled, _, cx| {
+                                this.set_daemon_exposure_enabled(enabled, cx)
+                            }),
                         ),
                 ),
             )
@@ -784,8 +731,7 @@ impl Michelle {
                     })
                     .collect()
             },
-        )
-        .w(px(116.0));
+        );
 
         let theme_selector = (self.settings.themes.len() > 1).then(|| {
             let selected_theme = self.selected_theme();
@@ -814,7 +760,6 @@ impl Michelle {
                         .collect()
                 },
             )
-            .min_w(px(116.0))
             .max_w(px(260.0))
         });
 
@@ -840,8 +785,7 @@ impl Michelle {
                     })
                     .collect()
             },
-        )
-        .w(px(116.0));
+        );
 
         let selected_code_font_size = self.state.app_settings.code_font_size;
         let weak = cx.entity().downgrade();
@@ -865,8 +809,7 @@ impl Michelle {
                     })
                     .collect()
             },
-        )
-        .w(px(116.0));
+        );
 
         let weak = cx.entity().downgrade();
         let language_handle = self.menu_handle("language-selector", cx);
@@ -889,11 +832,10 @@ impl Michelle {
                     })
                     .collect()
             },
-        )
-        .w(px(116.0));
+        );
 
         Surface::new()
-            .mt(px(15.0))
+            .mt(px(4.0))
             .when_some(theme_selector, |surface, selector| {
                 surface
                     .child(
@@ -901,26 +843,26 @@ impl Michelle {
                             .description(tr!("settings.theme_description"))
                             .control(selector),
                     )
-                    .child(Divider::horizontal().inset(px(20.0)))
+                    .child(Divider::horizontal().inset(px(10.0)))
             })
             .child(
                 FormRow::new(tr!("settings.color_scheme"))
                     .description(tr!("settings.color_scheme_description"))
                     .control(scheme_selector),
             )
-            .child(Divider::horizontal().inset(px(20.0)))
+            .child(Divider::horizontal().inset(px(10.0)))
             .child(
                 FormRow::new(tr!("language.title"))
                     .description(tr!("language.description"))
                     .control(language_selector),
             )
-            .child(Divider::horizontal().inset(px(20.0)))
+            .child(Divider::horizontal().inset(px(10.0)))
             .child(
                 FormRow::new(tr!("settings.content_font_size"))
                     .description(tr!("settings.content_font_size_description"))
                     .control(content_font_size_selector),
             )
-            .child(Divider::horizontal().inset(px(20.0)))
+            .child(Divider::horizontal().inset(px(10.0)))
             .child(
                 FormRow::new(tr!("settings.code_font_size"))
                     .description(tr!("settings.code_font_size_description"))
@@ -939,24 +881,18 @@ impl Michelle {
             .filter(|_| !checking)
             .map(|checked_at| detection_checked_label(checked_at.elapsed()));
 
-        let refresh = Button::new(
+        let refresh = Button::form(
             "refresh-providers",
             if checking {
                 tr!("common.checking")
             } else {
                 tr!("common.refresh")
             },
+            cx,
         )
-        .button_style(ButtonStyle::Ghost)
-        .icon(icon("arrow.clockwise", 11.0, theme.text_tertiary))
+        .icon(icon("arrow.clockwise", 11.0, theme.text))
         .loading(checking)
         .disabled(checking)
-        .h(px(28.0))
-        .px(px(11.0))
-        .rounded(px(7.0))
-        .border_color(theme.border_strong)
-        .text_color(theme.text_secondary)
-        .hover(|element| element.bg(theme.overlay))
         .on_activation(cx, |this, _, cx| {
             this.refresh_provider_detection(None);
             cx.notify();
@@ -1018,13 +954,15 @@ impl Michelle {
             };
 
             let toggle_on = !disabled;
-            let toggle = Toggle::new(
-                SharedString::from(format!("provider-enabled-{}", kind.id())),
-                toggle_on,
-            )
-            .on_change(cx, move |this, enabled, _, cx| {
-                this.set_provider_enabled(kind, enabled, cx)
-            });
+            let toggle = self
+                .settings_toggle(
+                    SharedString::from(format!("provider-enabled-{}", kind.id())),
+                    kind.display_name(),
+                    toggle_on,
+                )
+                .on_change(cx, move |this, enabled, _, cx| {
+                    this.set_provider_enabled(kind, enabled, cx)
+                });
 
             let expanded = self.settings_ui.expanded_provider == Some(kind);
             let expand_button = IconButton::new(
@@ -1051,8 +989,7 @@ impl Michelle {
                         .gap(px(7.0))
                         .child(
                             div()
-                                .text_size(sp(12.5))
-                                .font_weight(FontWeight::MEDIUM)
+                                .text_style(TextStyle::BODY)
                                 .text_color(if installed {
                                     theme.text
                                 } else {
@@ -1063,8 +1000,7 @@ impl Michelle {
                         .when_some(version, |element, version| {
                             element.child(
                                 div()
-                                    .font_family(crate::md::render::MONO_FAMILY)
-                                    .text_size(sp(12.5))
+                                    .text_style(TextStyle::BODY)
                                     .text_color(theme.text_tertiary)
                                     .child(SharedString::from(format!("v{version}"))),
                             )
@@ -1072,7 +1008,7 @@ impl Michelle {
                 )
                 .description_content(
                     div()
-                        .text_size(sp(12.5))
+                        .text_style(TextStyle::SUBHEADLINE)
                         .text_color(theme.text_tertiary)
                         .child(detail),
                 )
@@ -1134,9 +1070,9 @@ impl Michelle {
         }
 
         Surface::new()
-            .mt(px(15.0))
-            .px(px(20.0))
-            .py(px(14.0))
+            .mt(px(4.0))
+            .px(px(10.0))
+            .py(px(10.0))
             .child(
                 FormRow::new(tr!("providers.coding_agents"))
                     .description(tr!("providers.description"))
@@ -1183,20 +1119,11 @@ impl Michelle {
             (None, None) => tr!("providers.searches_path", command = kind.command()),
         };
 
-        let reset = Button::new(
+        let reset = Button::form(
             SharedString::from(format!("provider-path-reset-{}", kind.id())),
             tr!("common.reset"),
+            cx,
         )
-        .button_style(ButtonStyle::Ghost)
-        .h(px(29.0))
-        .px(px(10.0))
-        .rounded(px(7.0))
-        .border_1()
-        .border_color(theme.border_strong)
-        .flex_none()
-        .text_size(px(12.5))
-        .text_color(theme.text_secondary)
-        .hover(|style| style.bg(theme.overlay))
         .on_activation(cx, |this, _, cx| {
             this.settings_ui
                 .provider_path_input
@@ -1266,132 +1193,95 @@ impl Michelle {
     fn render_computer_use_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::current(cx);
         let enabled = self.state.computer_use_enabled;
-        let permissions = self.settings.permissions.snapshot.clone();
-        let pending = self.settings.permissions.request_pending;
-        let helper_name = crate::computer_use::helper_display_name();
+        let grants = &self.state.computer_use_allowed_apps;
         let mut allowed_apps = v_stack().gap(px(1.0));
-        if self.state.computer_use_allowed_apps.is_empty() {
+        for (index, grant) in grants.iter().enumerate() {
+            let key = grant.key();
+            let is_last = index + 1 == grants.len();
+            let app_icon = self.computer_use_app_icon(&grant.bundle_id, cx);
             allowed_apps = allowed_apps.child(
-                Label::new(tr!("computer_use.no_always_allowed_apps"))
-                    .py(px(12.0))
-                    .text_color(theme.text_tertiary),
+                FormRow::new(grant.app_name.clone())
+                    .description(grant.bundle_id.clone())
+                    .min_h(px(0.0))
+                    .px(px(0.0))
+                    .py(px(9.0))
+                    .gap(px(10.0))
+                    .when(!is_last, |row| row.border_b_1().border_color(theme.border))
+                    .leading(
+                        div()
+                            .size(px(32.0))
+                            .flex_none()
+                            .rounded(px(7.0))
+                            .when_some(app_icon, |tile, app_icon| {
+                                tile.child(img(app_icon).size_full().rounded(px(7.0)))
+                            }),
+                    )
+                    .control(
+                        Button::form(
+                            SharedString::from(format!("revoke-computer-app-{key}")),
+                            tr!("common.revoke"),
+                            cx,
+                        )
+                        .hover(|style| style.text_color(theme.danger))
+                        .on_activation(cx, move |this, _, cx| this.revoke_computer_app(&key, cx)),
+                    ),
             );
-        } else {
-            for (index, grant) in self.state.computer_use_allowed_apps.iter().enumerate() {
-                let key = grant.key();
-                let is_last = index + 1 == self.state.computer_use_allowed_apps.len();
-                let app_icon = self.computer_use_app_icon(&grant.bundle_id, cx);
-                allowed_apps =
-                    allowed_apps.child(
-                        FormRow::new(grant.app_name.clone())
-                            .description(grant.bundle_id.clone())
-                            .min_h(px(0.0))
-                            .px(px(0.0))
-                            .py(px(9.0))
-                            .gap(px(10.0))
-                            .when(!is_last, |row| row.border_b_1().border_color(theme.border))
-                            .leading(div().size(px(32.0)).flex_none().rounded(px(7.0)).when_some(
-                                app_icon,
-                                |tile, app_icon| {
-                                    tile.child(img(app_icon).size_full().rounded(px(7.0)))
-                                },
-                            ))
-                            .control(
-                                Button::new(
-                                    SharedString::from(format!("revoke-computer-app-{key}")),
-                                    tr!("common.revoke"),
-                                )
-                                .button_style(ButtonStyle::Ghost)
-                                .h(px(25.0))
-                                .px(px(9.0))
-                                .rounded(px(6.0))
-                                .border_1()
-                                .border_color(theme.border_strong)
-                                .text_size(px(12.5))
-                                .text_color(theme.text_secondary)
-                                .flex_none()
-                                .hover(|style| style.bg(theme.overlay).text_color(theme.danger))
-                                .on_activation(cx, move |this, _, cx| {
-                                    this.revoke_computer_app(&key, cx)
-                                }),
-                            ),
-                    );
-            }
         }
+        let label = tr!("computer_use.allow_apps");
+        let access = Surface::new()
+            .child(
+                FormRow::new(label.clone())
+                    .description(tr!("computer_use.availability"))
+                    .control(
+                        self.settings_toggle("computer-use-enabled", label, enabled)
+                            .on_change(cx, |this, enabled, _, cx| {
+                                this.set_computer_use_enabled(enabled, cx)
+                            }),
+                    ),
+            )
+            .when(enabled && cfg!(target_os = "macos"), |surface| {
+                let permissions = &self.settings.permissions.snapshot;
+                let pending = self.settings.permissions.request_pending;
+                let recheck = Button::form(
+                    "recheck-computer-permissions",
+                    if pending {
+                        tr!("common.checking")
+                    } else {
+                        tr!("common.recheck")
+                    },
+                    cx,
+                )
+                .disabled(pending)
+                .on_activation(cx, |this, _, cx| {
+                    this.request_computer_permissions(false, cx)
+                });
+                surface
+                    .child(Divider::horizontal().inset(px(10.0)))
+                    .child(permission_status_row(
+                        tr!("computer_use.screen_recording"),
+                        tr!("computer_use.screen_recording_description"),
+                        permissions.screen_recording,
+                        "screen-recording-settings",
+                        theme,
+                        cx,
+                    ))
+                    .child(Divider::horizontal().inset(px(10.0)))
+                    .child(permission_status_row(
+                        tr!("computer_use.accessibility"),
+                        tr!("computer_use.accessibility_description"),
+                        permissions.accessibility,
+                        "accessibility-settings",
+                        theme,
+                        cx,
+                    ))
+                    .child(div().px(px(10.0)).pb(px(10.0)).flex().child(recheck))
+            });
         v_stack()
-            .mt(px(15.0))
+            .mt(px(4.0))
             .w_full()
             .gap(px(12.0))
-            .child(
-                Surface::new().child(
-                    FormRow::new(tr!("computer_use.allow_apps"))
-                        .description(tr!("computer_use.availability"))
-                        .py(px(14.0))
-                        .gap(px(20.0))
-                        .control(
-                            Toggle::new("computer-use-enabled", enabled)
-                                .on_change(cx, |this, enabled, _, cx| {
-                                    this.set_computer_use_enabled(enabled, cx)
-                                }),
-                        ),
-                ),
-            )
-            .when(cfg!(target_os = "macos"), |column| {
-                column.child(
-                    Surface::new()
-                        .px(px(20.0))
-                        .py(px(14.0))
-                        .child(
-                            Section::new(tr!("computer_use.macos_access"))
-                                .description(tr!(
-                                    "computer_use.helper_access",
-                                    helper = helper_name
-                                ))
-                                .gap(px(4.0)),
-                        )
-                        .child(permission_status_row(
-                            tr!("computer_use.screen_recording"),
-                            tr!("computer_use.screen_recording_description"),
-                            permissions.screen_recording,
-                            "screen-recording-settings",
-                            theme,
-                            cx,
-                        ))
-                        .child(permission_status_row(
-                            tr!("computer_use.accessibility"),
-                            tr!("computer_use.accessibility_description"),
-                            permissions.accessibility,
-                            "accessibility-settings",
-                            theme,
-                            cx,
-                        ))
-                        .child(
-                            div().mt(px(11.0)).flex().items_center().gap(px(8.0)).child(
-                                Button::new(
-                                    "recheck-computer-permissions",
-                                    if pending {
-                                        tr!("common.checking")
-                                    } else {
-                                        tr!("common.recheck")
-                                    },
-                                )
-                                .button_style(ButtonStyle::Ghost)
-                                .h(px(28.0))
-                                .px(px(11.0))
-                                .rounded(px(7.0))
-                                .border_1()
-                                .border_color(theme.border_strong)
-                                .text_size(px(12.5))
-                                .text_color(theme.text_secondary)
-                                .disabled(pending)
-                                .on_activation(cx, |this, _, cx| {
-                                    this.request_computer_permissions(false, cx)
-                                }),
-                            ),
-                        ),
-                )
-            })
-            .when(!cfg!(target_os = "macos"), |column| {
+            .child(access)
+            .when(enabled && !cfg!(target_os = "macos"), |column| {
                 column.child(Surface::new().px(px(20.0)).py(px(14.0)).child(
                     Section::new(tr!("computer_use.desktop_access")).description(
                         if cfg!(target_os = "windows") {
@@ -1402,17 +1292,19 @@ impl Michelle {
                     ),
                 ))
             })
-            .child(
-                Surface::new()
-                    .px(px(20.0))
-                    .py(px(14.0))
-                    .child(
-                        Section::new(tr!("computer_use.always_allowed_apps"))
-                            .description(tr!("computer_use.always_allowed_apps_description"))
-                            .gap(px(4.0)),
-                    )
-                    .child(allowed_apps),
-            )
+            .when(!grants.is_empty(), |column| {
+                column.child(
+                    Surface::new()
+                        .px(px(10.0))
+                        .py(px(10.0))
+                        .child(
+                            Section::new(tr!("computer_use.always_allowed_apps"))
+                                .description(tr!("computer_use.always_allowed_apps_description"))
+                                .gap(px(4.0)),
+                        )
+                        .child(allowed_apps),
+                )
+            })
             .into_any_element()
     }
 
@@ -1504,66 +1396,58 @@ fn permission_status_row(
     let status = if granted {
         div()
             .id(id)
-            .h(px(25.0))
-            .px(px(4.0))
-            .rounded(px(6.0))
+            .h(px(24.0))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(5.0))
-            .text_size(px(12.5))
+            .text_style(TextStyle::BODY)
             .text_color(theme.success)
             .child(icon("checkmark", 12.0, theme.success))
             .child(tr!("computer_use.access_granted"))
             .into_any_element()
     } else {
-        Button::new(id, tr!("computer_use.grant_access"))
-            .button_style(ButtonStyle::Ghost)
-            .h(px(25.0))
-            .px(px(9.0))
-            .rounded(px(6.0))
-            .border_1()
-            .border_color(theme.border_strong)
-            .text_size(px(12.5))
-            .text_color(theme.text_secondary)
-            .flex_none()
-            .hover(|style| style.bg(theme.overlay).text_color(theme.text))
+        Button::form(id, tr!("computer_use.grant_access"), cx)
             .on_activation(cx, |this, _, cx| {
                 this.request_computer_permissions(true, cx)
             })
             .into_any_element()
     };
-    FormRow::new(name)
-        .description(description)
-        .control(status)
-        .mt(px(10.0))
-        .pt(px(10.0))
-        .px(px(0.0))
-        .pb(px(0.0))
-        .min_h(px(0.0))
-        .border_t_1()
-        .border_color(theme.border)
-        .gap(px(10.0))
+    FormRow::new(name).description(description).control(status)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{SettingsPage, abbreviate_home_path, settings_navigation_target};
+    use super::{
+        SettingsPage, abbreviate_home_path, settings_navigation_target, visible_settings_pages,
+    };
     use std::path::Path;
 
     #[test]
-    fn navigation_stays_in_filtered_pages_and_supports_home_end() {
-        use SettingsPage::{Appearance, General, Skills};
+    fn navigation_wraps_and_supports_home_end() {
+        use SettingsPage::{Appearance, ComputerUse, Daemon, General, Providers, Skills, Usage};
 
-        let pages = [Appearance, Skills];
+        let pages = visible_settings_pages()
+            .map(|(page, ..)| page)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            pages,
+            [
+                General,
+                Appearance,
+                Providers,
+                Skills,
+                Usage,
+                Daemon,
+                ComputerUse
+            ]
+        );
         for (current, key, expected) in [
-            (Appearance, "down", Some(Skills)),
-            (Skills, "down", Some(Appearance)),
-            (Appearance, "up", Some(Skills)),
             (General, "down", Some(Appearance)),
-            (General, "up", Some(Skills)),
-            (Skills, "home", Some(Appearance)),
-            (Appearance, "end", Some(Skills)),
+            (ComputerUse, "down", Some(General)),
+            (General, "up", Some(ComputerUse)),
+            (Skills, "home", Some(General)),
+            (Appearance, "end", Some(ComputerUse)),
             (Appearance, "enter", None),
             (Appearance, "space", None),
         ] {

@@ -8,22 +8,34 @@ use gpui::{
     SharedString, Stateful, StyleRefinement, Styled, Window, div, prelude::*, px,
 };
 
+#[cfg(target_os = "macos")]
+use crate::platform::native_switch::NativeSwitch;
+
 /// A controlled switch: the owner accepts a proposed value and updates state.
 #[derive(IntoElement)]
 pub struct Toggle {
+    id: ElementId,
     base: Stateful<Div>,
     on: bool,
     state: ControlState,
+    focus: Option<FocusHandle>,
+    accessibility_label: Option<SharedString>,
     tooltip: Option<SharedString>,
+    occluded: bool,
 }
 
 impl Toggle {
     pub fn new(id: impl Into<ElementId>, on: bool) -> Self {
+        let id = id.into();
         Self {
-            base: div().id(id).tab_index(0),
+            base: div().id(id.clone()).tab_index(0),
+            id,
             on,
             state: ControlState::default(),
+            focus: None,
+            accessibility_label: None,
             tooltip: None,
+            occluded: false,
         }
     }
 
@@ -34,6 +46,17 @@ impl Toggle {
 
     pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
         self.base = self.base.track_focus(focus);
+        self.focus = Some(focus.clone());
+        self
+    }
+
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
+    }
+
+    pub(crate) fn occluded(mut self, occluded: bool) -> Self {
+        self.occluded = occluded;
         self
     }
 
@@ -80,8 +103,47 @@ impl ActivationExt for Toggle {
 }
 
 impl RenderOnce for Toggle {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiColors::current(cx);
+        self.state.disabled |= self.occluded;
+        #[cfg(target_os = "macos")]
+        let base = {
+            let native =
+                _window.use_keyed_state(self.id, cx, |window, cx| NativeSwitch::new(window, cx));
+            if let Some(view) = native.read(cx) {
+                let size = view.size;
+                let focus = self.focus.unwrap_or_else(|| view.focus.clone());
+                let label = self.accessibility_label;
+                let tooltip = self.tooltip.clone();
+                let activate = self.state.activate.clone();
+                let enabled = !self.state.disabled;
+                let on = self.on;
+                let occluded = self.occluded;
+                with_defaults(self.base.track_focus(&focus), |base| {
+                    base.w(size.width)
+                        .h(size.height)
+                        .flex_none()
+                        .relative()
+                        .rounded_full()
+                })
+                .child(
+                    gpui::canvas(
+                        |_, _, _| (),
+                        move |bounds, (), window, cx| {
+                            if let Some(view) = native.read(cx) {
+                                view.update(on, enabled, &label, &tooltip, activate, focus);
+                                view.place(bounds, window.content_mask().bounds, occluded);
+                            }
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            } else {
+                toggle_control(self.base, self.on, theme)
+            }
+        };
+        #[cfg(not(target_os = "macos"))]
         let base = toggle_control(self.base, self.on, theme);
         self.state
             .apply(
