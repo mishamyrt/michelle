@@ -18,6 +18,7 @@ pub(super) struct TranscriptUi {
     /// Per-response file cards the user expanded beyond their three-file
     /// preview. Runtime-only, like the other transcript disclosures.
     pub(in crate::app) expanded_changed_files: HashSet<Uuid>,
+    pub(in crate::app) expanded_goal_notices: HashSet<Uuid>,
     /// Stable focus identities for controls inside virtualized transcript and
     /// diff rows. Recreating a handle on every row build would drop keyboard
     /// focus whenever GPUI re-renders the list.
@@ -1344,6 +1345,12 @@ impl Michelle {
                         MessageRender {
                             theme: &theme,
                             message,
+                            message_index,
+                            transcript_width: self.transcript_ui.layout_width.get(),
+                            goal_expanded: self
+                                .transcript_ui
+                                .expanded_goal_notices
+                                .contains(&message.id),
                             assistant_footer_copy_content,
                             assistant_footer_time,
                             copied,
@@ -1361,6 +1368,7 @@ impl Michelle {
                             michelle,
                             composer,
                         },
+                        window,
                         cx,
                     );
                     if animate_streaming && view.is_some_and(MarkdownView::is_fading) {
@@ -1494,6 +1502,20 @@ impl Michelle {
             self.transcript_ui.expanded_changed_files.insert(turn_id);
         }
         self.remeasure_changed_files(turn_id);
+        cx.notify();
+    }
+
+    pub(super) fn toggle_goal_notice(
+        &mut self,
+        message_index: usize,
+        message_id: Uuid,
+        cx: &mut Context<Self>,
+    ) {
+        self.pin_transcript_for_disclosure();
+        if !self.transcript_ui.expanded_goal_notices.remove(&message_id) {
+            self.transcript_ui.expanded_goal_notices.insert(message_id);
+        }
+        self.remeasure_transcript_message(message_index);
         cx.notify();
     }
 

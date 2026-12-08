@@ -438,17 +438,6 @@ fn format_goal_elapsed(seconds: i64) -> String {
     }
 }
 
-/// The objective as a transcript notice: whole when short, elided past 120
-/// characters — the chip tooltip and dialog carry the full text.
-fn notice_objective(objective: &str) -> String {
-    const NOTICE_OBJECTIVE_CHARS: usize = 120;
-    if objective.chars().count() <= NOTICE_OBJECTIVE_CHARS {
-        return objective.to_owned();
-    }
-    let clipped: String = objective.chars().take(NOTICE_OBJECTIVE_CHARS - 1).collect();
-    format!("{}…", clipped.trim_end())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1158,6 +1158,10 @@ goal.chip_complete:
   en: Goal achieved
 goal.set_notice:
   en: "Set goal: %{objective}"
+goal.expand_notice:
+  en: Expand goal
+goal.collapse_notice:
+  en: Collapse goal
 goal.usage_tokens:
   en: "%{used} / %{budget} tokens"
 goal.usage_tokens_unbudgeted:

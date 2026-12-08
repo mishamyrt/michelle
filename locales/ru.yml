@@ -576,6 +576,8 @@ goal.chip_usage_limited: Достигнут лимит использовани�
 goal.chip_budget_limited: Цель не достигнута
 goal.chip_complete: Цель достигнута
 goal.set_notice: "Цель задана: %{objective}"
+goal.expand_notice: Развернуть цель
+goal.collapse_notice: Свернуть цель
 goal.usage_tokens: "%{used} / %{budget} токенов"
 goal.usage_tokens_unbudgeted: "Токенов: %{used}"
 composer.edit_in_composer: Изменить в поле сообщения

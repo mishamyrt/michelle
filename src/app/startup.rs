@@ -799,6 +799,7 @@ impl Michelle {
                     expanded_activity_items: HashMap::new(),
                     expanded_turns: HashSet::new(),
                     expanded_changed_files: HashSet::new(),
+                    expanded_goal_notices: HashSet::new(),
                     control_focuses: RefCell::new(HashMap::new()),
                     copied_message_feedback: HashMap::new(),
                     copied_message_generation: 0,

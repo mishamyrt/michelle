@@ -43,10 +43,8 @@ impl Michelle {
         self.start_goal_runtime(session_id, cx);
     }
 
-    /// A submitted objective leaves a persistent transcript record — the
-    /// centered pill a system message renders as — the way a submission
-    /// leaves its user message. Pushed before the pursuit turn exists so it
-    /// stays turn-less and survives an unwound pursuit.
+    /// Record the full objective before the pursuit so the transcript can
+    /// disclose it even after an unwound pursuit or app restart.
     fn record_goal_submission(
         &mut self,
         session_id: Uuid,
@@ -64,7 +62,7 @@ impl Michelle {
             return;
         };
         session.set_title_from_prompt(objective);
-        let notice = tr!("goal.set_notice", objective = notice_objective(objective));
+        let notice = tr!("goal.set_notice", objective = objective);
         session.push_message(MessageRole::System, notice);
         session.updated_at = crate::model::unix_time();
         self.state.mark_session_dirty(session_id);

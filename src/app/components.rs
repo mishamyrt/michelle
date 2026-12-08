@@ -10,6 +10,10 @@ use std::path::Path;
 
 const USER_MESSAGE_MAX_HEIGHT: f32 = 400.0;
 const USER_MESSAGE_VIEWPORT_MAX_HEIGHT: f32 = USER_MESSAGE_MAX_HEIGHT - 16.0;
+const GOAL_NOTICE_FONT_SIZE: f32 = 12.5;
+const GOAL_NOTICE_INSET: f32 = 10.0;
+const GOAL_NOTICE_TOGGLE_SIZE: f32 = 24.0;
+const GOAL_NOTICE_GAP: f32 = 6.0;
 
 pub(super) fn pulse_dot(size: f32, color: Hsla) -> AnyElement {
     motion::pulse(Duration::from_millis(1600), move |phase| {
@@ -334,6 +338,9 @@ pub(super) fn render_message_footer(
 pub(super) struct MessageRender<'a> {
     pub(super) theme: &'a Theme,
     pub(super) message: &'a Message,
+    pub(super) message_index: usize,
+    pub(super) transcript_width: Pixels,
+    pub(super) goal_expanded: bool,
     pub(super) assistant_footer_copy_content: Option<SharedString>,
     pub(super) assistant_footer_time: Option<u64>,
     pub(super) copied: bool,
@@ -533,10 +540,52 @@ fn render_markdown_message_body<'a>(
         })
 }
 
-pub(super) fn render_message(params: MessageRender, cx: &mut Context<Michelle>) -> AnyElement {
+fn goal_notice_preview(
+    content: &SharedString,
+    transcript_width: Pixels,
+    window: &Window,
+    cx: &App,
+) -> Option<SharedString> {
+    let first_line = content.split_once('\n').map(|(line, _)| line.trim_end());
+    let line = first_line.map_or_else(|| content.clone(), |line| format!("{line}…").into());
+    let style = gpui::TextStyle {
+        font_family: md::render::SANS_FAMILY.into(),
+        ..Default::default()
+    };
+    let runs = [style.to_run(line.len())];
+    let font_size = px(GOAL_NOTICE_FONT_SIZE);
+    let text_width = transcript_width - px(GOAL_NOTICE_INSET * 2.0);
+    if first_line.is_none()
+        && window
+            .text_system()
+            .shape_line(line.clone(), font_size, &runs, None)
+            .width()
+            .ceil()
+            <= text_width
+    {
+        return None;
+    }
+
+    let preview_width =
+        (text_width - px(GOAL_NOTICE_TOGGLE_SIZE + GOAL_NOTICE_GAP)).max(Pixels::ZERO);
+    let (preview, _) = cx
+        .text_system()
+        .line_wrapper(style.font(), font_size)
+        .truncate_line(line, preview_width, "…", &runs, gpui::TruncateFrom::End);
+    Some(preview)
+}
+
+pub(super) fn render_message(
+    params: MessageRender,
+    window: &Window,
+    cx: &mut Context<Michelle>,
+) -> AnyElement {
     let MessageRender {
         theme,
         message,
+        message_index,
+        transcript_width,
+        goal_expanded,
         assistant_footer_copy_content,
         assistant_footer_time,
         copied,
@@ -845,22 +894,62 @@ pub(super) fn render_message(params: MessageRender, cx: &mut Context<Michelle>) 
             }
             column
         }
-        MessageRole::System => div().w_full().flex().justify_center().child(
-            div()
-                .px(px(10.0))
-                .py(px(4.0))
-                .rounded_full()
-                .bg(theme.overlay)
-                .text_size(sp(12.5))
-                .line_height(sp(16.0))
-                .child(md::render::plain_text(
-                    content.clone(),
-                    md::render::SANS_FAMILY,
-                    FontWeight::NORMAL,
-                    theme.text_tertiary,
-                    ctx,
-                )),
-        ),
+        MessageRole::System => {
+            let preview = if goal_expanded {
+                None
+            } else {
+                goal_notice_preview(&content, transcript_width, window, cx)
+            };
+            let show_toggle = goal_expanded || preview.is_some();
+            let body = md::render::plain_text(
+                preview.unwrap_or_else(|| content.clone()),
+                md::render::SANS_FAMILY,
+                FontWeight::NORMAL,
+                theme.text_secondary,
+                ctx,
+            );
+            div().w_full().flex().justify_center().child(
+                div()
+                    .min_w_0()
+                    .max_w_full()
+                    .when(show_toggle, |card| card.w_full())
+                    .flex()
+                    .items_start()
+                    .gap(px(GOAL_NOTICE_GAP))
+                    .px(px(GOAL_NOTICE_INSET))
+                    .py(px(4.0))
+                    .rounded(px(12.0))
+                    .bg(theme.overlay)
+                    .text_size(px(GOAL_NOTICE_FONT_SIZE))
+                    .line_height(px(16.0))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .when(show_toggle, |body| body.flex_1().pt(px(4.0)))
+                            .child(body),
+                    )
+                    .when(show_toggle, |card| {
+                        let (symbol, label) = if goal_expanded {
+                            ("chevron.up", tr!("goal.collapse_notice"))
+                        } else {
+                            ("chevron.down", tr!("goal.expand_notice"))
+                        };
+                        card.child(
+                            IconButton::new(
+                                "goal-notice-toggle",
+                                icon(symbol, 12.0, theme.text_secondary),
+                            )
+                            .track_focus(&footer_focuses[0])
+                            .size(px(GOAL_NOTICE_TOGGLE_SIZE))
+                            .tooltip(label)
+                            .on_activation(cx, move |this, _, cx| {
+                                this.toggle_goal_notice(message_index, message_id, cx);
+                            }),
+                        )
+                    })
+                    .squircle(),
+            )
+        }
     };
 
     let selection = ctx.selection().clone();
@@ -1543,6 +1632,35 @@ pub(super) fn activity_preview(activity: &ActivityItem) -> String {
         return tr!("activity.image_output");
     }
     detail.to_owned()
+}
+
+#[cfg(test)]
+mod goal_notice_tests {
+    use super::*;
+
+    #[gpui::test]
+    fn goal_notice_only_truncates_when_content_is_hidden(cx: &mut gpui::TestAppContext) {
+        struct TestWindow;
+        impl Render for TestWindow {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        let (_, cx) = cx.add_window_view(|_, _| TestWindow);
+        cx.update(|window, cx| {
+            let goal: SharedString =
+                "Цель задана: перенести воркер на Rust и проверить интеграцию".into();
+            assert!(goal_notice_preview(&goal, px(720.0), window, cx).is_none());
+            let preview = goal_notice_preview(&goal, px(260.0), window, cx).unwrap();
+            assert!(goal.starts_with(preview.strip_suffix('…').unwrap()));
+            assert!(preview.len() < goal.len());
+
+            let multiline = "Set goal: Port the worker\nVerify integration".into();
+            let preview = goal_notice_preview(&multiline, px(720.0), window, cx).unwrap();
+            assert_eq!(preview.as_ref(), "Set goal: Port the worker…");
+        });
+    }
 }
 
 #[cfg(test)]
