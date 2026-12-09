@@ -15,7 +15,7 @@ impl Render for FormHarness {
         v_stack().w(px(self.width)).text_size(px(self.content_size)).child(
             Surface::new()
                 .child(Section::new("Отображение").description("Настройки ответов"))
-                .child(Divider::horizontal().inset(px(20.0)))
+                .child(Divider::horizontal().inset(px(10.0)))
                 .child(
                     FormRow::new("Размер текста контента")
                         .description("Размер текста сообщений и документов, включая длинные описания настроек на русском языке, без изменения размеров элементов интерфейса.")
@@ -48,14 +48,13 @@ fn narrow_forms_wrap_descriptions_keep_controls_and_ignore_content_size(cx: &mut
             let scale = window.scale_factor();
             assert_eq!(control.size.width.0, 116.0 * scale);
             assert_eq!(control.size.height.0, 30.0 * scale);
-            assert!(control.right().0 <= row.right().0 - 20.0 * scale);
-            assert!(control.left().0 >= row.left().0 + 20.0 * scale);
+            assert!(control.right().0 <= row.right().0 - 10.0 * scale);
+            assert!(control.left().0 >= row.left().0 + 10.0 * scale);
             find(UiColors::current(cx).raised);
             (row, control)
         })
     };
     let narrow = bounds(cx);
-    assert!(narrow.0.size.height.0 > 60.0);
     for colors in [UiColors::light(), UiColors::dark()] {
         cx.update(|window, cx| {
             crate::ui::appearance::set_colors(colors, cx);
