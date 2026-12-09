@@ -547,17 +547,13 @@ fn wait_for_child(child: &mut Child, timeout: Duration) -> bool {
 }
 
 fn isolate_process_group(command: &mut Command) {
-    #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;
         command.process_group(0);
     }
-    #[cfg(not(unix))]
-    let _ = command;
 }
 
 fn terminate_child(child: &mut Child) {
-    #[cfg(unix)]
     unsafe {
         libc::kill(-(child.id() as i32), libc::SIGKILL);
     }

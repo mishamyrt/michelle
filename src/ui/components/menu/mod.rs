@@ -63,7 +63,6 @@ const PANEL_FIELD_CONTEXT: &str = "MichelleMenu > TextInput";
 use crate::ui::{TextStyle, UiColors};
 
 mod item;
-#[cfg(target_os = "macos")]
 mod native;
 mod placement;
 mod render;

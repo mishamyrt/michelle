@@ -47,12 +47,7 @@ fn primary_modifier_pressed(modifiers: &Modifiers) -> bool {
 
 #[inline]
 fn terminal_clipboard_modifier_pressed(modifiers: &Modifiers) -> bool {
-    if cfg!(target_os = "macos") {
-        modifiers.secondary() && !modifiers.control && !modifiers.alt
-    } else {
-        // Preserve Ctrl+C for SIGINT and follow Linux terminal convention.
-        modifiers.control && modifiers.shift && !modifiers.alt && !modifiers.platform
-    }
+    modifiers.secondary() && !modifiers.control && !modifiers.alt
 }
 const TERMINAL_PADDING_X: f32 = 10.0;
 const TERMINAL_PADDING_Y: f32 = 8.0;
@@ -230,14 +225,7 @@ impl TerminalSession {
             std::env::var("LANG")
                 .ok()
                 .filter(|lang| !lang.is_empty())
-                .unwrap_or_else(|| {
-                    if cfg!(target_os = "macos") {
-                        "en_US.UTF-8"
-                    } else {
-                        "C.UTF-8"
-                    }
-                    .into()
-                }),
+                .unwrap_or_else(|| "en_US.UTF-8".into()),
         );
         if let Some(path) = crate::command_env::executable_search_path() {
             options
@@ -1580,16 +1568,12 @@ fn terminal_key_bytes(keystroke: &Keystroke, mode: TermMode) -> Option<Vec<u8>> 
     }
 
     if modifiers.platform {
-        #[cfg(target_os = "macos")]
         return match key {
             "left" => Some(vec![0x01]),
             "right" => Some(vec![0x05]),
             "backspace" => Some(vec![0x15]),
             _ => None,
         };
-
-        #[cfg(not(target_os = "macos"))]
-        return None;
     }
 
     let modifier = 1
@@ -1920,24 +1904,6 @@ mod tests {
                 "{key}"
             );
         }
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn linux_terminal_clipboard_shortcuts_preserve_ctrl_c_for_sigint() {
-        let control = Modifiers {
-            control: true,
-            ..Default::default()
-        };
-        let control_shift = Modifiers {
-            control: true,
-            shift: true,
-            ..Default::default()
-        };
-
-        assert!(primary_modifier_pressed(&control));
-        assert!(!terminal_clipboard_modifier_pressed(&control));
-        assert!(terminal_clipboard_modifier_pressed(&control_shift));
     }
 
     #[test]

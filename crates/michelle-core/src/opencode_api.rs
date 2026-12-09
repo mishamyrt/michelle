@@ -1527,7 +1527,7 @@ mod tests {
                     .unwrap();
                 // TCP reads need not align with write!'s request fragments.
                 // Closing with unread request bytes can reset the connection and
-                // replace the canned HTTP error with a transport error on Windows.
+                // replace the canned HTTP error with a transport error.
                 {
                     let mut request = std::io::BufReader::new(&mut socket);
                     let mut line = String::new();

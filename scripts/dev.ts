@@ -5,9 +5,6 @@ import { watch, type FSWatcher } from "node:fs";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
-if (process.platform !== "darwin") {
-  throw new Error("Development builds require macOS.");
-}
 const appName = "Michelle Debug";
 const targetDir = resolve(root, process.env.CARGO_TARGET_DIR || "target");
 const appPath = join(targetDir, "debug/Michelle Debug.app");

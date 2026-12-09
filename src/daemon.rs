@@ -39,35 +39,29 @@ pub fn start_process() -> anyhow::Result<michelle_client::DaemonSupervisor> {
 /// Resolve the local host name once during app construction. Settings can
 /// then show a useful LAN URL without touching the OS from a render frame.
 pub fn local_hostname() -> Option<String> {
-    #[cfg(unix)]
-    {
-        let mut buffer = [0_u8; 256];
-        let result = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
-        if result == 0 {
-            let length = buffer
-                .iter()
-                .position(|byte| *byte == 0)
-                .unwrap_or(buffer.len());
-            let hostname = String::from_utf8_lossy(&buffer[..length]).trim().to_owned();
-            if !hostname.is_empty() {
-                return Some(hostname);
-            }
+    let mut buffer = [0_u8; 256];
+    let result = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
+    if result == 0 {
+        let length = buffer
+            .iter()
+            .position(|byte| *byte == 0)
+            .unwrap_or(buffer.len());
+        let hostname = String::from_utf8_lossy(&buffer[..length]).trim().to_owned();
+        if !hostname.is_empty() {
+            return Some(hostname);
         }
     }
-    // `COMPUTERNAME` is the Windows equivalent and is always set; `HOSTNAME`
-    // covers the shells that export it.
-    ["COMPUTERNAME", "HOSTNAME"]
-        .into_iter()
-        .filter_map(|name| std::env::var(name).ok())
+    std::env::var("HOSTNAME")
+        .ok()
         .map(|hostname| hostname.trim().to_owned())
-        .find(|hostname| !hostname.is_empty())
+        .filter(|hostname| !hostname.is_empty())
 }
 
 fn daemon_executable_path() -> anyhow::Result<PathBuf> {
     if let Some(path) = std::env::var_os("MICHELLE_DAEMON_PATH").filter(|path| !path.is_empty()) {
         return Ok(path.into());
     }
-    let executable = format!("michelle-daemon{}", std::env::consts::EXE_SUFFIX);
+    let executable = "michelle-daemon";
     let current = std::env::current_exe().context("could not locate the Michelle executable")?;
 
     // Development keeps the daemon beside Cargo's debug artifacts rather than
@@ -78,7 +72,7 @@ fn daemon_executable_path() -> anyhow::Result<PathBuf> {
         .ancestors()
         .find(|candidate| candidate.file_name().is_some_and(|name| name == "debug"))
     {
-        let external = debug_directory.join(&executable);
+        let external = debug_directory.join(executable);
         if external.is_file() {
             return Ok(external);
         }
@@ -86,7 +80,7 @@ fn daemon_executable_path() -> anyhow::Result<PathBuf> {
 
     let sibling = current
         .parent()
-        .map(|directory| directory.join(&executable))
+        .map(|directory| directory.join(executable))
         .ok_or_else(|| anyhow!("Michelle executable has no parent directory"))?;
     if sibling.is_file() {
         return Ok(sibling);

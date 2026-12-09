@@ -266,7 +266,6 @@ impl Render for Michelle {
             || task_switcher.is_some();
         if self.settings_ui.page.is_some() {
             self.settings_ui.modal = modal;
-            #[cfg(target_os = "macos")]
             if let Some(toolbar) = &self.shell_ui.glass_toolbar {
                 use crate::platform::ToolbarControl::*;
                 toolbar.update(modal, |control| match control {
@@ -278,7 +277,7 @@ impl Render for Michelle {
                     _ => false,
                 });
             }
-            let content = div()
+            return div()
                 .relative()
                 .size_full()
                 .on_action(cx.listener(Self::toggle_command_palette_action))
@@ -299,7 +298,6 @@ impl Render for Michelle {
                 .children(image_preview)
                 .children(task_switcher)
                 .into_any_element();
-            return self.render_window_frame(content, window, cx);
         }
         // Re-armed every frame this window shows time labels; parks while
         // settings covers them and while the window isn't drawing at all.
@@ -309,7 +307,6 @@ impl Render for Michelle {
         let empty = should_render_empty_state(self.selected_session());
         let permission = self.render_permission(cx);
         let computer_use = self.render_computer_use_overlay(window, cx);
-        #[cfg(target_os = "macos")]
         if let Some(toolbar) = &self.shell_ui.glass_toolbar {
             use crate::platform::ToolbarControl::*;
             // GPUI handles menu and dialog input even while AppKit draws the toolbar.
@@ -328,7 +325,7 @@ impl Render for Michelle {
                 Editor => self.glass_editor_available(),
             });
         }
-        let content = div()
+        div()
             .key_context("Michelle")
             .on_action(cx.listener(Self::close_window_or_right_panel_tab_action))
             .on_action(cx.listener(Self::new_session_action))
@@ -473,9 +470,7 @@ impl Render for Michelle {
             .children(remove_project_dialog)
             .children(image_preview)
             .children(task_switcher)
-            .into_any_element();
-
-        self.render_window_frame(content, window, cx)
+            .into_any_element()
     }
 }
 

@@ -1,10 +1,6 @@
 import { $ } from "bun";
 import { resolve } from "node:path";
 
-if (process.platform !== "darwin") {
-  throw new Error("Local signed builds require macOS.");
-}
-
 process.chdir(resolve(import.meta.dir, ".."));
 const identity = "Michelle Signing";
 // Self-signed identities can sign local code without being trusted roots.

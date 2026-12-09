@@ -30,7 +30,7 @@ the navigation rail, and cached panes.
 | Goal | `goal_dialog/model.rs`: queued operations and pursuit | `goal_dialog.rs`: objective editor and modal |
 | Image preview | `image_preview/model.rs`: deduplicated image loading and cache | `image_preview.rs`: overlay and focus generation |
 | Notifications | `notifications/model.rs`: timers, hover pause and control-copy feedback | `notifications.rs`: overlay and selection |
-| Shell | `shell/model.rs`: geometry helpers, cached environment data and label clock | `shell.rs`, `render.rs`, `window_chrome.rs`: pane entities, panels and window composition |
+| Shell | `shell/model.rs`: geometry helpers, cached environment data and label clock | `shell.rs`, `render.rs`: pane entities, panels and window composition |
 
 Provider labels and icons belong to `app/presentation`. Reusable controls,
 navigation primitives, palette tokens and motion belong to `src/ui`. Feature

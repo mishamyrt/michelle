@@ -45,7 +45,7 @@ fn trim_resident_transcripts(state: &mut PersistedState, pinned: &HashSet<Uuid>)
 pub struct MichelleBackend {
     sessions: Mutex<HashMap<Uuid, (Uuid, DriverHandle)>>,
     terminals: Mutex<HashMap<Uuid, (Uuid, crate::terminal::DaemonTerminal)>>,
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     terminal_shell: Option<alacritty_terminal::tty::Shell>,
     settings: DaemonSettingsStore,
     task_store: StateStore,
@@ -159,7 +159,7 @@ impl MichelleBackend {
         Ok(Self {
             sessions: Mutex::new(HashMap::new()),
             terminals: Mutex::new(HashMap::new()),
-            #[cfg(all(test, unix))]
+            #[cfg(test)]
             terminal_shell: None,
             settings,
             task_store,
@@ -175,7 +175,7 @@ impl MichelleBackend {
         })
     }
 
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub(crate) fn with_terminal_shell(mut self, shell: alacritty_terminal::tty::Shell) -> Self {
         self.terminal_shell = Some(shell);
         self
@@ -188,7 +188,7 @@ impl MichelleBackend {
         rows: u16,
         events: EventSink,
     ) -> anyhow::Result<crate::terminal::DaemonTerminal> {
-        #[cfg(all(test, unix))]
+        #[cfg(test)]
         if let Some(shell) = &self.terminal_shell {
             return crate::terminal::DaemonTerminal::open_with_shell(
                 cwd,

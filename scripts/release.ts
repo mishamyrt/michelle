@@ -85,10 +85,6 @@ if (values.help) {
   process.exit(0);
 }
 
-if (process.platform !== "darwin") {
-  throw new Error("DMG packaging must run on macOS.");
-}
-
 function requireTool(name: string): void {
   if (!Bun.which(name)) {
     throw new Error(`Required tool not found in PATH: ${name}`);

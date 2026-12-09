@@ -4244,7 +4244,6 @@ dependencies = [
  "tungstenite",
  "url",
  "uuid",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4256,7 +4255,6 @@ dependencies = [
  "michelle-core",
  "michelle-protocol",
  "serde_json",
- "windows-sys 0.101.0",
 ]
 
 [[package]]

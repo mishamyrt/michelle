@@ -8,7 +8,6 @@ use gpui::{
     SharedString, Stateful, StyleRefinement, Styled, Window, div, prelude::*, px,
 };
 
-#[cfg(target_os = "macos")]
 use crate::platform::native_switch::NativeSwitch;
 
 /// A controlled switch: the owner accepts a proposed value and updates state.
@@ -103,13 +102,12 @@ impl ActivationExt for Toggle {
 }
 
 impl RenderOnce for Toggle {
-    fn render(mut self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiColors::current(cx);
         self.state.disabled |= self.occluded;
-        #[cfg(target_os = "macos")]
         let base = {
             let native =
-                _window.use_keyed_state(self.id, cx, |window, cx| NativeSwitch::new(window, cx));
+                window.use_keyed_state(self.id, cx, |window, cx| NativeSwitch::new(window, cx));
             if let Some(view) = native.read(cx) {
                 let size = view.size;
                 let focus = self.focus.unwrap_or_else(|| view.focus.clone());
@@ -143,8 +141,6 @@ impl RenderOnce for Toggle {
                 toggle_control(self.base, self.on, theme)
             }
         };
-        #[cfg(not(target_os = "macos"))]
-        let base = toggle_control(self.base, self.on, theme);
         self.state
             .apply(
                 base,

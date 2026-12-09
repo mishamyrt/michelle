@@ -27,7 +27,6 @@ const MAX_WEBSOCKET_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
 // the resident Host when that pipe closes, so a rebuild cannot orphan `dsh
 // web`. The second watcher makes a spontaneous Host exit observable through
 // the wrapper Child as well as through the ordinary process monitor.
-#[cfg(unix)]
 const DSH_GUARDIAN_SCRIPT: &str = r#"
 parent=$$
 child=
@@ -51,7 +50,6 @@ watcher=$!
 while IFS= read -r _; do :; done
 "#;
 
-#[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
 
 #[derive(Default)]
@@ -143,22 +141,12 @@ impl DeepSeekServer {
     fn start_with_dsh_home(binary: &Path, dsh_home: Option<&Path>) -> anyhow::Result<Self> {
         let supports_no_open = web_supports_no_open(binary, dsh_home);
         let catalog_cwd = crate::command_env::catalog_working_directory()?;
-        #[cfg(unix)]
         let mut command = {
             let mut command = crate::command_env::command("/bin/sh");
             command
                 .args(["-c", DSH_GUARDIAN_SCRIPT, "michelle-dsh-guardian"])
                 .arg(binary)
                 .args(["web", "--host", "127.0.0.1", "--port", "0"]);
-            if supports_no_open {
-                command.arg("--no-open");
-            }
-            command
-        };
-        #[cfg(not(unix))]
-        let mut command = {
-            let mut command = crate::command_env::command(binary);
-            command.args(["web", "--host", "127.0.0.1", "--port", "0"]);
             if supports_no_open {
                 command.arg("--no-open");
             }
@@ -172,7 +160,6 @@ impl DeepSeekServer {
         if let Some(dsh_home) = dsh_home {
             command.env("DSH_HOME", dsh_home);
         }
-        #[cfg(unix)]
         command.process_group(0);
 
         let mut child = crate::command_env::spawn(&mut command)
@@ -450,12 +437,9 @@ fn terminate_child(child: &mut Child, timeout: Duration) {
     if child.try_wait().is_ok_and(|status| status.is_some()) {
         return;
     }
-    #[cfg(unix)]
     unsafe {
         let _ = libc::kill(-(child.id() as libc::pid_t), libc::SIGTERM);
     }
-    #[cfg(not(unix))]
-    let _ = child.kill();
 
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
@@ -465,7 +449,6 @@ fn terminate_child(child: &mut Child, timeout: Duration) {
             Err(_) => break,
         }
     }
-    #[cfg(unix)]
     unsafe {
         let _ = libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
     }
@@ -758,7 +741,6 @@ mod tests {
             .rpc("session.list", json!({}))
             .expect("Harness Host should answer a typed RPC");
         assert!(listed.get("items").and_then(Value::as_array).is_some());
-        #[cfg(unix)]
         {
             // Simulate an abruptly terminated Michelle process: the OS closes its
             // pipe without giving DeepSeekServer a chance to run Drop.

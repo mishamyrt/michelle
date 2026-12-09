@@ -189,7 +189,6 @@ fn toggle_menu(
     else {
         return;
     };
-    #[cfg(target_os = "macos")]
     if let Some(builder) = _native_items {
         let items = builder(cx);
         if items.is_empty()

@@ -332,9 +332,7 @@ pub(crate) fn open_event_stream(
     if !control.attach(&stream)? {
         return Ok(None);
     }
-    // Closing a cloned socket does not reliably wake a blocking read on every
-    // Windows TCP stack. Poll during response setup so cancellation has a
-    // platform-independent upper bound even when the server never replies.
+    // Bound cancellation latency during response setup even if the server never replies.
     stream.set_read_timeout(Some(Duration::from_millis(100)))?;
     let authorization = endpoint
         .auth

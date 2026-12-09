@@ -4,16 +4,6 @@
 //! stream and send input/resize controls, so a browser can operate against a
 //! daemon on another machine without interpreting any daemon-side paths.
 
-#[cfg(not(unix))]
-use std::path::Path;
-
-#[cfg(not(unix))]
-use anyhow::bail;
-
-#[cfg(not(unix))]
-use crate::EventSink;
-
-#[cfg(unix)]
 mod platform {
     use std::io::{Read as _, Write as _};
     use std::sync::Arc;
@@ -94,14 +84,7 @@ mod platform {
                     .cloned()
                     .or_else(|| std::env::var("LANG").ok())
                     .filter(|lang| !lang.is_empty())
-                    .unwrap_or_else(|| {
-                        if cfg!(target_os = "macos") {
-                            "en_US.UTF-8"
-                        } else {
-                            "C.UTF-8"
-                        }
-                        .into()
-                    }),
+                    .unwrap_or_else(|| "en_US.UTF-8".into()),
             );
             options.env.insert("TERM".into(), "xterm-256color".into());
             options.env.insert("COLORTERM".into(), "truecolor".into());
@@ -260,21 +243,4 @@ mod platform {
     }
 }
 
-#[cfg(unix)]
 pub use platform::DaemonTerminal;
-
-#[cfg(not(unix))]
-pub struct DaemonTerminal;
-
-#[cfg(not(unix))]
-impl DaemonTerminal {
-    pub fn open(_cwd: &Path, _cols: u16, _rows: u16, _events: EventSink) -> anyhow::Result<Self> {
-        bail!("daemon terminals are not supported on this platform")
-    }
-
-    pub fn write(&self, _data: Vec<u8>) -> anyhow::Result<()> {
-        bail!("daemon terminals are not supported on this platform")
-    }
-
-    pub fn resize(&self, _cols: u16, _rows: u16) {}
-}

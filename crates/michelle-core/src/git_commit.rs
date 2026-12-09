@@ -566,7 +566,6 @@ fn git_capture(cwd: &Path, args: &[&str]) -> anyhow::Result<CapturedOutput> {
 }
 
 fn run_capture(command: &mut Command, timeout: Duration) -> anyhow::Result<CapturedOutput> {
-    #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;
         // Agent CLIs can start helpers. Give the invocation its own group so
@@ -588,7 +587,6 @@ fn run_capture(command: &mut Command, timeout: Duration) -> anyhow::Result<Captu
             break status;
         }
         if Instant::now() >= deadline {
-            #[cfg(unix)]
             unsafe {
                 libc::kill(-(child.id() as i32), libc::SIGKILL);
             }
@@ -642,7 +640,7 @@ mod tests {
     use super::*;
 
     fn run_git(cwd: &Path, args: &[&str]) {
-        let output = crate::command_env::plain_command("git")
+        let output = Command::new("git")
             .args(args)
             .current_dir(cwd)
             .output()

@@ -190,7 +190,6 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn unchanged_files_are_not_replaced_and_each_file_changes_independently() {
         use std::os::unix::fs::MetadataExt;

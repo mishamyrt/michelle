@@ -1,17 +1,11 @@
 use gpui::Window;
 
-#[cfg(target_os = "macos")]
 pub(crate) mod glass_button;
-#[cfg(target_os = "macos")]
 pub(crate) mod native_switch;
-#[cfg(target_os = "macos")]
 pub(crate) mod system_appearance;
-#[cfg(target_os = "macos")]
 mod theme_snapshot;
-#[cfg(target_os = "macos")]
 pub(crate) mod theme_transition;
 
-#[cfg(target_os = "macos")]
 fn appkit_frame(
     bounds: gpui::Bounds<gpui::Pixels>,
     parent_height: f64,
@@ -67,7 +61,6 @@ impl ClockFormat {
     }
 }
 
-#[cfg(target_os = "macos")]
 pub fn system_clock_format() -> ClockFormat {
     use objc2::rc::autoreleasepool;
     use objc2_foundation::{NSDateFormatter, NSDateFormatterStyle, NSLocale};
@@ -85,79 +78,9 @@ pub fn system_clock_format() -> ClockFormat {
     })
 }
 
-#[cfg(target_os = "linux")]
-pub fn system_clock_format() -> ClockFormat {
-    if std::env::var("XDG_CURRENT_DESKTOP")
-        .is_ok_and(|desktop| desktop.split(':').any(|name| name == "GNOME"))
-        && let Ok(output) = std::process::Command::new("gsettings")
-            .args(["get", "org.gnome.desktop.interface", "clock-format"])
-            .output()
-        && output.status.success()
-    {
-        match String::from_utf8_lossy(&output.stdout).trim() {
-            "'12h'" => return ClockFormat::TwelveHour,
-            "'24h'" => return ClockFormat::TwentyFourHour,
-            _ => {}
-        }
-    }
-
-    // Use LC_TIME without changing the process-wide locale.
-    unsafe {
-        let locale = libc::newlocale(libc::LC_TIME_MASK, c"".as_ptr(), std::ptr::null_mut());
-        if locale.is_null() {
-            return ClockFormat::default();
-        }
-        let pattern = std::ffi::CStr::from_ptr(libc::nl_langinfo_l(libc::T_FMT, locale)).to_bytes();
-        let twelve_hour = pattern
-            .windows(2)
-            .any(|part| matches!(part, b"%I" | b"%l" | b"%r"));
-        libc::freelocale(locale);
-        if twelve_hour {
-            ClockFormat::TwelveHour
-        } else {
-            ClockFormat::TwentyFourHour
-        }
-    }
-}
-
-#[cfg(target_os = "windows")]
-pub fn system_clock_format() -> ClockFormat {
-    const LOCALE_SSHORTTIME: u32 = 0x79;
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetLocaleInfoEx(name: *const u16, kind: u32, buffer: *mut u16, length: i32) -> i32;
-    }
-
-    let mut buffer = [0; 80];
-    let length = unsafe {
-        GetLocaleInfoEx(
-            std::ptr::null(),
-            LOCALE_SSHORTTIME,
-            buffer.as_mut_ptr(),
-            buffer.len() as i32,
-        )
-    };
-    if length > 0 && !buffer.contains(&(b'H' as u16)) && buffer.contains(&(b'h' as u16)) {
-        ClockFormat::TwelveHour
-    } else {
-        ClockFormat::TwentyFourHour
-    }
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-pub fn system_clock_format() -> ClockFormat {
-    ClockFormat::default()
-}
-
-#[cfg(target_os = "macos")]
 mod sidecar;
-#[cfg(target_os = "macos")]
 pub use sidecar::configure_touch_scrolling;
 
-#[cfg(not(target_os = "macos"))]
-pub fn configure_touch_scrolling(_: &mut Window, _: &mut gpui::App) {}
-
-#[cfg(target_os = "macos")]
 pub fn show_about_panel() {
     use objc2::MainThreadMarker;
     use objc2_app_kit::NSApplication;
@@ -168,15 +91,11 @@ pub fn show_about_panel() {
     NSApplication::sharedApplication(main_thread).orderFrontStandardAboutPanel(None);
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn show_about_panel() {}
-
 /// Register embedded font data with CoreText at process scope. GPUI's
 /// `add_fonts` only feeds its private font-kit source, which CoreText cascade
 /// matching cannot see — and it refuses symbols-only faces outright (fonts
 /// with no 'm' glyph). Fonts referenced through `FontFallbacks` therefore
 /// must be registered here instead.
-#[cfg(target_os = "macos")]
 pub fn register_fonts_with_coretext(fonts: &[&'static [u8]]) -> anyhow::Result<()> {
     use std::ffi::c_void;
 
@@ -217,92 +136,16 @@ pub fn register_fonts_with_coretext(fonts: &[&'static [u8]]) -> anyhow::Result<(
     Ok(())
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn register_fonts_with_coretext(_: &[&'static [u8]]) -> anyhow::Result<()> {
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
 pub fn init_reduce_motion(cx: &mut gpui::App) {
     use objc2_app_kit::NSWorkspace;
 
     cx.set_reduce_motion(NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion());
 }
 
-#[cfg(target_os = "linux")]
-pub fn init_reduce_motion(cx: &mut gpui::App) {
-    if let Ok(value) = std::env::var("MICHELLE_REDUCE_MOTION")
-        && let Some(enabled) = parse_boolean_setting(&value)
-    {
-        cx.set_reduce_motion(enabled);
-        return;
-    }
-
-    // GNOME exposes its animation preference through GSettings. Resolve it
-    // once off the UI thread; frames only read GPUI's in-memory flag.
-    cx.spawn(async move |cx| {
-        let enabled = cx
-            .background_executor()
-            .spawn(async move { linux_reduce_motion_enabled() })
-            .await;
-        cx.update(|cx| cx.set_reduce_motion(enabled));
-    })
-    .detach();
-}
-
-#[cfg(target_os = "linux")]
-fn linux_reduce_motion_enabled() -> bool {
-    std::process::Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "enable-animations"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .and_then(|value| parse_boolean_setting(&value))
-        .is_some_and(|animations_enabled| !animations_enabled)
-}
-
-/// Ease of Access → "Show animations in Windows" clears
-/// `SPI_GETCLIENTAREAANIMATION`. GPUI has no Windows implementation of its
-/// own, and the call only reads a cached user setting, so startup can ask
-/// directly.
-#[cfg(target_os = "windows")]
-pub fn init_reduce_motion(cx: &mut gpui::App) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
-    };
-
-    let mut animations_enabled: i32 = 1;
-    let read = unsafe {
-        SystemParametersInfoW(
-            SPI_GETCLIENTAREAANIMATION,
-            0,
-            std::ptr::from_mut(&mut animations_enabled).cast(),
-            0,
-        )
-    };
-    if read != 0 {
-        cx.set_reduce_motion(animations_enabled == 0);
-    }
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-pub fn init_reduce_motion(_: &mut gpui::App) {}
-
-#[cfg(target_os = "linux")]
-fn parse_boolean_setting(value: &str) -> Option<bool> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" | "on" => Some(true),
-        "0" | "false" | "no" | "off" => Some(false),
-        _ => None,
-    }
-}
-
 /// Deliver an audible macOS notification. GPUI owns the notification-center
 /// delegate (and therefore click responses); Michelle only supplies content here
 /// because GPUI's generic payload does not currently expose a sound field.
-#[cfg(target_os = "macos")]
-pub fn show_task_notification(tag: &str, title: &str, body: &str, _: &gpui::App) {
+pub fn show_task_notification(tag: &str, title: &str, body: &str) {
     use block2::RcBlock;
     use objc2::runtime::Bool;
     use objc2_foundation::{NSBundle, NSError, NSString};
@@ -347,17 +190,6 @@ pub fn show_task_notification(tag: &str, title: &str, body: &str, _: &gpui::App)
         );
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn show_task_notification(tag: &str, title: &str, body: &str, cx: &gpui::App) {
-    cx.show_system_notification(gpui::SystemNotification {
-        tag: tag.to_owned().into(),
-        title: title.to_owned().into(),
-        body: body.to_owned().into(),
-        actions: Vec::new(),
-    });
-}
-
-#[cfg(target_os = "macos")]
 fn app_icon_for_application_path(
     application_path: &objc2_foundation::NSString,
 ) -> Option<std::sync::Arc<gpui::Image>> {
@@ -388,7 +220,6 @@ fn app_icon_for_application_path(
     })
 }
 
-#[cfg(target_os = "macos")]
 pub fn load_app_icon_for_bundle_id(bundle_id: &str) -> Option<std::sync::Arc<gpui::Image>> {
     use objc2_app_kit::NSWorkspace;
     use objc2_foundation::NSString;
@@ -398,11 +229,6 @@ pub fn load_app_icon_for_bundle_id(bundle_id: &str) -> Option<std::sync::Arc<gpu
         NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&bundle_id)?;
     let application_path = application_url.path()?;
     app_icon_for_application_path(&application_path)
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn load_app_icon_for_bundle_id(_: &str) -> Option<std::sync::Arc<gpui::Image>> {
-    None
 }
 
 /// A folder-capable application the header's "open project in" control can
@@ -420,10 +246,8 @@ pub struct ExternalApp {
 /// Known folder-capable apps in menu order — editors, the file manager,
 /// terminals, IDEs. An entry lists every bundle id it ships under; the first
 /// installed one wins.
-#[cfg(target_os = "macos")]
 const TERMY_BUNDLE_ID: &str = "com.lassevestergaard.termy";
 
-#[cfg(target_os = "macos")]
 const OPEN_IN_CATALOG: &[(&str, &str, &[&str])] = &[
     ("vscode", "VS Code", &["com.microsoft.VSCode"]),
     ("cursor", "Cursor", &["com.todesktop.230313mzl4w4u92"]),
@@ -444,7 +268,6 @@ const OPEN_IN_CATALOG: &[(&str, &str, &[&str])] = &[
 ];
 
 /// Resolve which catalog apps are installed, with their icons.
-#[cfg(target_os = "macos")]
 pub fn detect_open_in_apps() -> Vec<ExternalApp> {
     use objc2_app_kit::NSWorkspace;
     use objc2_foundation::NSString;
@@ -468,14 +291,8 @@ pub fn detect_open_in_apps() -> Vec<ExternalApp> {
         .collect()
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn detect_open_in_apps() -> Vec<ExternalApp> {
-    Vec::new()
-}
-
 /// Open `path` in the application `bundle_id`, activating it. Launch Services
 /// delivers the open asynchronously, so this never blocks.
-#[cfg(target_os = "macos")]
 pub fn open_path_in_app(path: &std::path::Path, bundle_id: &str) {
     use objc2_app_kit::{NSWorkspace, NSWorkspaceOpenConfiguration};
     use objc2_foundation::{NSArray, NSString, NSURL};
@@ -504,7 +321,6 @@ pub fn open_path_in_app(path: &std::path::Path, bundle_id: &str) {
     );
 }
 
-#[cfg(target_os = "macos")]
 fn termy_open_url(path: &std::path::Path) -> String {
     let mut url = url::Url::parse("termy://new").expect("static Termy URL should be valid");
     url.query_pairs_mut()
@@ -512,11 +328,7 @@ fn termy_open_url(path: &std::path::Path) -> String {
     url.into()
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn open_path_in_app(_: &std::path::Path, _: &str) {}
-
-/// Select `path` in the platform file manager. GPUI dispatches Linux portal
-/// and subprocess work away from the UI thread.
+/// Reveal `path` in Finder.
 pub fn reveal_in_file_manager(path: &std::path::Path, cx: &gpui::App) {
     cx.reveal_path(path);
 }
@@ -526,18 +338,8 @@ pub fn open_with_default_app(path: &std::path::Path, cx: &gpui::App) {
     cx.open_with_system(path);
 }
 
-/// A compact shortcut label for the platform's primary GUI modifier.
-pub const fn primary_shortcut<'a>(macos: &'a str, other: &'a str) -> &'a str {
-    if cfg!(target_os = "macos") {
-        macos
-    } else {
-        other
-    }
-}
-
 /// Keep Michelle's single main window alive when the user closes it. This preserves
 /// the current session and lets a Dock activation reveal the same GPUI window.
-#[cfg(target_os = "macos")]
 pub fn configure_main_window_close_behavior(window: &Window, cx: &gpui::App) {
     window.on_window_should_close(cx, |window, _| {
         hide_window(window);
@@ -545,10 +347,6 @@ pub fn configure_main_window_close_behavior(window: &Window, cx: &gpui::App) {
     });
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn configure_main_window_close_behavior(_: &Window, _: &gpui::App) {}
-
-#[cfg(target_os = "macos")]
 pub fn hide_window(window: &mut Window) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::NSView;
@@ -574,48 +372,21 @@ pub fn hide_window(window: &mut Window) {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn hide_window(window: &mut Window) {
-    window.remove_window();
-}
-
-#[cfg(target_os = "macos")]
 thread_local! {
     static SIDEBAR_TINT_VIEW: std::cell::RefCell<Option<objc2::rc::Retained<objc2_app_kit::NSView>>> =
         const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(target_os = "macos")]
 const SIDEBAR_WIDTH: f64 = 252.0;
 
 pub fn start_window_move(window: &Window) {
     window.start_window_move();
 }
 
-/// Perform the platform's titlebar double-click action. GPUI delegates this
-/// to the user's system preference on macOS, while Linux client decorations
-/// must toggle maximize explicitly.
-pub fn titlebar_double_click(window: &Window) {
-    #[cfg(target_os = "macos")]
-    window.titlebar_double_click();
-
-    // Windows performs the user's configured caption double-click action in
-    // `DefWindowProc`, which sees the click because the drag region reports
-    // itself as caption to the hit test.
-    #[cfg(target_os = "windows")]
-    let _ = window;
-
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    if window.window_controls().maximize && window.is_resizable() {
-        window.zoom_window();
-    }
-}
-
 /// Match Cursor's macOS glass window stack without asking GPUI's transparent
 /// Metal target to blend two translucent quads. The semantic tint is a native
 /// view above active Sidebar vibrancy; GPUI paints clear sidebar chrome and one
 /// translucent interaction layer above it.
-#[cfg(target_os = "macos")]
 pub fn configure_sidebar_material(window: &Window, dark: bool, sidebar: gpui::Hsla) {
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{
@@ -702,10 +473,6 @@ pub fn configure_sidebar_material(window: &Window, dark: bool, sidebar: gpui::Hs
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn configure_sidebar_material(_: &Window, _: bool, _: gpui::Hsla) {}
-
-#[cfg(target_os = "macos")]
 pub fn set_sidebar_material_width(window: &Window, width: f32) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::NSView;
@@ -742,12 +509,8 @@ pub fn set_sidebar_material_width(window: &Window, width: f32) {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn set_sidebar_material_width(_: &Window, _: f32) {}
-
 /// Apply the selected appearance, sampling the app's current system appearance
 /// when `dark` is `None`. Pin it so AppKit waits for the theme transition.
-#[cfg(target_os = "macos")]
 pub fn set_window_appearance(window: &Window, dark: Option<bool>) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::{
@@ -783,29 +546,7 @@ pub fn set_window_appearance(window: &Window, dark: Option<bool>) {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn set_window_appearance(_: &Window, _: Option<bool>) {}
-
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    use super::parse_boolean_setting;
-
-    #[test]
-    fn boolean_desktop_settings_are_parsed_case_insensitively() {
-        assert_eq!(parse_boolean_setting(" true\n"), Some(true));
-        assert_eq!(parse_boolean_setting("OFF"), Some(false));
-        assert_eq!(parse_boolean_setting("default"), None);
-    }
-
-    #[test]
-    fn embedded_linux_icon_decodes_at_desktop_size() {
-        let icon = super::linux_app_icon().expect("embedded PNG should decode");
-
-        assert_eq!(icon.dimensions(), (256, 256));
-    }
-}
-
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod macos_tests {
     use std::{borrow::Cow, path::Path};
 

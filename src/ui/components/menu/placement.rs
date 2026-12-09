@@ -236,7 +236,7 @@ impl Element for FloatingSurface {
     ) {
         let surface_size = window.layout_bounds(request_layout.child_layout_id).size;
         let viewport = Bounds::new(Point::default(), window.viewport_size());
-        let margin = self.margin + window.client_inset().unwrap_or(px(0.0));
+        let margin = self.margin;
         let placement = resolve_floating_placement(
             self.trigger,
             surface_size,

@@ -261,7 +261,6 @@ impl Michelle {
         let (plan_usage_tx, plan_usage_events) = unbounded();
         let (event_wake_tx, event_wake_events) = smol::channel::bounded(1);
         let (task_state_sync_tx, task_state_sync_events) = unbounded();
-        #[cfg(target_os = "macos")]
         if crate::computer_use::is_available() {
             let computer_permission_tx = computer_permission_tx.clone();
             let event_wake = event_wake_tx.clone();
@@ -360,7 +359,6 @@ impl Michelle {
                 task_switcher.record_access(selected_session);
             }
 
-            #[cfg(target_os = "macos")]
             {
                 let (observation, changes) = crate::platform::system_appearance::observe();
                 let task = cx.spawn_in(window, async move |this, cx| {
@@ -381,16 +379,6 @@ impl Michelle {
                 });
                 cx.on_release(move |_, _| drop(task)).detach();
             }
-            #[cfg(not(target_os = "macos"))]
-            cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
-                if this.state.app_settings.theme == ThemePreference::System
-                    && crate::theme::system_color_scheme_changed(cx)
-                {
-                    this.apply_theme(true, window, cx);
-                    cx.notify();
-                }
-            })
-            .detach();
 
             cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
                 this.capture_window_state(window, cx);
@@ -684,7 +672,6 @@ impl Michelle {
                     computer_use_preview_position: None,
                 },
                 shell_ui: shell::ShellUi {
-                    #[cfg(target_os = "macos")]
                     glass_toolbar: crate::platform::glass_button::Toolbar::new(window, cx),
                     sidebar_visible,
                     sidebar_width,

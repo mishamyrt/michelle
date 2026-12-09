@@ -32,9 +32,7 @@ pub unsafe extern "C" fn michelle_cua_driver_create_v1(
 
 #[no_mangle]
 pub extern "C" fn michelle_cua_driver_run_cursor_v1() {
-    // Windows/Linux start their native overlay thread during registration.
     // AppKit requires the actual OS main thread, owned by Michelle's signed host.
-    #[cfg(target_os = "macos")]
     if platform_macos::session::has_graphic_access() {
         platform_macos::cursor::overlay::run_on_main_thread();
     }

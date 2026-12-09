@@ -1,6 +1,6 @@
 ---
 name: michelle-computer-use
-description: Control local macOS, Windows, and Linux apps through Michelle Computer Use. Prefer purpose-built connectors, APIs, or CLIs when available.
+description: Control local macOS apps through Michelle Computer Use. Prefer purpose-built connectors, APIs, or CLIs when available.
 ---
 
 # Michelle Computer Use
@@ -167,9 +167,8 @@ A truncated or degraded tree may omit controls; use its screenshot and the
 returned capability information when choosing another route.
 
 Prefer background delivery. An unsupported route does not authorize an
-automatic foreground retry. Windows secure/elevated desktops and Linux
-compositor restrictions remain in effect. `cua.check_permissions()` reports
-capabilities; macOS permission prompts belong to Michelle Settings > Computer Use.
+automatic foreground retry. `cua.check_permissions()` reports capabilities.
+Manage macOS permissions in Michelle Settings > Computer Use.
 
 Stop, reset, and disconnect end the helper's work. An interrupted action may
 have completed, so inspect fresh state before retrying it. One implicit session

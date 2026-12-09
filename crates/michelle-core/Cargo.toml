@@ -29,20 +29,13 @@ tungstenite = { version = "0.30", default-features = false, features = ["handsha
 url = "2"
 uuid = { version = "1.29", features = ["v4", "serde"] }
 michelle-protocol = { path = "../michelle-protocol" }
-
-[target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
     "NSArray",
     "NSLocale",
     "NSString",
 ] }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 michelle-client = { path = "../michelle-client" }

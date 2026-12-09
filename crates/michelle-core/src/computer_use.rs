@@ -1,23 +1,18 @@
 //! Headless Computer Use state and helper lifecycle.
 
 use std::fs;
-#[cfg(target_os = "macos")]
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-#[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
-#[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use anyhow::{Context as _, anyhow, bail};
 use base64::Engine as _;
 use serde::Deserialize;
 use serde_json::Value;
-#[cfg(target_os = "macos")]
 use serde_json::json;
 use uuid::Uuid;
 
-#[cfg(target_os = "macos")]
 const MAX_HELPER_OUTPUT_BYTES: usize = 24 * 1024 * 1024;
 
 pub use michelle_protocol::computer_use::{
@@ -120,7 +115,6 @@ pub struct PendingComputerApproval {
     pub sensitive: bool,
 }
 
-#[cfg(target_os = "macos")]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct HelperResponse {
@@ -131,7 +125,6 @@ struct HelperResponse {
     permissions: Option<ComputerPermissions>,
 }
 
-#[cfg(target_os = "macos")]
 pub fn probe_permissions(prompt: bool) -> anyhow::Result<ComputerPermissions> {
     if !is_available() {
         bail!("Michelle Computer Use is not available in this build");
@@ -155,14 +148,6 @@ pub fn probe_permissions(prompt: bool) -> anyhow::Result<ComputerPermissions> {
     Ok(response.permissions.unwrap_or_default())
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn probe_permissions(_prompt: bool) -> anyhow::Result<ComputerPermissions> {
-    bail!(
-        "Use Cua Driver check_permissions to inspect this desktop's capture and input capabilities"
-    )
-}
-
-#[cfg(target_os = "macos")]
 fn invoke_helper_direct(
     helper: &Path,
     operation: &Value,
@@ -235,12 +220,6 @@ pub fn helper_display_name() -> String {
 }
 
 pub fn mcp_server_command() -> anyhow::Result<PathBuf> {
-    if !cfg!(target_os = "macos") {
-        return packaged_file(
-            &host_executable_path()?.with_file_name(helper_executable_name()),
-            "Cua Driver helper",
-        );
-    }
     let bundled_helper = helper_app_path()?;
     let helper = install_helper_app(&bundled_helper)?;
     let executable = helper
@@ -249,29 +228,14 @@ pub fn mcp_server_command() -> anyhow::Result<PathBuf> {
     Ok(helper.join("Contents").join("MacOS").join(executable))
 }
 
-fn helper_executable_name() -> &'static str {
-    if cfg!(windows) {
-        "michelle_computer_use.exe"
-    } else {
-        "michelle_computer_use"
-    }
-}
-
-fn resources_directory(executable: &Path, os: &str) -> anyhow::Result<PathBuf> {
+fn resources_directory(executable: &Path) -> anyhow::Result<PathBuf> {
     let directory = executable
         .parent()
         .ok_or_else(|| anyhow!("Michelle executable has no parent"))?;
-    Ok(match os {
-        "macos" => directory
-            .parent()
-            .ok_or_else(|| anyhow!("Michelle app bundle is malformed"))?
-            .join("Resources"),
-        "linux" if directory.file_name().is_some_and(|name| name == "bin") => directory
-            .parent()
-            .ok_or_else(|| anyhow!("Michelle installation is malformed"))?
-            .join("share/michelle"),
-        _ => directory.join("resources"),
-    })
+    Ok(directory
+        .parent()
+        .ok_or_else(|| anyhow!("Michelle app bundle is malformed"))?
+        .join("Resources"))
 }
 
 fn packaged_file(path: &Path, name: &str) -> anyhow::Result<PathBuf> {
@@ -286,21 +250,12 @@ fn packaged_file(path: &Path, name: &str) -> anyhow::Result<PathBuf> {
 
 pub fn js_repl_server_path() -> anyhow::Result<PathBuf> {
     let executable = host_executable_path()?;
-    let path = if cfg!(target_os = "macos") {
-        resources_directory(&executable, "macos")?.join("michelle_js_repl")
-    } else {
-        executable.with_file_name(if cfg!(windows) {
-            "michelle_js_repl.exe"
-        } else {
-            "michelle_js_repl"
-        })
-    };
+    let path = resources_directory(&executable)?.join("michelle_js_repl");
     packaged_file(&path, "Michelle JavaScript REPL")
 }
 
 pub fn pi_extension_path() -> anyhow::Result<PathBuf> {
-    let path = resources_directory(&host_executable_path()?, std::env::consts::OS)?
-        .join("computer-use/pi-extension.ts");
+    let path = resources_directory(&host_executable_path()?)?.join("computer-use/pi-extension.ts");
     packaged_file(&path, "Michelle Pi Computer Use extension")
 }
 
@@ -384,7 +339,7 @@ fn copy_directory(source: &Path, destination: &Path) -> anyhow::Result<()> {
 }
 
 pub fn skill_root_path() -> anyhow::Result<PathBuf> {
-    let path = resources_directory(&host_executable_path()?, std::env::consts::OS)?.join("skills");
+    let path = resources_directory(&host_executable_path()?)?.join("skills");
     packaged_file(
         &path.join("michelle-computer-use/SKILL.md"),
         "Michelle Computer Use skill",
@@ -407,30 +362,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn packaged_resources_follow_each_platform_layout() {
-        for (executable, os, resources) in [
-            (
-                "/Applications/Michelle.app/Contents/MacOS/Michelle",
-                "macos",
-                "/Applications/Michelle.app/Contents/Resources",
-            ),
-            (
-                "/opt/michelle/bin/michelle",
-                "linux",
-                "/opt/michelle/share/michelle",
-            ),
-            (
-                "/dev/michelle/target/debug/michelle",
-                "linux",
-                "/dev/michelle/target/debug/resources",
-            ),
-            ("/Michelle/michelle.exe", "windows", "/Michelle/resources"),
-        ] {
-            assert_eq!(
-                resources_directory(Path::new(executable), os).unwrap(),
-                PathBuf::from(resources)
-            );
-        }
+    fn packaged_resources_follow_the_app_bundle_layout() {
+        let executable = Path::new("/Applications/Michelle.app/Contents/MacOS/Michelle");
+        assert_eq!(
+            resources_directory(executable).unwrap(),
+            Path::new("/Applications/Michelle.app/Contents/Resources")
+        );
     }
 
     #[test]

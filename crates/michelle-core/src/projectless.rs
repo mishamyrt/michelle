@@ -354,7 +354,6 @@ mod tests {
         fs::remove_dir_all(&root).ok();
     }
 
-    #[cfg(unix)]
     #[test]
     fn refuses_a_symlinked_workspace_root() {
         use std::os::unix::fs::symlink;

@@ -7,7 +7,6 @@ use uuid::Uuid;
 
 use super::*;
 
-#[cfg(unix)]
 #[test]
 fn compact_uses_native_rpc_and_reports_progress_and_errors() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -128,7 +127,6 @@ fn compact_uses_native_rpc_and_reports_progress_and_errors() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn fork_releases_its_writer_before_a_new_driver_sends_a_message() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -829,7 +827,6 @@ fn computer_use_process_registry_accepts_only_pid_files() {
     fs::remove_dir_all(directory).unwrap();
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn computer_use_cleanup_verifies_the_registered_executable() {
     let current = fs::canonicalize(std::env::current_exe().unwrap()).unwrap();

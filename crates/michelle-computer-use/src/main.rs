@@ -1,5 +1,4 @@
-//! Portable Windows/Linux host for the in-process Cua Driver SDK.
-//! macOS uses the same ABI from its signed Launch Services Swift host.
+//! Command-line host for testing the macOS Cua Driver SDK.
 
 mod sdk;
 
@@ -19,10 +18,7 @@ fn main() -> Result<()> {
     let executable = std::env::current_exe()?;
     let directory = executable.parent().context("helper has no directory")?;
     let mode = std::env::args().nth(1);
-    // macOS uses the Swift AppKit host; this portable entrypoint only enables
-    // native overlay threads on Windows/Linux. Diagnostics never open an overlay.
-    let cursor = mode.as_deref() == Some("mcp") && !cfg!(target_os = "macos");
-    let mut driver = sdk::Driver::load(&directory.join(library_name()), cursor)?;
+    let mut driver = sdk::Driver::load(&directory.join("libcua_driver_sdk.dylib"))?;
     match mode.as_deref() {
         Some("mcp") => serve(&driver)?,
         // Diagnostic entrypoint used by packaging checks; no capture or input.
@@ -30,16 +26,6 @@ fn main() -> Result<()> {
         _ => bail!("expected mcp or list-tools"),
     }
     driver.shutdown()
-}
-
-fn library_name() -> &'static str {
-    if cfg!(target_os = "windows") {
-        "cua_driver_sdk.dll"
-    } else if cfg!(target_os = "macos") {
-        "libcua_driver_sdk.dylib"
-    } else {
-        "libcua_driver_sdk.so"
-    }
 }
 
 fn serve(driver: &sdk::Driver) -> Result<()> {
@@ -69,7 +55,7 @@ fn serve(driver: &sdk::Driver) -> Result<()> {
             }
             input_disconnected.store(true, Ordering::Release);
         })?;
-    let cancelled = || disconnected.load(Ordering::Acquire) || registration.cancelled();
+    let cancelled = || disconnected.load(Ordering::Acquire);
     let mut output = io::stdout().lock();
     while !cancelled() {
         let line = match rx.recv_timeout(Duration::from_millis(50)) {
@@ -149,12 +135,6 @@ impl Registration {
         Ok(registration)
     }
 
-    fn cancelled(&self) -> bool {
-        self.directory
-            .as_ref()
-            .is_some_and(|directory| directory.join(format!("cancel-{}", self.pid)).exists())
-    }
-
     fn publish_preview(&self, result: &Value) {
         let Some(directory) = &self.directory else {
             return;
@@ -164,7 +144,6 @@ impl Registration {
         };
         let id = preview["target"]["windowId"].as_u64().unwrap();
         let path = directory.join(format!("preview-{id}.json"));
-        // Windows cannot atomically rename over an existing file with std::fs.
         // The monitor ignores incomplete JSON and reads the completed revision.
         let _ = write_json_file(&path, &preview);
     }
@@ -174,7 +153,6 @@ impl Drop for Registration {
     fn drop(&mut self) {
         if let Some(directory) = &self.directory {
             let _ = fs::remove_file(directory.join(self.pid.to_string()));
-            let _ = fs::remove_file(directory.join(format!("cancel-{}", self.pid)));
         }
     }
 }
@@ -230,6 +208,6 @@ mod tests {
 
     #[test]
     fn missing_sdk_fails_without_searching_the_environment() {
-        assert!(sdk::Driver::load(Path::new("/nonexistent/michelle-cua-sdk"), false).is_err());
+        assert!(sdk::Driver::load(Path::new("/nonexistent/michelle-cua-sdk")).is_err());
     }
 }

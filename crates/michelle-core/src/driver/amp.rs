@@ -364,7 +364,6 @@ impl DriverControl for AmpDriver {
         // not retained after a cancel.
         let pid = self.active_pid.load(Ordering::Relaxed);
         if pid != 0 {
-            #[cfg(unix)]
             {
                 let _ = Command::new("/bin/kill")
                     .args(["-INT", &pid.to_string()])

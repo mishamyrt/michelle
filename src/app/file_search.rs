@@ -903,10 +903,7 @@ impl Michelle {
                 .child(find_toggle(
                     "find-toggle-case",
                     "textformat",
-                    tr!(
-                        "find.match_case",
-                        shortcut = crate::platform::primary_shortcut("⌥⌘C", "Ctrl+Alt+C")
-                    ),
+                    tr!("find.match_case", shortcut = "⌥⌘C"),
                     search.case_sensitive,
                     theme,
                     cx.listener(|this, _, _, cx| {
@@ -916,10 +913,7 @@ impl Michelle {
                 .child(find_toggle(
                     "find-toggle-word",
                     "textformat.abc",
-                    tr!(
-                        "find.match_whole_word",
-                        shortcut = crate::platform::primary_shortcut("⌥⌘W", "Ctrl+Alt+W")
-                    ),
+                    tr!("find.match_whole_word", shortcut = "⌥⌘W"),
                     search.whole_word,
                     theme,
                     cx.listener(|this, _, _, cx| {
@@ -929,10 +923,7 @@ impl Michelle {
                 .child(find_toggle(
                     "find-toggle-regex",
                     "asterisk",
-                    tr!(
-                        "find.use_regex",
-                        shortcut = crate::platform::primary_shortcut("⌥⌘R", "Ctrl+Alt+R")
-                    ),
+                    tr!("find.use_regex", shortcut = "⌥⌘R"),
                     search.use_regex,
                     theme,
                     cx.listener(|this, _, _, cx| {
@@ -1010,10 +1001,7 @@ impl Michelle {
                 .child(find_bar_button(
                     "replace-all",
                     "arrow.triangle.2.circlepath",
-                    tr!(
-                        "find.replace_all",
-                        shortcut = crate::platform::primary_shortcut("⌥⌘Enter", "Ctrl+Alt+Enter")
-                    ),
+                    tr!("find.replace_all", shortcut = "⌥⌘Enter"),
                     has_matches,
                     theme,
                     cx.listener(|this, _, _, cx| this.file_search_replace_all(cx)),

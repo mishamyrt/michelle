@@ -199,9 +199,6 @@ pub fn run() {
             let clock_format = cx
                 .background_executor()
                 .spawn(async { crate::platform::system_clock_format() });
-            // Linux uses this for Wayland app_id/X11 WM_CLASS and notification
-            // attribution. Other platforms also benefit from one stable
-            // process identity.
             cx.set_app_identity(APP_ID, APP_NAME);
             crate::assets::register_fonts(cx).expect("failed to register bundled fonts");
             crate::ui::text_field::init_keys(cx);
@@ -256,11 +253,7 @@ pub fn run() {
                 // conventional VS Code bindings. The primary shortcut + G cycles matches from
                 // the editor without moving focus to the bar.
                 KeyBinding::new("secondary-f", OpenFind, Some("Michelle")),
-                // The text input's macOS-style Ctrl-F caret binding is more
-                // specific than Michelle's root context. Reassert the platform
-                // primary shortcut for inputs inside this window so Ctrl-F
-                // remains find-in-page on Linux/Windows while Cmd-F keeps the
-                // native behavior on macOS.
+                // Give Find explicit precedence inside Michelle’s text inputs.
                 KeyBinding::new("secondary-f", OpenFind, Some("Michelle > TextInput")),
                 KeyBinding::new("secondary-alt-f", OpenFindReplace, Some("Michelle")),
                 KeyBinding::new("secondary-g", FindNext, Some("Michelle")),
@@ -287,17 +280,6 @@ pub fn run() {
 
             cx.on_action(|_: &Quit, cx| cx.quit());
 
-            // Unlike AppKit, Linux has no Dock activation path that can
-            // restore a hidden last window. Follow Zed's GPUI precedent and
-            // terminate when the final window closes.
-            #[cfg(not(target_os = "macos"))]
-            cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
-                    cx.quit();
-                }
-            })
-            .detach();
-
             cx.spawn(async move |cx| {
                 system_icons.await.expect("failed to load system icons");
                 let clock_format = clock_format.await;
@@ -309,28 +291,15 @@ pub fn run() {
                             WindowOptions {
                                 titlebar: Some(TitlebarOptions {
                                     title: Some(APP_NAME.into()),
-                                    // Windows creates the window without `WS_CAPTION`
-                                    // either way; asking for the transparent titlebar
-                                    // is what extends the client area over the frame
-                                    // so Michelle's own header can host the caption
-                                    // buttons and drag region.
-                                    appears_transparent: cfg!(any(
-                                        target_os = "macos",
-                                        target_os = "windows"
-                                    )),
-                                    traffic_light_position: cfg!(target_os = "macos")
-                                        .then(|| point(px(19.0), px(19.0))),
+                                    appears_transparent: true,
+                                    traffic_light_position: Some(point(px(19.0), px(19.0))),
                                 }),
                                 // Michelle moves its custom macOS titlebar explicitly. Keep
                                 // the NSWindow movable so native controls and Window-menu
                                 // tiling remain enabled.
                                 is_movable: true,
-                                app_owns_titlebar_drag: cfg!(target_os = "macos"),
-                                window_background: if cfg!(target_os = "macos") {
-                                    WindowBackgroundAppearance::Blurred
-                                } else {
-                                    WindowBackgroundAppearance::Opaque
-                                },
+                                app_owns_titlebar_drag: true,
+                                window_background: WindowBackgroundAppearance::Blurred,
                                 app_id: Some(APP_ID.to_owned()),
                                 window_bounds: Some(window_bounds),
                                 display_id,
@@ -382,8 +351,6 @@ pub fn run() {
                         .ok();
 
                     set_app_menus(cx);
-                    // A Linux handoff retains the previous prefix until this freshly
-                    // relaunched build has successfully opened its main window.
                 });
             })
             .detach();

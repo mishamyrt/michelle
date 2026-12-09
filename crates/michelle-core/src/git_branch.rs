@@ -9,9 +9,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-#[cfg(unix)]
 use std::ffi::OsString;
-#[cfg(unix)]
 use std::os::unix::ffi::OsStringExt as _;
 
 use anyhow::{Context as _, anyhow, bail};
@@ -25,7 +23,7 @@ pub use michelle_protocol::git::{BranchEntry, BranchSnapshot};
 /// Inspect local branches and which worktree, if any, currently owns each.
 /// `Ok(None)` means `cwd` is not inside a Git repository.
 pub fn inspect(cwd: &Path) -> anyhow::Result<Option<BranchSnapshot>> {
-    let repository_output = crate::command_env::plain_command("git")
+    let repository_output = std::process::Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
         .current_dir(cwd)
         .output()
@@ -117,7 +115,7 @@ pub fn inspect(cwd: &Path) -> anyhow::Result<Option<BranchSnapshot>> {
 }
 
 fn worktree_line_counts(cwd: &Path) -> (u64, u64) {
-    let tracked = crate::command_env::plain_command("git")
+    let tracked = std::process::Command::new("git")
         .args(["diff", "--numstat", "HEAD", "--"])
         .current_dir(cwd)
         .output()
@@ -153,7 +151,7 @@ fn numstat_line_counts(output: &[u8]) -> (u64, u64) {
 /// source that opens when it is clicked. Bounds keep generated trees from
 /// turning a background metadata refresh into unbounded work.
 fn untracked_line_additions(repository: &Path) -> u64 {
-    let Ok(output) = crate::command_env::plain_command("git")
+    let Ok(output) = std::process::Command::new("git")
         .args([
             "ls-files",
             "--others",
@@ -225,18 +223,12 @@ fn untracked_text_line_count(path: &Path, maximum_bytes: u64) -> (u64, u64) {
     (newline_count.saturating_add(trailing_line), bytes_read)
 }
 
-#[cfg(unix)]
 fn path_from_git_bytes(path: &[u8]) -> PathBuf {
     PathBuf::from(OsString::from_vec(path.to_vec()))
 }
 
-#[cfg(not(unix))]
-fn path_from_git_bytes(path: &[u8]) -> PathBuf {
-    PathBuf::from(String::from_utf8_lossy(path).into_owned())
-}
-
 pub fn checkout(cwd: &Path, branch: &str) -> anyhow::Result<BranchSnapshot> {
-    let output = crate::command_env::plain_command("git")
+    let output = std::process::Command::new("git")
         .args(["switch", "--"])
         .arg(branch)
         .current_dir(cwd)
@@ -253,7 +245,7 @@ pub fn create_and_checkout(cwd: &Path, branch: &str) -> anyhow::Result<BranchSna
     if branch.is_empty() {
         bail!("enter a branch name");
     }
-    let validation = crate::command_env::plain_command("git")
+    let validation = std::process::Command::new("git")
         .args(["check-ref-format", "--branch"])
         .arg(branch)
         .current_dir(cwd)
@@ -262,7 +254,7 @@ pub fn create_and_checkout(cwd: &Path, branch: &str) -> anyhow::Result<BranchSna
     if !validation.status.success() {
         bail!("{}", command_error(&validation));
     }
-    let output = crate::command_env::plain_command("git")
+    let output = std::process::Command::new("git")
         .args(["switch", "-c"])
         .arg(branch)
         .current_dir(cwd)
@@ -275,7 +267,7 @@ pub fn create_and_checkout(cwd: &Path, branch: &str) -> anyhow::Result<BranchSna
 }
 
 fn git_stdout(cwd: &Path, args: &[&str]) -> anyhow::Result<String> {
-    let output = crate::command_env::plain_command("git")
+    let output = std::process::Command::new("git")
         .args(args)
         .current_dir(cwd)
         .output()
@@ -287,7 +279,7 @@ fn git_stdout(cwd: &Path, args: &[&str]) -> anyhow::Result<String> {
 }
 
 fn optional_stdout(cwd: &Path, args: &[&str]) -> anyhow::Result<Option<String>> {
-    let output = crate::command_env::plain_command("git")
+    let output = std::process::Command::new("git")
         .args(args)
         .current_dir(cwd)
         .output()
@@ -318,7 +310,7 @@ mod tests {
     use uuid::Uuid;
 
     fn run_git(cwd: &Path, args: &[&str]) {
-        let output = crate::command_env::plain_command("git")
+        let output = std::process::Command::new("git")
             .args(args)
             .current_dir(cwd)
             .output()

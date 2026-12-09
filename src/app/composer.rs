@@ -29,7 +29,7 @@ fn clamp_computer_use_preview_position(
     size: gpui::Size<Pixels>,
     window: &Window,
 ) -> gpui::Point<Pixels> {
-    let inset = window.client_inset().unwrap_or_default() + px(8.0);
+    let inset = px(8.0);
     let viewport = window.viewport_size();
     point(
         position

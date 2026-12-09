@@ -1055,7 +1055,6 @@ fn retryable_error(error: &(dyn std::error::Error + 'static)) -> bool {
         ) {
             return true;
         }
-        #[cfg(unix)]
         if error.raw_os_error() == Some(libc::EAGAIN)
             || error.raw_os_error() == Some(libc::EWOULDBLOCK)
         {
@@ -1087,17 +1086,12 @@ fn write_json<S: io::Read + io::Write, T: serde::Serialize>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use crate::daemon::MichelleBackend;
-    #[cfg(unix)]
     use crate::model::Project;
     use crate::model::{AgentSession, ProviderKind};
-    #[cfg(unix)]
     use crate::persistence::StateStore;
-    #[cfg(unix)]
     use crate::settings::DaemonSettingsStore;
     use crate::{DaemonSettings, WireDriverStartOptions};
-    #[cfg(unix)]
     use base64::Engine as _;
     use crossbeam_channel::{RecvTimeoutError, bounded};
     use michelle_client::{DaemonClient, DaemonSupervisor};
@@ -1308,7 +1302,6 @@ mod tests {
         server.join().unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn stale_projection_cannot_resurrect_a_removed_session() {
         let root = std::env::temp_dir().join(format!("michelle-remove-race-{}", Uuid::new_v4()));
@@ -1383,7 +1376,6 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn removing_a_project_deletes_history_without_touching_its_folder() {
         let root = std::env::temp_dir().join(format!("michelle-remove-project-{}", Uuid::new_v4()));
@@ -1848,7 +1840,6 @@ mod tests {
         second_server.join().unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn dropping_an_idle_terminal_does_not_wait_for_output() {
         let root = std::env::temp_dir().join(format!("michelle-terminal-{}", Uuid::new_v4()));
@@ -1875,13 +1866,11 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn websocket_terminal_round_trip_streams_input_and_output() {
         websocket_terminal_round_trip(false);
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn terminal_pager_displays_utf8_without_an_inherited_locale() {
         const PROBE: &str = "MICHELLE_TERMINAL_LOCALE_PROBE";
@@ -1964,20 +1953,17 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn websocket_terminal_close_does_not_wait_for_a_shell_ignoring_hangup() {
         websocket_terminal_round_trip(true);
     }
 
-    #[cfg(unix)]
     fn terminal_test_shell(script: &str) -> alacritty_terminal::tty::Shell {
         // Do not load the developer's or CI runner's login files, prompt
         // plugins, or terminal capability queries in a transport test.
         alacritty_terminal::tty::Shell::new("/bin/sh".into(), vec!["-c".into(), script.into()])
     }
 
-    #[cfg(unix)]
     fn websocket_terminal_round_trip(ignore_hangup: bool) {
         let root = std::env::temp_dir().join(format!("michelle-terminal-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
@@ -2075,7 +2061,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     fn terminal_output_until(events: &Receiver<SequencedEvent>, marker: &[u8]) -> Vec<u8> {
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         let mut output = Vec::new();

@@ -402,12 +402,6 @@ computer_use.allow_apps:
   en: Let Michelle use apps
 computer_use.availability:
   en: Computer Use is available with Codex, OpenCode, Grok, and Pi
-computer_use.desktop_access:
-  en: Desktop access
-computer_use.windows_access_description:
-  en: Control apps in your current Windows desktop session. Windows may restrict access to elevated apps and secure desktops.
-computer_use.linux_access_description:
-  en: Control apps in your current Linux desktop session. Capture and input support depend on your compositor and accessibility services.
 computer_use.screen_recording:
   en: Screen Recording
 computer_use.screen_recording_description:

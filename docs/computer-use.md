@@ -81,7 +81,7 @@ metadata during packaging and writes the complete API reference into the
 bundled skill. Bump the source revision, version, and ABI bindings together.
 Include `resources/computer-use/CUA-LICENSE`.
 
-The portable host can run `list-tools` as a diagnostic without capturing or
+The command-line test host can run `list-tools` as a diagnostic without capturing or
 operating the desktop. The protocol smoke test uses only tool discovery,
 configuration reads, a request missing required arguments, a synthetic image,
 and REPL reset/reconnect:

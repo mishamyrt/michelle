@@ -121,10 +121,7 @@ function typeScript(
   return "unknown";
 }
 
-export function renderCuaApi(
-  catalog: CuaCatalog,
-  platform = process.platform,
-): string {
+export function renderCuaApi(catalog: CuaCatalog): string {
   const lines = [
     "## API surface",
     "",
@@ -138,7 +135,7 @@ export function renderCuaApi(
     "};",
     "",
     "declare const cua: {",
-    `  readonly platform: ${JSON.stringify(platform === "darwin" ? "macos" : platform)};`,
+    '  readonly platform: "macos";',
   ];
   for (const tool of catalog.tools) {
     if (tool.name === "bring_to_front") continue;
@@ -156,13 +153,12 @@ export function renderCuaApi(
 export function renderCuaSkill(
   source: string,
   catalog: CuaCatalog,
-  platform = process.platform,
 ): string {
   const start = source.indexOf(begin);
   const finish = source.indexOf(end, start);
   if (start < 0 || finish < 0)
     throw new Error("Computer Use skill is missing its native API section");
-  return `${source.slice(0, start)}${begin}\n${renderCuaApi(catalog, platform)}${source.slice(finish)}`;
+  return `${source.slice(0, start)}${begin}\n${renderCuaApi(catalog)}${source.slice(finish)}`;
 }
 
 export async function writeCuaSkill(

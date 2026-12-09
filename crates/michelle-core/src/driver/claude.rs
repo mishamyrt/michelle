@@ -14,12 +14,9 @@
 //! from `claude --help`.
 
 use std::collections::{HashMap, HashSet};
-#[cfg(unix)]
 use std::fs::File;
-#[cfg(unix)]
 use std::io::Read;
 use std::io::{BufRead, BufReader, Write};
-#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -647,14 +644,12 @@ impl Drop for ClaudeTaskOutputTails {
     }
 }
 
-#[cfg(unix)]
 const CLAUDE_TASK_OUTPUT_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Claude keeps live Bash output outside its JSON stream. The installed CLI
 /// writes it under `/tmp/claude-<uid>/<workspace>/<session>/tasks/<id>.output`;
 /// locate the workspace component instead of reproducing Claude's private cwd
 /// escaping rules.
-#[cfg(unix)]
 fn claude_task_output_path(session_id: &str, task_id: &str) -> Option<PathBuf> {
     // SAFETY: `geteuid` has no preconditions and does not retain pointers.
     let uid = unsafe { libc::geteuid() };
@@ -665,7 +660,6 @@ fn claude_task_output_path(session_id: &str, task_id: &str) -> Option<PathBuf> {
     )
 }
 
-#[cfg(unix)]
 fn claude_task_output_path_in(root: &Path, session_id: &str, task_id: &str) -> Option<PathBuf> {
     if task_id.is_empty()
         || task_id.contains('/')
@@ -689,7 +683,6 @@ fn claude_task_output_path_in(root: &Path, session_id: &str, task_id: &str) -> O
         .find(|path| path.is_file())
 }
 
-#[cfg(unix)]
 fn drain_utf8_output(bytes: &mut Vec<u8>, final_read: bool) -> Option<String> {
     if bytes.is_empty() {
         return None;
@@ -712,7 +705,6 @@ fn drain_utf8_output(bytes: &mut Vec<u8>, final_read: bool) -> Option<String> {
     }
 }
 
-#[cfg(unix)]
 fn stream_claude_task_output(
     path: PathBuf,
     key: BackgroundWorkKey,
@@ -753,7 +745,6 @@ fn stream_claude_task_output(
     }
 }
 
-#[cfg(unix)]
 fn stream_claude_task_output_when_ready(
     session_id: String,
     task_id: String,
@@ -776,7 +767,6 @@ fn stream_claude_task_output_when_ready(
     }
 }
 
-#[cfg(unix)]
 fn start_claude_task_output_tail(
     session_id: &str,
     item: &BackgroundWorkItem,
@@ -812,15 +802,6 @@ fn start_claude_task_output_tail(
     if spawned.is_ok() {
         state.task_output_tails.0.insert(task_id, stop);
     }
-}
-
-#[cfg(not(unix))]
-fn start_claude_task_output_tail(
-    _session_id: &str,
-    _item: &BackgroundWorkItem,
-    _events: &DriverEventSender,
-    _state: &mut ClaudeStreamState,
-) {
 }
 
 /// The context window of the model that served this turn, from the result
@@ -1790,7 +1771,6 @@ mod tests {
         )
     }
 
-    #[cfg(unix)]
     #[test]
     fn locates_claudes_native_task_output_across_workspace_slugs() {
         let root =
@@ -1814,7 +1794,6 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn live_task_output_preserves_split_utf8() {
         let bytes = "first 界".as_bytes();
@@ -1833,7 +1812,6 @@ mod tests {
         assert!(pending.is_empty());
     }
 
-    #[cfg(unix)]
     #[test]
     fn native_task_output_streams_before_completion() {
         let root =

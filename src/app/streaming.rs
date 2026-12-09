@@ -401,7 +401,6 @@ impl Michelle {
                         &task_notification_tag(session_id),
                         &title,
                         &tr!("session.turn_waiting_background"),
-                        cx,
                     );
                 }
             }
@@ -729,7 +728,6 @@ impl Michelle {
                         &task_notification_tag(session_id),
                         &title,
                         &body,
-                        cx,
                     );
                 }
             }

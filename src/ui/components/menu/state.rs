@@ -140,7 +140,6 @@ impl ContextMenuHandle {
             return false;
         }
 
-        #[cfg(target_os = "macos")]
         if super::native::show(
             &items,
             super::native::MenuPosition::Context(position, _pointer),

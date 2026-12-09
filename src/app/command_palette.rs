@@ -34,12 +34,12 @@ actions!(
 struct OpenRecentTask(usize);
 
 const SEARCH_CONTEXT: &str = "CommandPalette > TextInput";
-const RECENT_TASK_SHORTCUTS: [(&str, &str, &str); MAX_RECENT_TASKS] = [
-    ("secondary-1", "⌘1", "Ctrl+1"),
-    ("secondary-2", "⌘2", "Ctrl+2"),
-    ("secondary-3", "⌘3", "Ctrl+3"),
-    ("secondary-4", "⌘4", "Ctrl+4"),
-    ("secondary-5", "⌘5", "Ctrl+5"),
+const RECENT_TASK_SHORTCUTS: [(&str, &str); MAX_RECENT_TASKS] = [
+    ("secondary-1", "⌘1"),
+    ("secondary-2", "⌘2"),
+    ("secondary-3", "⌘3"),
+    ("secondary-4", "⌘4"),
+    ("secondary-5", "⌘5"),
 ];
 const MAX_TASK_RESULTS: usize = 12;
 const MAX_RESUME_RESULTS: usize = 30;
@@ -82,7 +82,7 @@ pub fn init(cx: &mut App) {
         RECENT_TASK_SHORTCUTS
             .iter()
             .enumerate()
-            .map(|(slot, &(key, _, _))| {
+            .map(|(slot, &(key, _))| {
                 KeyBinding::new(key, OpenRecentTask(slot), Some("CommandPalette"))
             }),
     );
@@ -781,7 +781,7 @@ impl Michelle {
                 PaletteSection::Commands,
                 tr!("command_palette.new_task"),
                 "pencil",
-                Some(crate::platform::primary_shortcut("⌘N", "Ctrl+N")),
+                Some("⌘N"),
                 PaletteAction::NewTask,
                 "new task session chat conversation start",
                 next(),
@@ -799,7 +799,7 @@ impl Michelle {
                 PaletteSection::Commands,
                 tr!("command_palette.open_project"),
                 "folder",
-                Some(crate::platform::primary_shortcut("⌘O", "Ctrl+O")),
+                Some("⌘O"),
                 PaletteAction::OpenProject,
                 "open add folder project workspace repository repo",
                 next(),
@@ -814,7 +814,7 @@ impl Michelle {
                 PaletteSection::Commands,
                 tr!("command_palette.choose_model"),
                 "cpu",
-                Some(crate::platform::primary_shortcut("⌘/", "Ctrl+/")),
+                Some("⌘/"),
                 PaletteAction::ChooseModel,
                 "choose change select model provider agent",
                 next(),
@@ -826,7 +826,7 @@ impl Michelle {
                 PaletteSection::Commands,
                 tr!("command_palette.model_reasoning"),
                 "brain",
-                Some(crate::platform::primary_shortcut("⌥⌘/", "Ctrl+Alt+/")),
+                Some("⌥⌘/"),
                 PaletteAction::ModelTraits,
                 "model reasoning thinking effort settings service tier context window",
                 next(),
@@ -837,7 +837,7 @@ impl Michelle {
             PaletteSection::Commands,
             tr!("menu.focus_composer"),
             "pencil",
-            Some(crate::platform::primary_shortcut("⌘L", "Ctrl+L")),
+            Some("⌘L"),
             PaletteAction::FocusComposer,
             "focus composer prompt input message",
             next(),
@@ -846,7 +846,7 @@ impl Michelle {
             PaletteSection::Commands,
             tr!("menu.open_terminal"),
             "terminal",
-            Some(crate::platform::primary_shortcut("⌃`", "Ctrl+`")),
+            Some("⌃`"),
             PaletteAction::OpenTerminal,
             "open focus new terminal shell console tab",
             next(),
@@ -869,7 +869,7 @@ impl Michelle {
                 PaletteSection::Commands,
                 tr!("menu.toggle_usage_panel"),
                 "command",
-                Some(crate::platform::primary_shortcut("⌘U", "Ctrl+U")),
+                Some("⌘U"),
                 PaletteAction::ToggleUsage,
                 "toggle usage limits rate quota panel",
                 next(),
@@ -893,7 +893,7 @@ impl Michelle {
                     "command_palette.show_sidebar"
                 }),
                 "sidebar.left",
-                Some(crate::platform::primary_shortcut("⌘B", "Ctrl+B")),
+                Some("⌘B"),
                 PaletteAction::ToggleSidebar,
                 "toggle show hide left sidebar history tasks",
                 next(),
@@ -906,7 +906,7 @@ impl Michelle {
                     "command_palette.show_right_panel"
                 }),
                 "sidebar.right",
-                Some(crate::platform::primary_shortcut("⇧⌘B", "Ctrl+Shift+B")),
+                Some("⇧⌘B"),
                 PaletteAction::ToggleRightPanel,
                 "toggle show hide right panel files diff terminal",
                 next(),
@@ -964,8 +964,7 @@ impl Michelle {
                 PaletteSection::Settings,
                 crate::i18n::translate(label_key),
                 icon,
-                (page == SettingsPage::General)
-                    .then_some(crate::platform::primary_shortcut("⌘,", "Ctrl+,")),
+                (page == SettingsPage::General).then_some("⌘,"),
                 PaletteAction::OpenSettings(page),
                 keywords,
                 next(),
@@ -1267,9 +1266,9 @@ impl Michelle {
                     .command_palette_task_items(recent_tasks)
                     .into_iter()
                     .map(|mut item| {
-                        let (_, macos, other) = RECENT_TASK_SHORTCUTS[item.order];
+                        let (_, shortcut) = RECENT_TASK_SHORTCUTS[item.order];
                         item.section = PaletteSection::RecentTasks;
-                        item.shortcut = Some(crate::platform::primary_shortcut(macos, other));
+                        item.shortcut = Some(shortcut);
                         item.content_match = None;
                         item
                     });

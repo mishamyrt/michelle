@@ -333,7 +333,6 @@ fn a_row_kill_without_a_current_layout_stops_at_the_hard_break(cx: &mut TestAppC
     });
 }
 
-#[cfg(target_os = "macos")]
 #[gpui::test]
 fn ctrl_a_stops_at_the_paragraph_start_while_alt_up_keeps_stepping(cx: &mut TestAppContext) {
     // "first" 0..5, break at 5, "second" 6..12.
@@ -357,7 +356,6 @@ fn ctrl_a_stops_at_the_paragraph_start_while_alt_up_keeps_stepping(cx: &mut Test
     cx.read_entity(&input, |input, _| assert_eq!(input.cursor(), 18));
 }
 
-#[cfg(target_os = "macos")]
 #[gpui::test]
 fn the_emacs_line_chords_reach_the_paragraph_ends_across_a_soft_wrap(cx: &mut TestAppContext) {
     let text = "one two three four five six seven eight nine ten\nlast";

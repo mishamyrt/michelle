@@ -1126,7 +1126,6 @@ mod tests {
     /// OpenCode 1's `serve` ignores `--service` and would start a foreground
     /// server that never registers. The binary is refused before `serve` ever
     /// runs, so nothing is left behind.
-    #[cfg(unix)]
     #[test]
     fn an_opencode_one_binary_never_reaches_serve() {
         use std::os::unix::fs::PermissionsExt as _;

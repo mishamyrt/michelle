@@ -201,9 +201,6 @@ providers.checked_minutes_ago: "Проверено %{count} мин назад"
 providers.checked_hours_ago: "Проверено %{count} ч назад"
 computer_use.allow_apps: Разрешить Michelle управлять приложениями
 computer_use.availability: Управление компьютером доступно с Codex, OpenCode, Grok и Pi
-computer_use.desktop_access: Доступ к рабочему столу
-computer_use.windows_access_description: Управление приложениями в текущей сессии Windows. Windows может ограничивать доступ к приложениям с повышенными правами и защищённым рабочим столам.
-computer_use.linux_access_description: Управление приложениями в текущей сессии Linux. Захват экрана и ввод зависят от композитора и служб доступности.
 computer_use.screen_recording: Запись экрана
 computer_use.screen_recording_description: Захватывается только окно одобренного приложения
 computer_use.accessibility: Универсальный доступ

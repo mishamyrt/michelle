@@ -22,11 +22,6 @@ fn resolves_to_dark(preference: ThemePreference, system_appearance: WindowAppear
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn system_color_scheme_changed(cx: &App) -> bool {
-    resolves_to_dark(ThemePreference::System, cx.window_appearance()) != Theme::current(cx).is_dark
-}
-
 fn native_override(preference: ThemePreference) -> Option<bool> {
     match preference {
         ThemePreference::System => None,
@@ -170,18 +165,12 @@ pub fn apply_theme_preference(
         crate::platform::configure_sidebar_material(window, theme.is_dark, theme.sidebar);
         window.refresh();
     };
-    #[cfg(target_os = "macos")]
     crate::platform::theme_transition::apply(
         window,
         cx,
         (animate && target_dark != Theme::current(cx).is_dark).then_some(target_dark),
         apply,
     );
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = animate;
-        apply(window, cx);
-    }
 }
 
 #[cfg(test)]

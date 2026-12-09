@@ -19,9 +19,6 @@ const revision = "1b50c02e2d34734f64d2d22f54eb76cc97b4a663";
 const version = "0.28.0";
 
 export async function prepareCuaHost(): Promise<string> {
-  if (process.platform !== "darwin") {
-    throw new Error("Computer Use builds require macOS.");
-  }
   const extension = await readFile(
     join(root, "resources/computer-use/cua-host.rs"),
     "utf8",

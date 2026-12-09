@@ -21,6 +21,4 @@ tungstenite = { version = "0.30", default-features = false, features = [
 url = "2"
 uuid = { version = "1.29", features = ["v4", "serde"] }
 michelle-protocol = { path = "../michelle-protocol" }
-
-[target.'cfg(unix)'.dependencies]
 libc = "0.2"

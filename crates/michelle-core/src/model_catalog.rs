@@ -1594,7 +1594,6 @@ fn deduplicate(models: Vec<ProviderModel>) -> Vec<ProviderModel> {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     fn write_fake_model_cli(name: &str, contents: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt as _;
 
@@ -1781,7 +1780,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn discovers_claude_models_from_sessionless_initialization() {
         let binary = write_fake_model_cli(
@@ -2311,7 +2309,6 @@ printf '%s\n' '{"type":"control_response","response":{"request_id":"michelle-ini
         assert!(models[1].reasoning_efforts.is_empty());
     }
 
-    #[cfg(unix)]
     #[test]
     fn pi_rpc_discovery_keeps_model_provider_extensions_enabled() {
         let binary = write_fake_model_cli(

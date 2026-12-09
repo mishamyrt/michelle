@@ -25,10 +25,7 @@ impl Michelle {
         prompt: bool,
         cx: &mut Context<Self>,
     ) {
-        if !cfg!(target_os = "macos")
-            || !crate::computer_use::is_available()
-            || self.settings.permissions.request_pending
-        {
+        if !crate::computer_use::is_available() || self.settings.permissions.request_pending {
             return;
         }
         self.settings.permissions.request_pending = true;

@@ -217,16 +217,10 @@ impl Michelle {
         region: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        // Windows drags from the hit test, not from a mouse-move handler:
-        // `DefWindowProc` moves the window once the region reports itself as
-        // caption, and performs the user's configured double-click action.
-        #[cfg(target_os = "windows")]
-        let region = region.window_control_area(gpui::WindowControlArea::Drag);
-
         region
             .on_click(|event, window, _| {
                 if event.click_count() == 2 {
-                    crate::platform::titlebar_double_click(window);
+                    window.titlebar_double_click();
                 }
             })
             .on_mouse_down_out(cx.listener(|this, _, _, _| {
@@ -283,25 +277,24 @@ impl Michelle {
 
     pub(super) fn glass_circle(
         &self,
-        _id: ToolbarControl,
-        _symbol: &str,
-        _label: SharedString,
-        _activate: impl Fn(&mut Window, &mut App) + 'static,
-        _window: &Window,
-        _cx: &App,
+        id: ToolbarControl,
+        symbol: &str,
+        label: SharedString,
+        activate: impl Fn(&mut Window, &mut App) + 'static,
+        window: &Window,
+        cx: &App,
     ) -> Option<Stateful<Div>> {
-        #[cfg(target_os = "macos")]
         {
             let toolbar = self.shell_ui.glass_toolbar.as_ref()?;
-            if !toolbar.is_allowed(_id) {
+            if !toolbar.is_allowed(id) {
                 return None;
             }
-            let control = toolbar.control(_id, _symbol, _window, _cx)?;
-            let activate: crate::platform::glass_button::Activation = Rc::new(_activate);
-            let accent = Theme::current(_cx).accent;
+            let control = toolbar.control(id, symbol, window, cx)?;
+            let activate: crate::platform::glass_button::Activation = Rc::new(activate);
+            let accent = Theme::current(cx).accent;
             Some(
                 div()
-                    .id(_symbol.to_owned())
+                    .id(symbol.to_owned())
                     .flex_none()
                     .size(px(38.0))
                     .rounded_full()
@@ -314,7 +307,7 @@ impl Michelle {
                                 control.place(
                                     bounds,
                                     window.content_mask().bounds,
-                                    &_label,
+                                    &label,
                                     activate.clone(),
                                 );
                             },
@@ -324,8 +317,6 @@ impl Michelle {
                     ),
             )
         }
-        #[cfg(not(target_os = "macos"))]
-        None
     }
 
     fn render_toolbar_control(
@@ -458,12 +449,8 @@ impl Michelle {
                                 .rounded_full()
                                 .bg(theme.warning)
                                 .tooltip(|window, cx| {
-                                    Tooltip::new(tr!(
-                                        "files.unsaved_changes",
-                                        shortcut =
-                                            crate::platform::primary_shortcut("⌘S", "Ctrl+S")
-                                    ))
-                                    .build(window, cx)
+                                    Tooltip::new(tr!("files.unsaved_changes", shortcut = "⌘S"))
+                                        .build(window, cx)
                                 }),
                         )
                     })
@@ -783,7 +770,6 @@ impl Michelle {
             })
     }
 
-    #[cfg(target_os = "macos")]
     pub(super) fn glass_editor_available(&self) -> bool {
         !self.daemon.is_remote()
             && self.toolbar_workspace_path().is_some()
@@ -835,17 +821,13 @@ impl Michelle {
         let handle = self.menu_handle(OPEN_IN_MENU_ID, cx);
         let focus = self.transcript_control_focus("header-open-in", cx);
 
-        #[cfg(target_os = "macos")]
         let glass = self.shell_ui.glass_toolbar.as_ref().and_then(|toolbar| {
             toolbar
                 .is_allowed(ToolbarControl::Editor)
                 .then(|| toolbar.control(ToolbarControl::Editor, "ellipsis", _window, cx))
                 .flatten()
         });
-        #[cfg(target_os = "macos")]
         let is_native = glass.is_some();
-        #[cfg(not(target_os = "macos"))]
-        let is_native = false;
         let open_label: SharedString = tr!("open_in.open", app = preferred_label).into();
         let choose_label: SharedString = tr!("open_in.choose").into();
         let primary_path = path.clone();
@@ -904,7 +886,6 @@ impl Michelle {
             },
         );
 
-        #[cfg(target_os = "macos")]
         if let Some(glass) = glass {
             use crate::platform::glass_button::Activation;
             let entity = cx.entity().downgrade();

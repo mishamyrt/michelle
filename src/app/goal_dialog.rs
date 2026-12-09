@@ -282,21 +282,20 @@ impl Michelle {
                     .child(tr!("goal.replace_notice")),
             );
         }
-        let save = ActionRow::new("goal-dialog-save", save_label)
-            .track_focus(&dialog.save_focus)
-            .primary()
-            .icon("checkmark")
-            .disabled(!can_save)
-            .trailing(
-                KeyHint::new(crate::platform::primary_shortcut("⌘↩", "Ctrl+Enter"))
-                    .bg(gpui::transparent_black())
-                    .text_color(if can_save {
+        let save =
+            ActionRow::new("goal-dialog-save", save_label)
+                .track_focus(&dialog.save_focus)
+                .primary()
+                .icon("checkmark")
+                .disabled(!can_save)
+                .trailing(KeyHint::new("⌘↩").bg(gpui::transparent_black()).text_color(
+                    if can_save {
                         gpui::white()
                     } else {
                         theme.text_secondary
-                    }),
-            )
-            .on_activation(cx, |this, window, cx| this.confirm_goal_dialog(window, cx));
+                    },
+                ))
+                .on_activation(cx, |this, window, cx| this.confirm_goal_dialog(window, cx));
         let mut actions_column = div().p(px(16.0)).flex().flex_col().gap(px(6.0)).child(save);
         if let Some((status, label, icon_path)) = status_action {
             actions_column = actions_column.child(

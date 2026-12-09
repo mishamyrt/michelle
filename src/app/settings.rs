@@ -1239,7 +1239,7 @@ impl Michelle {
                             }),
                     ),
             )
-            .when(enabled && cfg!(target_os = "macos"), |surface| {
+            .when(enabled, |surface| {
                 let permissions = &self.settings.permissions.snapshot;
                 let pending = self.settings.permissions.request_pending;
                 let recheck = Button::form(
@@ -1281,17 +1281,6 @@ impl Michelle {
             .w_full()
             .gap(px(12.0))
             .child(access)
-            .when(enabled && !cfg!(target_os = "macos"), |column| {
-                column.child(Surface::new().px(px(20.0)).py(px(14.0)).child(
-                    Section::new(tr!("computer_use.desktop_access")).description(
-                        if cfg!(target_os = "windows") {
-                            tr!("computer_use.windows_access_description")
-                        } else {
-                            tr!("computer_use.linux_access_description")
-                        },
-                    ),
-                ))
-            })
             .when(!grants.is_empty(), |column| {
                 column.child(
                     Surface::new()
@@ -1314,16 +1303,12 @@ impl Michelle {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let region = div().id(id);
-        // Windows drags from the hit test rather than a mouse-move handler.
-        #[cfg(target_os = "windows")]
-        let region = region.window_control_area(gpui::WindowControlArea::Drag);
-
         region
             .h(px(TOOLBAR_HEIGHT))
             .flex_none()
             .on_click(|event, window, _| {
                 if event.click_count() == 2 {
-                    crate::platform::titlebar_double_click(window);
+                    window.titlebar_double_click();
                 }
             })
             .on_mouse_down_out(cx.listener(|this, _, _, _| {

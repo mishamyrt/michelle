@@ -191,7 +191,7 @@ impl Michelle {
         .disabled(!can_commit)
         .loading(commit_active)
         .trailing(
-            KeyHint::new(crate::platform::primary_shortcut("⌘↩", "Ctrl+Enter"))
+            KeyHint::new("⌘↩")
                 .bg(gpui::transparent_black())
                 .text_color(if can_commit {
                     gpui::white()

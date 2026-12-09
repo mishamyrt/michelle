@@ -592,7 +592,7 @@ fn create_kernel(
         |ctx| -> anyhow::Result<(Persistent<Function<'static>>, Persistent<Function<'static>>)> {
             let globals = ctx.globals();
 
-            globals.set("__michelleComputerPlatform", std::env::consts::OS)?;
+            globals.set("__michelleComputerPlatform", "macos")?;
             let cua_bridge = bridge.clone();
             let cua_deadline = deadline.clone();
             globals.set(
@@ -932,17 +932,8 @@ impl RequestWatchdog {
                 if completion.recv_timeout(remaining).is_ok() {
                     return false;
                 }
-                #[cfg(unix)]
                 unsafe {
                     libc::kill(pid as i32, libc::SIGTERM);
-                }
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
-                    let _ = Command::new("taskkill")
-                        .args(["/PID", &pid.to_string(), "/T", "/F"])
-                        .creation_flags(0x0800_0000)
-                        .status();
                 }
                 true
             })?;
@@ -994,17 +985,6 @@ impl HelperConnection {
                     &config.process_directory,
                 )
                 .current_dir(&config.cwd);
-        }
-        #[cfg(target_os = "linux")]
-        if std::env::var_os("WAYLAND_DISPLAY").is_some()
-            && std::env::var_os("CUA_DRIVER_RS_ENABLE_WAYLAND").is_none()
-        {
-            helper.env("CUA_DRIVER_RS_ENABLE_WAYLAND", "1");
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            helper.creation_flags(0x0800_0000);
         }
         let mut child = helper
             .arg("mcp")

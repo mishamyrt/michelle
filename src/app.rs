@@ -79,10 +79,7 @@ use crate::{
     ToggleUsagePanel,
 };
 
-#[cfg(target_os = "macos")]
 const TRAFFIC_LIGHT_CLEARANCE: f32 = 96.0;
-#[cfg(not(target_os = "macos"))]
-const TRAFFIC_LIGHT_CLEARANCE: f32 = 8.0;
 const CONTENT_MAX_WIDTH: f32 = 720.0;
 const DEFAULT_WORKSPACE_SIDEBAR_WIDTH: f32 = 430.0;
 const SIDEBAR_NAVIGATION_MIN_WIDTH: f32 = 164.0;
@@ -275,7 +272,6 @@ mod transcript_view;
 mod usage_meter;
 mod usage_page;
 use usage_page::UsageViewMode;
-mod window_chrome;
 
 pub use autocomplete::init as init_composer_autocomplete;
 use background_work::{
