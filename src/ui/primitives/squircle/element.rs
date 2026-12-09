@@ -133,7 +133,24 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement + Styled> E
                 shadow
             })
             .collect::<Vec<_>>();
-        window.paint_drop_shadows(bounds, radii, &shadows);
+        for shadow in shadows.iter().filter(|shadow| !shadow.inset) {
+            let spread = shadow.spread_radius;
+            if spread > px(0.0)
+                && shadow.blur_radius == px(0.0)
+                && shadow.offset == point(px(0.0), px(0.0))
+            {
+                // Grow the outer radii so the inner edge follows the control's squircle.
+                paint_border(
+                    window,
+                    bounds.dilate(spread),
+                    radii.map(|radius| *radius + spread),
+                    gpui::Edges::all(spread),
+                    shadow.color.into(),
+                );
+            } else {
+                window.paint_drop_shadows(bounds, radii, std::slice::from_ref(shadow));
+            }
+        }
         if let Some(background) = style.background.as_ref().and_then(|fill| fill.color()) {
             paint_fill(window, bounds, radii, background.opacity(opacity));
             #[cfg(test)]

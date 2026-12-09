@@ -64,8 +64,14 @@ pub struct Theme {
 }
 
 impl Theme {
-    pub fn sidebar_thread_selection(&self) -> Hsla {
-        Palette::light().colors.blue_deep
+    pub fn sidebar_thread_selection(&self, focused: bool) -> Hsla {
+        if focused {
+            Palette::light().colors.blue_deep
+        } else if self.is_dark {
+            white().opacity(0.16)
+        } else {
+            black().opacity(0.15)
+        }
     }
 
     pub fn light() -> Self {

@@ -564,7 +564,17 @@ impl Michelle {
             .activity_scroll_viewports
             .borrow_mut()
             .clear();
-        self.shell_ui.menus.borrow_mut().clear();
+        // The sidebar row uses its menu's trigger as its focus identity.
+        let selected_sidebar_key = self
+            .sessions
+            .activation
+            .pending
+            .map(|pending| pending.session_id)
+            .or(self.state.selected_session)
+            .map(sidebar::SidebarRow::session_key);
+        self.shell_ui.menus.borrow_mut().retain(|key, menu| {
+            selected_sidebar_key.as_deref() == Some(key.as_ref()) && !menu.is_open()
+        });
         self.transcript_ui.message_edit = None;
         self.hide_toast();
         self.transcript_ui.navigation_rail_reset_generation.set(

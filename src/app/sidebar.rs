@@ -20,6 +20,7 @@ mod threads;
 pub(super) struct SidebarUi {
     pub(in crate::app) scope: SidebarScope,
     pub(in crate::app) thread_list: ListState,
+    pub(in crate::app) thread_list_focus: FocusHandle,
     pub(in crate::app) thread_scrollbar: Rc<ScrollbarState>,
     pub(in crate::app) thread_row_cache: RefCell<Vec<SidebarRow>>,
     pub(in crate::app) onboarding_add_project_focus: FocusHandle,
@@ -162,7 +163,7 @@ impl SidebarRow {
         )
     }
 
-    fn session_key(self, id: Uuid) -> String {
+    pub(super) fn session_key(id: Uuid) -> String {
         format!("session-{id}")
     }
 }
@@ -486,7 +487,7 @@ impl Render for SidebarDrag {
             SidebarRow::Session(_) => self
                 .michelle
                 .update(cx, |this, cx| {
-                    this.render_sidebar_session_item(self.row, false, false, cx)
+                    this.render_sidebar_session_item(self.row, false, false, window, cx)
                 })
                 .unwrap_or_else(|_| div().into_any_element()),
             SidebarRow::Collection(id) => self
@@ -741,7 +742,7 @@ impl Michelle {
                 .or_insert_with(|| cx.focus_handle())
                 .clone(),
             SidebarRow::Session(id) => self
-                .menu_handle(row.session_key(id), cx)
+                .menu_handle(SidebarRow::session_key(id), cx)
                 .trigger_focus_handle()
                 .clone(),
             SidebarRow::TopSpacer | SidebarRow::GroupSpacer => return,
@@ -896,22 +897,21 @@ impl Michelle {
                 this.commit_sidebar_drag(drag, window, cx);
             }))
             .child(
-                div().px(px(SIDEBAR_HORIZONTAL_PADDING)).size_full().child(
-                    list(
-                        self.sidebar_ui.list_state.clone(),
-                        move |index, window, cx| {
-                            entity
-                                .upgrade()
-                                .map(|entity| {
-                                    entity.update(cx, |this, cx| {
-                                        this.sidebar_row(index, &rows, window, cx)
-                                    })
+                list(
+                    self.sidebar_ui.list_state.clone(),
+                    move |index, window, cx| {
+                        div()
+                            .w_full()
+                            .px(px(SIDEBAR_HORIZONTAL_PADDING))
+                            .children(entity.upgrade().map(|entity| {
+                                entity.update(cx, |this, cx| {
+                                    this.sidebar_row(index, &rows, window, cx)
                                 })
-                                .unwrap_or_else(|| div().into_any_element())
-                        },
-                    )
-                    .size_full(),
-                ),
+                            }))
+                            .into_any_element()
+                    },
+                )
+                .size_full(),
             )
             .child(scrollbar::vertical(
                 &self.sidebar_ui.list_state,
@@ -1112,7 +1112,7 @@ impl Michelle {
                         .get(index + 1)
                         .and_then(|next| next.session_id())
                         .is_some_and(|next| !is_selected(next));
-                self.render_sidebar_session_item(*row, true, show_separator, cx)
+                self.render_sidebar_session_item(*row, true, show_separator, window, cx)
             }
             SidebarRow::GroupSpacer => div()
                 .w_full()

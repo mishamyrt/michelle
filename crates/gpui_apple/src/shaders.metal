@@ -549,6 +549,13 @@ fragment float4 shadow_fragment(ShadowFragmentInput input [[stage_in]],
     float element_distance = quad_sdf(input.position.xy, shadow.element_bounds,
                                       shadow.element_corner_radii);
     alpha *= saturate(0.5 - element_distance);
+  } else if (shadow.blur_radius == 0. &&
+             shadow.bounds.size.width > shadow.element_bounds.size.width &&
+             shadow.bounds.size.height > shadow.element_bounds.size.height) {
+    // Keep sharp spread shadows outside transparent controls as well.
+    float element_distance = quad_sdf(input.position.xy, shadow.element_bounds,
+                                      shadow.element_corner_radii);
+    alpha *= saturate(0.5 + element_distance);
   }
 
   return input.color * float4(1., 1., 1., alpha);

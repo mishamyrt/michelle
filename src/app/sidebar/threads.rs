@@ -1,5 +1,6 @@
 use super::*;
 use crate::platform::ClockFormat;
+use crate::ui::sidebar::SIDEBAR_FOCUS_RING_WIDTH;
 use crate::ui::squircle::SquircleExt;
 use crate::ui::toolbar::ToolbarButton;
 use chrono::{FixedOffset, NaiveDate, TimeZone};
@@ -517,25 +518,30 @@ impl Michelle {
             .child(
                 div()
                     .id("sidebar-thread-list")
+                    .track_focus(&self.sidebar_ui.thread_list_focus)
+                    .tab_index(0)
+                    .tab_stop(false)
                     .relative()
                     .flex_1()
                     .min_h_0()
                     .when(count > 0, |body| {
                         body.child(
-                            div().size_full().px(px(8.0)).child(
-                                list(
-                                    self.sidebar_ui.thread_list.clone(),
-                                    move |index, window, cx| {
-                                        let Some(entity) = entity.upgrade() else {
-                                            return div().into_any_element();
-                                        };
-                                        entity.update(cx, |this, cx| {
-                                            this.sidebar_row(index, &rows, window, cx)
-                                        })
-                                    },
-                                )
-                                .size_full(),
-                            ),
+                            list(
+                                self.sidebar_ui.thread_list.clone(),
+                                move |index, window, cx| {
+                                    div()
+                                        .w_full()
+                                        .px(px(8.0))
+                                        .children(entity.upgrade().map(|entity| {
+                                            entity.update(cx, |this, cx| {
+                                                this.sidebar_row(index, &rows, window, cx)
+                                            })
+                                        }))
+                                        .into_any_element()
+                                },
+                            )
+                            .size_full()
+                            .py(px(SIDEBAR_FOCUS_RING_WIDTH)),
                         )
                         .child(scrollbar::vertical(
                             &self.sidebar_ui.thread_list,
@@ -555,6 +561,7 @@ impl Michelle {
         sidebar_row: SidebarRow,
         interactive: bool,
         show_separator: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let row_padding = px(6.0);
@@ -564,7 +571,7 @@ impl Michelle {
         let Some(session_id) = sidebar_row.session_id() else {
             return div().into_any_element();
         };
-        let session_key = sidebar_row.session_key(session_id);
+        let session_key = SidebarRow::session_key(session_id);
         let Some(session) = self.sidebar_thread_session(session_id) else {
             return div().into_any_element();
         };
@@ -601,8 +608,18 @@ impl Michelle {
         let rename_input = (interactive && self.sidebar_ui.rename_row == Some(sidebar_row))
             .then(|| self.sidebar_ui.rename_input.clone());
         let renaming = rename_input.is_some();
-        let title_color = if selected { gpui::white() } else { theme.text };
-        let detail_color = if selected {
+        let active_selection = selected
+            && window.is_window_active()
+            && self
+                .sidebar_ui
+                .thread_list_focus
+                .contains_focused(window, cx);
+        let title_color = if active_selection {
+            gpui::white()
+        } else {
+            theme.text
+        };
+        let detail_color = if active_selection {
             gpui::white().opacity(0.9)
         } else {
             theme.text_secondary
@@ -643,7 +660,7 @@ impl Michelle {
         let michelle = cx.entity().downgrade();
         let keyboard_menu = menu.clone();
         let unseen = self.notifications.unseen_completions.contains(&session_id);
-        let status_color = if selected {
+        let status_color = if active_selection {
             title_color
         } else {
             status_color(&theme, session.status)
@@ -703,7 +720,7 @@ impl Michelle {
             .px(row_padding)
             .rounded(px(8.0))
             .squircle()
-            .when(selected, |row| row.bg(theme.sidebar_thread_selection()))
+            .when(selected, |row| row.bg(theme.sidebar_thread_selection(active_selection)))
             .child(
                 div()
                     .flex_1()
@@ -745,7 +762,7 @@ impl Michelle {
                     .tab_index(0)
                     .tab_stop(true)
                     .focus_visible(|style| {
-                        style.shadow(vec![sidebar_focus_ring(if selected {
+                        style.shadow(vec![sidebar_focus_ring(if active_selection {
                             title_color
                         } else {
                             theme.accent

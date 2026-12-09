@@ -17,15 +17,15 @@ pub const SIDEBAR_ITEM_GAP: f32 = 1.0;
 pub const SIDEBAR_HORIZONTAL_PADDING: f32 = 10.0;
 pub const SIDEBAR_TOP_PADDING: f32 = 6.0;
 pub const SIDEBAR_SECTION_HEADER_HEIGHT: f32 = 16.0;
+pub(crate) const SIDEBAR_FOCUS_RING_WIDTH: f32 = 3.0;
 const ITEM_PADDING: f32 = 8.0;
 const INDENT_STEP: f32 = 9.0;
 const DISCLOSURE_WIDTH: f32 = 12.0;
 
-// An inset ring keeps focused rows at their measured size.
+// The outer ring leaves the row's measured bounds intact.
 pub(crate) fn sidebar_focus_ring(color: Hsla) -> BoxShadow {
-    BoxShadow::new(px(0.0), px(0.0), color.opacity(0.5))
-        .spread_radius(px(2.0))
-        .inset()
+    BoxShadow::new(px(0.0), px(0.0), color.opacity(0.55))
+        .spread_radius(px(SIDEBAR_FOCUS_RING_WIDTH))
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
