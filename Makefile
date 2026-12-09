@@ -12,7 +12,7 @@ publish:
 	@git add Makefile Cargo.toml Cargo.lock
 	@git commit -m "chore: release ${VERSION} 🔥"
 	@git tag "v${VERSION}"
-	@git-cliff -o CHANGELOG.md
+	@git-cliff --offline -o CHANGELOG.md
 	@git tag -d "v${VERSION}"
 	@git add CHANGELOG.md
 	@git commit --amend --no-edit
