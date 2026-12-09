@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::ui::{ActivationExt, EmptyState, IconButton};
+use crate::ui::{ActivationExt, EmptyState, IconButton, sidebar::sidebar_focus_ring};
 
 pub(super) mod annotations;
 pub(super) mod files;
@@ -1673,7 +1673,7 @@ impl Michelle {
             .flex_col()
             .items_start()
             .cursor_default()
-            .focus_visible(|style| style.border_color(theme.accent))
+            .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
             .hover(|element| element.bg(theme.raised).border_color(theme.text_ghost))
             .active(|element| element.bg(theme.overlay_strong))
             .child(icon(icon_path, 18.0, theme.text_secondary))
@@ -1896,7 +1896,7 @@ impl Michelle {
             .track_focus(&focus)
             .size(px(26.0))
             .rounded(px(7.0))
-            .focus_visible(|style| style.border_1().border_color(theme.accent))
+            .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
             .hover(|style| style.bg(theme.overlay))
             .tooltip(label)
             .on_activation(cx, |this, _, cx| this.toggle_markdown_preview(cx))
@@ -2403,7 +2403,7 @@ impl Michelle {
             .track_focus(&refresh_focus)
             .size(px(28.0))
             .rounded(px(7.0))
-            .focus_visible(|style| style.border_1().border_color(theme.accent))
+            .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
             .hover(|style| style.bg(theme.overlay))
             .tooltip(tr!("diff.refresh"))
             .on_activation(cx, |this, _, cx| this.refresh_right_panel_diff(cx));
@@ -2667,7 +2667,9 @@ impl Michelle {
                         label
                             .tab_index(0)
                             .cursor_default()
-                            .focus_visible(|style| style.border_1().border_color(theme.accent))
+                            .focus_visible(|style| {
+                                style.shadow(vec![sidebar_focus_ring(theme.accent)])
+                            })
                             .hover(|style| {
                                 style
                                     .bg(theme.overlay_strong)
@@ -2831,7 +2833,7 @@ impl Michelle {
             .when(border_bottom, |button| {
                 button.border_b_1().border_color(theme.border)
             })
-            .focus_visible(|style| style.border_1().border_color(theme.accent))
+            .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
             .hover(|style| style.bg(theme.overlay_strong))
             .active(|style| style.bg(theme.overlay))
             .tooltip(Tooltip::text(tooltip))
@@ -2908,7 +2910,7 @@ impl Michelle {
                     .flex_1()
                     .min_h_0()
                     .relative()
-                    .focus_visible(|style| style.border_1().border_color(theme.accent))
+                    .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                         this.right_panel_diff_tree_key_down(event, window, cx)
                     }))

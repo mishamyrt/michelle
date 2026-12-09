@@ -48,13 +48,21 @@ impl ControlState {
         active: StyleRefinement,
     ) -> Stateful<Div> {
         let mut focus = self.focus_visible.map(|style| *style).unwrap_or_default();
-        // The inset ring is mandatory, even with a caller's focus shadow.
+        // Keep the default ring unless the caller supplied an inset outline.
         // shortcut: GPUI applies hover/active shadows after focus; preserve the ring there until state priority is controllable.
-        focus.box_shadow.get_or_insert_default().push(
-            BoxShadow::new(px(0.0), px(0.0), theme.accent)
-                .spread_radius(px(1.0))
-                .inset(),
-        );
+        let shadows = focus.box_shadow.get_or_insert_default();
+        if !shadows.iter().any(|shadow| {
+            shadow.inset
+                && shadow.spread_radius > px(0.0)
+                && shadow.blur_radius == px(0.0)
+                && shadow.offset == gpui::point(px(0.0), px(0.0))
+        }) {
+            shadows.push(
+                BoxShadow::new(px(0.0), px(0.0), theme.accent)
+                    .spread_radius(px(1.0))
+                    .inset(),
+            );
+        }
         element = element.focus_visible(|_| focus);
         if self.disabled {
             element.opacity(0.55)

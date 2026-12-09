@@ -6,7 +6,7 @@ use crate::ui::{
     sidebar::{
         SIDEBAR_HORIZONTAL_PADDING, SIDEBAR_ITEM_GAP, SIDEBAR_ITEM_HEIGHT,
         SIDEBAR_SECTION_HEADER_HEIGHT, SIDEBAR_TOP_PADDING, SidebarDisclosure, SidebarItemProps,
-        sidebar_item, sidebar_section_header,
+        sidebar_focus_ring, sidebar_item, sidebar_section_header,
     },
 };
 
@@ -82,13 +82,6 @@ impl SidebarGroup {
             Self::Projectless => "projectless".into(),
         }
     }
-}
-
-// Paint the focus ring without changing the row's layout or measured height.
-fn focus_ring(color: Hsla) -> gpui::BoxShadow {
-    gpui::BoxShadow::new(px(0.0), px(0.0), color)
-        .spread_radius(px(1.0))
-        .inset()
 }
 
 /// Height of a session item plus the separation reserved beneath it in the
@@ -944,7 +937,7 @@ impl Michelle {
             .tab_index(0)
             .tab_group()
             .tab_stop(true)
-            .focus_visible(|style| style.shadow(vec![focus_ring(theme.accent)]))
+            .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
                 if keyboard_menu.trigger_focus_handle().is_focused(window)
                     && ((event.keystroke.key == "f10" && event.keystroke.modifiers.shift)
@@ -1237,7 +1230,7 @@ impl Michelle {
             .relative()
             .rounded(px(8.0))
             .cursor_default()
-            .focus_visible(|style| style.shadow(vec![focus_ring(theme.accent)]))
+            .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
             .children(
                 self.sidebar_header_task_counts(row, true)
                     .map(|counts| render_sidebar_task_counts(counts, &theme)),
@@ -1355,7 +1348,7 @@ impl Michelle {
                     .track_focus(menu.trigger_focus_handle())
                     .tab_index(0)
                     .tab_stop(true)
-                    .focus_visible(|style| style.shadow(vec![focus_ring(theme.accent)]))
+                    .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                         if this.sidebar_navigation_key_down(
                             SidebarRow::Collection(SidebarCollection::Projects),
@@ -1470,7 +1463,7 @@ impl Michelle {
                 .tab_index(0)
                 .tab_group()
                 .tab_stop(true)
-                .focus_visible(|style| style.shadow(vec![focus_ring(theme.accent)]))
+                .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
                 // GPUI emits a click on Enter/Space release; handle activation only here.
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.set_sidebar_scope(SidebarScope::Folder(id), cx);
@@ -1567,7 +1560,8 @@ impl Michelle {
             .flex_1()
             .min_w_0()
             .border_1()
-            .border_color(theme.accent)
+            .border_color(transparent_black())
+            .shadow(vec![sidebar_focus_ring(theme.accent)])
             .line_height(px(SIDEBAR_COLLECTION_HEADER_HEIGHT - 2.0))
             .rounded(px(4.0))
             .bg(theme.inset)
@@ -1786,7 +1780,9 @@ impl Michelle {
                             .button_style(ButtonStyle::Primary)
                             .track_focus(&self.sidebar_ui.onboarding_add_project_focus)
                             .tab_index(0)
-                            .focus_visible(|style| style.shadow(vec![focus_ring(theme.accent)]))
+                            .focus_visible(|style| {
+                                style.shadow(vec![sidebar_focus_ring(theme.accent)])
+                            })
                             .h(px(32.0))
                             .px(px(14.0))
                             .rounded_full()
@@ -1804,7 +1800,9 @@ impl Michelle {
                                 .icon(icon("xmark", 11.0, theme.text_tertiary))
                                 .track_focus(&self.sidebar_ui.onboarding_projectless_focus)
                                 .tab_index(1)
-                                .focus_visible(|style| style.shadow(vec![focus_ring(theme.accent)]))
+                                .focus_visible(|style| {
+                                    style.shadow(vec![sidebar_focus_ring(theme.accent)])
+                                })
                                 .h(px(30.0))
                                 .px(px(12.0))
                                 .rounded_full()

@@ -21,6 +21,13 @@ const ITEM_PADDING: f32 = 8.0;
 const INDENT_STEP: f32 = 9.0;
 const DISCLOSURE_WIDTH: f32 = 12.0;
 
+// An inset ring keeps focused rows at their measured size.
+pub(crate) fn sidebar_focus_ring(color: Hsla) -> BoxShadow {
+    BoxShadow::new(px(0.0), px(0.0), color.opacity(0.5))
+        .spread_radius(px(2.0))
+        .inset()
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SidebarDisclosure {
     #[default]
@@ -244,19 +251,11 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
             )
         })
         .focus_visible(|style| {
-            style.shadow(vec![
-                BoxShadow::new(
-                    px(0.0),
-                    px(0.0),
-                    if tiled_selection {
-                        white()
-                    } else {
-                        theme.accent
-                    },
-                )
-                .spread_radius(px(1.0))
-                .inset(),
-            ])
+            style.shadow(vec![sidebar_focus_ring(if tiled_selection {
+                white()
+            } else {
+                theme.accent
+            })])
         })
         .child(leading)
         .child(div().flex_1().min_w_0().truncate().child(content))

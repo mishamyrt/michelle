@@ -445,6 +445,7 @@ impl Michelle {
         ) {
             button
                 .track_focus(&compose_focus)
+                .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
                 .tab_index(0)
                 .tab_stop(true)
                 .on_activation(cx, compose)
@@ -453,6 +454,7 @@ impl Michelle {
             ToolbarButton::new("sidebar-compose", "square.and.pencil")
                 .circular()
                 .track_focus(&compose_focus)
+                .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
                 .tooltip(compose_label)
                 .on_activation(cx, compose)
                 .into_any_element()
@@ -618,7 +620,8 @@ impl Michelle {
                 .px(px(4.0))
                 .rounded(px(4.0))
                 .border_1()
-                .border_color(theme.accent)
+                .border_color(transparent_black())
+                .shadow(vec![sidebar_focus_ring(theme.accent)])
                 .bg(theme.inset)
                 .flex()
                 .items_center()
@@ -742,7 +745,7 @@ impl Michelle {
                     .tab_index(0)
                     .tab_stop(true)
                     .focus_visible(|style| {
-                        style.shadow(vec![focus_ring(if selected {
+                        style.shadow(vec![sidebar_focus_ring(if selected {
                             title_color
                         } else {
                             theme.accent
