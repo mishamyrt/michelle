@@ -1,12 +1,10 @@
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},
-    sync::mpsc::{self, Receiver, Sender, TryRecvError},
     time::{Duration, Instant},
 };
 
 use gpui::{App, Window};
-use gpui_apple::theme_transition::{SnapshotLoader, SnapshotRenderer};
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
@@ -18,8 +16,12 @@ use objc2_quartz_core::{
     CAMetalDisplayLink, CAMetalDisplayLinkDelegate, CAMetalDisplayLinkUpdate, CAMetalLayer,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use smol::channel::{self, Receiver, Sender};
 
-use super::theme_snapshot::SnapshotWindow;
+use super::{
+    theme_snapshot::SnapshotWindow,
+    theme_snapshot_renderer::{SnapshotLoader, SnapshotRenderer},
+};
 
 const DURATION: Duration = Duration::from_millis(650);
 // ScreenCaptureKit can take several hundred milliseconds during a system theme change.
@@ -133,7 +135,7 @@ pub(crate) fn apply(
 
 fn play(
     transition: Rc<ThemeTransition>,
-    presented: smol::channel::Receiver<()>,
+    presented: Receiver<()>,
     window: &Window,
     cx: &mut App,
     apply_theme: impl FnOnce(&mut Window, &mut App) + 'static,
@@ -158,10 +160,7 @@ fn play(
                             .animation
                             .borrow()
                             .as_ref()
-                            .is_some_and(|animation| {
-                                animation.matches_layer_size()
-                                    && animation.delegate.ivars().progress.borrow_mut().start()
-                            });
+                            .is_some_and(SnapshotAnimation::start);
                     if started {
                         finish_animation(transition.clone(), window);
                     } else {
@@ -209,8 +208,8 @@ impl SnapshotAnimation {
         renderer: SnapshotRenderer,
         overlay: SnapshotWindow,
         main_thread: MainThreadMarker,
-    ) -> (Self, smol::channel::Receiver<()>) {
-        let (ready, presented) = smol::channel::bounded(1);
+    ) -> (Self, Receiver<()>) {
+        let (ready, presented) = channel::bounded(1);
         let display_link =
             CAMetalDisplayLink::initWithMetalLayer(CAMetalDisplayLink::alloc(), renderer.layer());
         let delegate: Retained<SnapshotDisplayDelegate> = unsafe {
@@ -243,6 +242,14 @@ impl SnapshotAnimation {
     fn matches_layer_size(&self) -> bool {
         self.delegate.ivars().renderer.matches_layer_size()
     }
+
+    fn start(&self) -> bool {
+        if !self.matches_layer_size() {
+            return false;
+        }
+        self.delegate.ivars().progress.borrow_mut().started = Some(Instant::now());
+        true
+    }
 }
 
 impl Drop for SnapshotAnimation {
@@ -254,7 +261,7 @@ impl Drop for SnapshotAnimation {
 struct SnapshotFrames {
     renderer: SnapshotRenderer,
     progress: RefCell<SnapshotProgress>,
-    ready: smol::channel::Sender<()>,
+    ready: Sender<()>,
 }
 
 define_class!(
@@ -276,68 +283,44 @@ define_class!(
         ) {
             let frames = self.ivars();
             if frames.renderer.matches_layer_size() {
-                let mut progress = frames.progress.borrow_mut();
-                progress.frame(|progress, presented| {
-                    frames
-                        .renderer
-                        .present(&update.drawable(), progress, presented);
-                });
-                if matches!(*progress, SnapshotProgress::Presented) {
-                    let _ = frames.ready.try_send(());
-                }
+                frames.progress.borrow_mut().frame(
+                    Instant::now(),
+                    &frames.ready,
+                    |fraction, presented| {
+                        frames
+                            .renderer
+                            .present(&update.drawable(), fraction, presented);
+                    },
+                );
             }
         }
     }
 );
 
 #[derive(Default)]
-enum SnapshotProgress {
-    #[default]
-    NeedsFirstFrame,
-    AwaitingPresentation(Receiver<bool>),
-    Presented,
-    Running(Instant),
+struct SnapshotProgress {
+    started: Option<Instant>,
 }
 
 impl SnapshotProgress {
-    fn read_presentation(&mut self) {
-        if let Self::AwaitingPresentation(receiver) = self {
-            match receiver.try_recv() {
-                Ok(true) => *self = Self::Presented,
-                Err(TryRecvError::Empty) => (),
-                // The compositor can drop the first frame while the overlay appears.
-                Ok(false) | Err(TryRecvError::Disconnected) => *self = Self::NeedsFirstFrame,
-            }
-        }
-    }
-
-    fn frame(&mut self, render: impl FnOnce(f32, Option<Sender<bool>>)) {
-        self.read_presentation();
-        match self {
-            Self::NeedsFirstFrame => {
-                let (presented, result) = mpsc::channel();
-                *self = Self::AwaitingPresentation(result);
-                render(0.0, Some(presented));
-            }
-            Self::Running(started) => {
-                render(started.elapsed().div_duration_f32(DURATION).min(1.0), None)
-            }
-            Self::AwaitingPresentation(_) | Self::Presented => (),
-        }
-    }
-
-    fn start(&mut self) -> bool {
-        self.read_presentation();
-        if matches!(self, Self::Presented) {
-            *self = Self::Running(Instant::now());
-            true
-        } else {
-            false
+    fn frame(
+        &mut self,
+        now: Instant,
+        ready: &Sender<()>,
+        render: impl FnOnce(f32, Option<Sender<()>>),
+    ) {
+        if let Some(started) = self.started {
+            let progress = now.duration_since(started).div_duration_f32(DURATION);
+            render(progress.min(1.0), None);
+        } else if ready.is_empty() {
+            // Keep drawing the snapshot until a drawable is actually shown.
+            render(0.0, Some(ready.clone()));
         }
     }
 
     fn running(&self) -> bool {
-        matches!(self, Self::Running(started) if started.elapsed() < DURATION)
+        self.started
+            .is_some_and(|started| started.elapsed() < DURATION)
     }
 }
 
@@ -364,28 +347,34 @@ fn metal_layer(view: &NSView) -> Option<Retained<CAMetalLayer>> {
 
 #[cfg(test)]
 mod tests {
-    use super::SnapshotProgress;
+    use super::*;
 
     #[test]
-    fn theme_waits_for_a_presented_retry_after_the_first_frame_is_dropped() {
+    fn theme_retries_when_the_first_frame_never_reports_presentation() {
         let mut progress = SnapshotProgress::default();
-        assert!(!progress.start());
-        progress.frame(|fraction, presented| {
+        let now = Instant::now();
+        let (ready, presented) = channel::bounded(1);
+        let mut first = None;
+        progress.frame(now, &ready, |fraction, report| {
             assert_eq!(fraction, 0.0);
-            presented.unwrap().send(false).unwrap();
+            first = report;
         });
-        assert!(!progress.start());
-
-        let mut retry = None;
-        progress.frame(|fraction, presented| {
+        assert!(first.is_some());
+        assert!(presented.is_empty());
+        let retry = now + Duration::from_millis(16);
+        progress.frame(retry, &ready, |fraction, report| {
             assert_eq!(fraction, 0.0);
-            retry = presented;
+            report.unwrap().try_send(()).unwrap();
         });
-        assert!(!progress.start());
-        progress.frame(|_, _| panic!("the retry is still in flight"));
+        progress.frame(retry + Duration::from_millis(16), &ready, |_, _| {
+            panic!("the snapshot has been presented");
+        });
+        assert_eq!(presented.try_recv(), Ok(()));
 
-        retry.unwrap().send(true).unwrap();
-        assert!(progress.start());
-        assert!(!progress.start());
+        progress.started = Some(retry);
+        progress.frame(retry + DURATION / 2, &ready, |fraction, report| {
+            assert_eq!(fraction, 0.5);
+            assert!(report.is_none());
+        });
     }
 }

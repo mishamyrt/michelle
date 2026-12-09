@@ -1,5 +1,4 @@
 use block2::RcBlock;
-use gpui_apple::theme_transition::{CGImage, SnapshotLoader, WindowSnapshot};
 use objc2::{
     MainThreadMarker, MainThreadOnly, class, msg_send,
     rc::{Allocated, Retained},
@@ -8,9 +7,12 @@ use objc2::{
 use objc2_app_kit::{
     NSBackingStoreType, NSColor, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask,
 };
+use objc2_core_graphics::CGImage;
 use objc2_foundation::{NSArray, NSRect, NSSize};
 use objc2_quartz_core::CALayer;
 use smol::channel::{self, Receiver};
+
+use super::theme_snapshot_renderer::{SnapshotLoader, WindowSnapshot};
 
 #[link(name = "ScreenCaptureKit", kind = "framework")]
 unsafe extern "C" {}

@@ -4,6 +4,7 @@ pub(crate) mod glass_button;
 pub(crate) mod native_switch;
 pub(crate) mod system_appearance;
 mod theme_snapshot;
+mod theme_snapshot_renderer;
 pub(crate) mod theme_transition;
 
 fn appkit_frame(

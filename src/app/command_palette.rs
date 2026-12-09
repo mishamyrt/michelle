@@ -35,11 +35,11 @@ struct OpenRecentTask(usize);
 
 const SEARCH_CONTEXT: &str = "CommandPalette > TextInput";
 const RECENT_TASK_SHORTCUTS: [(&str, &str); MAX_RECENT_TASKS] = [
-    ("secondary-1", "⌘1"),
-    ("secondary-2", "⌘2"),
-    ("secondary-3", "⌘3"),
-    ("secondary-4", "⌘4"),
-    ("secondary-5", "⌘5"),
+    ("cmd-1", "⌘1"),
+    ("cmd-2", "⌘2"),
+    ("cmd-3", "⌘3"),
+    ("cmd-4", "⌘4"),
+    ("cmd-5", "⌘5"),
 ];
 const MAX_TASK_RESULTS: usize = 12;
 const MAX_RESUME_RESULTS: usize = 30;
@@ -2502,13 +2502,13 @@ mod tests {
                 scroll.set_offset(gpui::Point::default());
                 view.update(cx, |_, cx| cx.notify());
             });
-            cx.simulate_event(gpui::ScrollWheelEvent {
+            cx.simulate_event(gpui::ScrollEvent {
                 position: gpui::point(px(20.0), px(20.0)),
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-23.0))),
                 ..Default::default()
             });
             assert_eq!(scroll.offset().y, px(-23.0));
-            cx.simulate_event(gpui::ScrollWheelEvent {
+            cx.simulate_event(gpui::ScrollEvent {
                 position: gpui::point(px(20.0), px(20.0)),
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-10_000.0))),
                 ..Default::default()

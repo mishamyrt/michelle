@@ -53,8 +53,8 @@ const SIDEBAR_RENAME_FIELD_CONTEXT: &str = "SidebarRename > TextInput";
 /// Sidebar shortcuts, including Escape overrides for navigation and renaming.
 pub fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("secondary-shift-e", FocusSidebar, None),
-        KeyBinding::new("secondary-e", FocusSidebarProjects, None),
+        KeyBinding::new("cmd-shift-e", FocusSidebar, None),
+        KeyBinding::new("cmd-e", FocusSidebarProjects, None),
         KeyBinding::new("escape", DismissProjectRemoval, Some("RemoveProjectDialog")),
         KeyBinding::new(
             "escape",
@@ -937,7 +937,7 @@ impl Michelle {
             .tab_index(0)
             .tab_group()
             .tab_stop(true)
-            .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
+            .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent).inset()]))
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
                 if keyboard_menu.trigger_focus_handle().is_focused(window)
                     && ((event.keystroke.key == "f10" && event.keystroke.modifiers.shift)

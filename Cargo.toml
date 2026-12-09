@@ -4,11 +4,10 @@ version = "0.4.2"
 edition = "2024"
 description = "A fast, native macOS control plane for local coding agents"
 license = "GPL-3.0-only"
-rust-version = "1.98.1"
+rust-version = "1.100.0"
 
 [workspace]
 members = ["crates/michelle-client", "crates/michelle-core", "crates/michelle-daemon", "crates/michelle-protocol", "crates/michelle-computer-use"]
-exclude = ["crates/gpui_apple"]
 default-members = [
   ".",
   "crates/michelle-client",
@@ -26,10 +25,8 @@ base64 = "0.23"
 chrono = "0.4"
 crossbeam-channel = "0.5"
 dirs = "7.0"
-gpui = { git = "https://github.com/zed-industries/zed", rev = "c83abe7d0e060de08db386fbf86f7e95bfe6cb09", default-features = false, features = ["font-kit"] }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "c83abe7d0e060de08db386fbf86f7e95bfe6cb09", features = [
-  "font-kit",
-] }
+gpui = { version = "=0.3.0", default-features = false, features = ["font-kit"] }
+gpui_platform_macos = { version = "=0.3.0", default-features = false, features = ["font-kit"] }
 parking_lot = "0.13"
 rquickjs = "0.15.0"
 serde = { version = "1.0", features = ["derive", "rc"] }
@@ -60,7 +57,8 @@ nucleo-matcher = "0.3.1"
 
 libc = "0.2"
 block2 = "0.6"
-gpui_apple = { path = "crates/gpui_apple" }
+foreign-types = "0.5"
+metal = "0.33"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "std",
@@ -97,6 +95,8 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "objc2-core-graphics",
   "objc2-quartz-core",
 ] }
+objc2-core-foundation = { version = "0.3", default-features = false }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGColorSpace", "CGImage"] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
   "std",
   "NSArray",
@@ -141,7 +141,7 @@ raw-window-handle = "0.6"
 # happens instead of coalescing into the display link's next one — a panel
 # resize drew once per mouse-move event rather than once per displayed frame.
 [dev-dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "c83abe7d0e060de08db386fbf86f7e95bfe6cb09", default-features = false, features = [
+gpui = { version = "=0.3.0", default-features = false, features = [
   "test-support",
 ] }
 
@@ -162,6 +162,3 @@ opt-level = 2
 # is the crates.io release plus the future-incompatibility fix only.
 [patch.crates-io]
 block = { git = "https://github.com/Dicklesworthstone/rust-block", rev = "b39ae859d1ee8e8cb5eef6a516471f1578d26b96" }
-
-[patch."https://github.com/zed-industries/zed"]
-gpui_apple = { path = "crates/gpui_apple" }

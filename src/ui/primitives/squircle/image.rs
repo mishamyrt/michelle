@@ -6,7 +6,7 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 use gpui::{
     App, Asset, AssetLogger, Bounds, Corners, DevicePixels, Element, ElementId, GlobalElementId,
     Hitbox, Hsla, Image, ImageCacheError, ImageSource, Img, ImgResourceLoader, InspectorElementId,
-    InteractiveElement, Interactivity, IntoElement, LayoutId, ObjectFit, Pixels, RenderImage, Size,
+    InteractiveElement, Interactivity, LayoutId, ObjectFit, Pixels, RenderImage, Size,
     StatefulInteractiveElement, StyleRefinement, Styled, StyledImage, Window, img,
 };
 
@@ -16,13 +16,6 @@ pub struct SquircleImage {
     backdrop: Hsla,
     image_size: Rc<Cell<Option<Size<DevicePixels>>>>,
     object_fit: ObjectFit,
-}
-
-impl IntoElement for SquircleImage {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 /// The backdrop must be the opaque, uniform surface behind the image.
@@ -181,8 +174,8 @@ impl Element for SquircleImage {
 mod tests {
     use super::*;
     use gpui::{
-        Context, FocusHandle, Modifiers, MouseButton, ParentElement, Render, TestAppContext, div,
-        point, px, rgb,
+        Context, FocusHandle, IntoElement, Modifiers, MouseButton, ParentElement, Render,
+        TestAppContext, div, point, px, rgb,
     };
 
     struct Harness {

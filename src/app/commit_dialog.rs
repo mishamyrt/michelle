@@ -23,12 +23,8 @@ const DIALOG_INPUT_CONTEXT: &str = "CommitDialog > TextInput";
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new(
-            "secondary-enter",
-            ConfirmCommitDialog,
-            Some(DIALOG_INPUT_CONTEXT),
-        ),
-        KeyBinding::new("secondary-enter", ConfirmCommitDialog, Some(DIALOG_CONTEXT)),
+        KeyBinding::new("cmd-enter", ConfirmCommitDialog, Some(DIALOG_INPUT_CONTEXT)),
+        KeyBinding::new("cmd-enter", ConfirmCommitDialog, Some(DIALOG_CONTEXT)),
         KeyBinding::new("escape", DismissCommitDialog, Some(DIALOG_CONTEXT)),
     ]);
 }

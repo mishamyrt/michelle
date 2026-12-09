@@ -446,7 +446,7 @@ impl Michelle {
         ) {
             button
                 .track_focus(&compose_focus)
-                .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
+                .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent).inset()]))
                 .tab_index(0)
                 .tab_stop(true)
                 .on_activation(cx, compose)
@@ -455,7 +455,7 @@ impl Michelle {
             ToolbarButton::new("sidebar-compose", "square.and.pencil")
                 .circular()
                 .track_focus(&compose_focus)
-                .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
+                .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent).inset()]))
                 .tooltip(compose_label)
                 .on_activation(cx, compose)
                 .into_any_element()

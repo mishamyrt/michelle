@@ -31,12 +31,8 @@ const DIALOG_INPUT_CONTEXT: &str = "GoalDialog > TextInput";
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new(
-            "secondary-enter",
-            ConfirmGoalDialog,
-            Some(DIALOG_INPUT_CONTEXT),
-        ),
-        KeyBinding::new("secondary-enter", ConfirmGoalDialog, Some(DIALOG_CONTEXT)),
+        KeyBinding::new("cmd-enter", ConfirmGoalDialog, Some(DIALOG_INPUT_CONTEXT)),
+        KeyBinding::new("cmd-enter", ConfirmGoalDialog, Some(DIALOG_CONTEXT)),
         KeyBinding::new("escape", DismissGoalDialog, Some(DIALOG_CONTEXT)),
     ]);
 }

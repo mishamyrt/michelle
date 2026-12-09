@@ -263,11 +263,3 @@ impl Element for FloatingSurface {
         self.child.paint(window, cx);
     }
 }
-
-impl IntoElement for FloatingSurface {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}

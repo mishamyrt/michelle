@@ -24,9 +24,9 @@ use gpui::{
     App, AppContext, Bounds, ClipboardItem, Context, FocusHandle, Focusable, FontFallbacks,
     FontStyle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, Keystroke,
     Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollDelta, ScrollWheelEvent,
-    SharedString, StrikethroughStyle, Styled, StyledText, Subscription, Task, TextRun,
-    UnderlineStyle, Window, canvas, div, font, px,
+    MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString,
+    StrikethroughStyle, Styled, StyledText, Subscription, Task, TextRun, UnderlineStyle, Window,
+    canvas, div, font, px,
 };
 use parking_lot::Mutex;
 
@@ -42,12 +42,12 @@ const TERMINAL_FONT_SIZE: f32 = 15.5;
 
 #[inline]
 fn primary_modifier_pressed(modifiers: &Modifiers) -> bool {
-    modifiers.secondary()
+    modifiers.platform
 }
 
 #[inline]
 fn terminal_clipboard_modifier_pressed(modifiers: &Modifiers) -> bool {
-    modifiers.secondary() && !modifiers.control && !modifiers.alt
+    modifiers.platform && !modifiers.control && !modifiers.alt
 }
 const TERMINAL_PADDING_X: f32 = 10.0;
 const TERMINAL_PADDING_Y: f32 = 8.0;
@@ -994,12 +994,7 @@ impl TerminalView {
         cx.notify();
     }
 
-    fn on_scroll_wheel(
-        &mut self,
-        event: &ScrollWheelEvent,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = &self.session else {
             return;
         };
@@ -1340,7 +1335,7 @@ impl Render for TerminalView {
             )
             .child(grid)
             .on_key_down(cx.listener(Self::on_key_down))
-            .on_scroll_wheel(cx.listener(Self::on_scroll_wheel))
+            .on_scroll(cx.listener(Self::on_scroll))
     }
 }
 

@@ -189,7 +189,8 @@ pub fn run() {
     let daemon = crate::daemon::start_process()
         .unwrap_or_else(|error| panic!("failed to start Michelle daemon: {error:#}"));
     let assets = crate::assets::Assets::default();
-    gpui_platform::application()
+    let platform = gpui_platform_macos::MacPlatform::new(false);
+    Application::with_platform(std::rc::Rc::new(platform))
         .with_assets(assets.clone())
         .with_main_window_reopen()
         .run(move |cx: &mut App| {
@@ -216,19 +217,18 @@ pub fn run() {
             cx.on_action(|_: &About, _| crate::platform::show_about_panel());
 
             cx.bind_keys([
-                // `secondary` is Command on macOS and Control elsewhere.
-                KeyBinding::new("secondary-q", Quit, None),
-                KeyBinding::new("secondary-w", CloseWindow, None),
-                KeyBinding::new("secondary-n", NewSession, None),
-                KeyBinding::new("secondary-o", NewProject, None),
-                KeyBinding::new("secondary-alt-p", OpenProjectPicker, Some("Michelle")),
-                KeyBinding::new("secondary-,", OpenSettings, None),
-                KeyBinding::new("secondary-b", ToggleSidebar, None),
-                KeyBinding::new("secondary-shift-b", ToggleRightPanel, None),
-                KeyBinding::new("secondary-k", ToggleCommandPalette, None),
-                KeyBinding::new("secondary-alt-shift-f", ToggleFpsCounter, None),
-                KeyBinding::new("secondary-[", NavigateBack, Some("Michelle")),
-                KeyBinding::new("secondary-]", NavigateForward, Some("Michelle")),
+                KeyBinding::new("cmd-q", Quit, None),
+                KeyBinding::new("cmd-w", CloseWindow, None),
+                KeyBinding::new("cmd-n", NewSession, None),
+                KeyBinding::new("cmd-o", NewProject, None),
+                KeyBinding::new("cmd-alt-p", OpenProjectPicker, Some("Michelle")),
+                KeyBinding::new("cmd-,", OpenSettings, None),
+                KeyBinding::new("cmd-b", ToggleSidebar, None),
+                KeyBinding::new("cmd-shift-b", ToggleRightPanel, None),
+                KeyBinding::new("cmd-k", ToggleCommandPalette, None),
+                KeyBinding::new("cmd-alt-shift-f", ToggleFpsCounter, None),
+                KeyBinding::new("cmd-[", NavigateBack, Some("Michelle")),
+                KeyBinding::new("cmd-]", NavigateForward, Some("Michelle")),
                 KeyBinding::new("ctrl-tab", SwitchTaskForward, Some("Michelle")),
                 KeyBinding::new("ctrl-shift-tab", SwitchTaskBackward, Some("Michelle")),
                 KeyBinding::new("ctrl-escape", CancelTaskSwitch, Some("Michelle")),
@@ -241,40 +241,32 @@ pub fn run() {
                 KeyBinding::new("end", SelectLastTask, Some("TaskSwitcher")),
                 KeyBinding::new("enter", ConfirmTaskSwitch, Some("TaskSwitcher")),
                 KeyBinding::new("escape", CancelTaskSwitch, Some("TaskSwitcher")),
-                KeyBinding::new("secondary-l", FocusComposer, None),
+                KeyBinding::new("cmd-l", FocusComposer, None),
                 KeyBinding::new("ctrl-cmd-b", ToggleBranchPicker, Some("Michelle")),
-                KeyBinding::new("secondary-/", ToggleModelPicker, None),
-                KeyBinding::new("secondary-alt-/", ToggleModelTraits, None),
-                KeyBinding::new("secondary-u", ToggleUsagePanel, None),
-                KeyBinding::new("secondary-s", SaveFile, None),
+                KeyBinding::new("cmd-/", ToggleModelPicker, None),
+                KeyBinding::new("cmd-alt-/", ToggleModelTraits, None),
+                KeyBinding::new("cmd-u", ToggleUsagePanel, None),
+                KeyBinding::new("cmd-s", SaveFile, None),
                 KeyBinding::new("escape", CancelTurn, Some("Michelle")),
-                KeyBinding::new("secondary-c", CopySelection, Some("Michelle")),
+                KeyBinding::new("cmd-c", CopySelection, Some("Michelle")),
                 // Find and replace in the right panel's file editor, on the
                 // conventional VS Code bindings. The primary shortcut + G cycles matches from
                 // the editor without moving focus to the bar.
-                KeyBinding::new("secondary-f", OpenFind, Some("Michelle")),
+                KeyBinding::new("cmd-f", OpenFind, Some("Michelle")),
                 // Give Find explicit precedence inside Michelle’s text inputs.
-                KeyBinding::new("secondary-f", OpenFind, Some("Michelle > TextInput")),
-                KeyBinding::new("secondary-alt-f", OpenFindReplace, Some("Michelle")),
-                KeyBinding::new("secondary-g", FindNext, Some("Michelle")),
-                KeyBinding::new("secondary-shift-g", FindPrevious, Some("Michelle")),
+                KeyBinding::new("cmd-f", OpenFind, Some("Michelle > TextInput")),
+                KeyBinding::new("cmd-alt-f", OpenFindReplace, Some("Michelle")),
+                KeyBinding::new("cmd-g", FindNext, Some("Michelle")),
+                KeyBinding::new("cmd-shift-g", FindPrevious, Some("Michelle")),
                 // Scoped to the editor pane: escape closes the bar there and
                 // falls through to CancelTurn anywhere else.
                 KeyBinding::new("escape", CloseFind, Some("FileEditorPane")),
                 KeyBinding::new("escape", CloseFind, Some("FindBar")),
-                KeyBinding::new(
-                    "secondary-alt-c",
-                    ToggleFindCaseSensitive,
-                    Some("FileEditorPane"),
-                ),
-                KeyBinding::new(
-                    "secondary-alt-w",
-                    ToggleFindWholeWord,
-                    Some("FileEditorPane"),
-                ),
-                KeyBinding::new("secondary-alt-r", ToggleFindRegex, Some("FileEditorPane")),
+                KeyBinding::new("cmd-alt-c", ToggleFindCaseSensitive, Some("FileEditorPane")),
+                KeyBinding::new("cmd-alt-w", ToggleFindWholeWord, Some("FileEditorPane")),
+                KeyBinding::new("cmd-alt-r", ToggleFindRegex, Some("FileEditorPane")),
                 KeyBinding::new("shift-enter", FindPrevious, Some("FindBar")),
-                KeyBinding::new("secondary-alt-enter", ReplaceAllMatches, Some("FindBar")),
+                KeyBinding::new("cmd-alt-enter", ReplaceAllMatches, Some("FindBar")),
             ]);
             cx.bind_keys(terminal_key_bindings());
 
@@ -283,11 +275,11 @@ pub fn run() {
             cx.spawn(async move |cx| {
                 system_icons.await.expect("failed to load system icons");
                 let clock_format = clock_format.await;
-                cx.update(move |cx| {
-                    cx.set_global(clock_format);
-                    let (window_bounds, display_id) = restored_window_placement(cx);
-                    let window = cx
-                        .open_window(
+                let window = cx
+                    .update(move |cx| {
+                        cx.set_global(clock_format);
+                        let (window_bounds, display_id) = restored_window_placement(cx);
+                        cx.open_window(
                             WindowOptions {
                                 titlebar: Some(TitlebarOptions {
                                     title: Some(APP_NAME.into()),
@@ -317,8 +309,11 @@ pub fn run() {
                                 michelle
                             },
                         )
-                        .expect("failed to open Michelle window");
+                    })
+                    .await
+                    .expect("failed to open Michelle window");
 
+                cx.update(|cx| {
                     cx.on_system_notification_response({
                         let window = window;
                         move |response, cx| {
@@ -334,7 +329,7 @@ pub fn run() {
                                     cx.activate(true);
                                 })
                                 .ok();
-                            cx.dismiss_system_notification(&response.tag);
+                            cx.dismiss_system_notification(&response.tag).detach();
                         }
                     });
 

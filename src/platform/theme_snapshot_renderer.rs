@@ -1,9 +1,6 @@
 //! Metal rendering for Michelle's window snapshots.
 
-use std::{
-    sync::mpsc::Sender,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use block2::RcBlock;
 use foreign_types::ForeignType;
@@ -19,11 +16,12 @@ use objc2::{
     runtime::{AnyObject, ProtocolObject},
 };
 use objc2_core_foundation::CFRetained;
-use objc2_core_graphics::CGColorSpace;
+use objc2_core_graphics::{CGColorSpace, CGImage};
 use objc2_foundation::{NSDictionary, NSError, NSNumber, NSString};
 use objc2_quartz_core::{CALayer, CAMetalDrawable, CAMetalLayer};
+use smol::channel::Sender;
 
-pub use objc2_core_graphics::CGImage;
+const SHADERS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/theme_transition.metallib"));
 
 #[link(name = "MetalKit", kind = "framework")]
 unsafe extern "C" {
@@ -31,9 +29,9 @@ unsafe extern "C" {
 }
 
 #[derive(Clone)]
-pub struct SnapshotLoader(metal::Device);
+pub(super) struct SnapshotLoader(metal::Device);
 
-pub struct WindowSnapshot {
+pub(super) struct WindowSnapshot {
     texture: Texture,
     device: metal::Device,
     pipelines: Pipelines,
@@ -57,7 +55,7 @@ struct WindUniforms {
     padding: u32,
 }
 
-pub struct SnapshotRenderer {
+pub(super) struct SnapshotRenderer {
     layer: MetalLayer,
     parent: MetalLayer,
     queue: CommandQueue,
@@ -69,7 +67,7 @@ pub struct SnapshotRenderer {
 }
 
 impl SnapshotRenderer {
-    pub fn new(
+    pub(super) fn new(
         parent: &CAMetalLayer,
         host: &CALayer,
         snapshot: WindowSnapshot,
@@ -107,21 +105,21 @@ impl SnapshotRenderer {
         })
     }
 
-    pub fn layer(&self) -> &CAMetalLayer {
+    pub(super) fn layer(&self) -> &CAMetalLayer {
         appkit_layer(&self.layer)
     }
 
-    pub fn matches_layer_size(&self) -> bool {
+    pub(super) fn matches_layer_size(&self) -> bool {
         let size = self.parent.drawable_size();
         self.texture.width() == size.width.ceil() as u64
             && self.texture.height() == size.height.ceil() as u64
     }
 
-    pub fn present(
+    pub(super) fn present(
         &self,
         drawable: &ProtocolObject<dyn CAMetalDrawable>,
         progress: f32,
-        presented: Option<Sender<bool>>,
+        presented: Option<Sender<()>>,
     ) {
         // Both bindings refer to the drawable supplied by the display link.
         let drawable =
@@ -131,7 +129,9 @@ impl SnapshotRenderer {
         if let Some(presented) = presented {
             let handler = RcBlock::new(move |drawable: &AnyObject| {
                 let time: f64 = unsafe { msg_send![drawable, presentedTime] };
-                let _ = presented.send(time > 0.0);
+                if time > 0.0 {
+                    let _ = presented.try_send(());
+                }
             });
             unsafe {
                 let object = &*drawable.as_ptr().cast::<AnyObject>();
@@ -194,12 +194,12 @@ fn appkit_layer(layer: &MetalLayerRef) -> &CAMetalLayer {
 }
 
 impl SnapshotLoader {
-    pub fn new(parent: &CAMetalLayer, _: MainThreadMarker) -> Self {
+    pub(super) fn new(parent: &CAMetalLayer, _: MainThreadMarker) -> Self {
         Self(metal_layer(parent).device().to_owned())
     }
 
     /// Upload the captured image and compile the pipelines on the capture callback queue.
-    pub fn load(&self, image: &CGImage) -> Option<WindowSnapshot> {
+    pub(super) fn load(&self, image: &CGImage) -> Option<WindowSnapshot> {
         let device = &self.0;
         let texture = unsafe {
             // The loader and its return value use the same Metal objects as metal-rs.
@@ -212,7 +212,7 @@ impl SnapshotLoader {
                 msg_send![&loader, newTextureWithCGImage: image, options: &*options, error: _];
             Texture::from_ptr(Retained::into_raw(texture.ok()?).cast())
         };
-        let library = crate::metal_renderer::load_shader_library(device).ok()?;
+        let library = device.new_library_with_data(SHADERS).ok()?;
         Some(WindowSnapshot {
             texture,
             device: device.clone(),

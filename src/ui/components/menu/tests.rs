@@ -138,7 +138,7 @@ fn press_picker_keys(cx: &mut VisualTestContext, keys: &str) {
     for key in keys.split_ascii_whitespace() {
         cx.simulate_keystrokes(key);
         cx.simulate_event(KeyUpEvent {
-            keystroke: Keystroke::parse(key).unwrap(),
+            keystroke: Keystroke::parse_with_os(key, gpui::OperatingSystem::Mac).unwrap(),
         });
     }
 }

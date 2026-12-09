@@ -17,7 +17,7 @@ const watchedDirectories = [
   "locales",
   "scripts",
 ];
-const watchedFiles = ["Cargo.toml", "Cargo.lock"];
+const watchedFiles = ["Cargo.toml", "Cargo.lock", "build.rs"];
 const rebuildDebounceMs = 1_000;
 type BuildTarget = "app" | "daemon";
 

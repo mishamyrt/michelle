@@ -2668,7 +2668,7 @@ impl Michelle {
                             .tab_index(0)
                             .cursor_default()
                             .focus_visible(|style| {
-                                style.shadow(vec![sidebar_focus_ring(theme.accent)])
+                                style.shadow(vec![sidebar_focus_ring(theme.accent).inset()])
                             })
                             .hover(|style| {
                                 style
@@ -2833,7 +2833,7 @@ impl Michelle {
             .when(border_bottom, |button| {
                 button.border_b_1().border_color(theme.border)
             })
-            .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
+            .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent).inset()]))
             .hover(|style| style.bg(theme.overlay_strong))
             .active(|style| style.bg(theme.overlay))
             .tooltip(Tooltip::text(tooltip))
@@ -2910,7 +2910,9 @@ impl Michelle {
                     .flex_1()
                     .min_h_0()
                     .relative()
-                    .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
+                    .focus_visible(|style| {
+                        style.shadow(vec![sidebar_focus_ring(theme.accent).inset()])
+                    })
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                         this.right_panel_diff_tree_key_down(event, window, cx)
                     }))

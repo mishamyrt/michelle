@@ -79,8 +79,8 @@ jobs:
 
       - name: Install Rust
         run: |
-          rustup toolchain install 1.98.1 --profile minimal
-          rustup default 1.98.1
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
 
       - name: Install Metal toolchain
         run: |
@@ -100,9 +100,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-${{ runner.arch }}-rust-1.98.1-release-${{ hashFiles('Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-rust-1.100.0-release-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-rust-1.98.1-release-
+            ${{ runner.os }}-${{ runner.arch }}-rust-1.100.0-release-
 
       - name: Import self-signed code signing certificate
         env:

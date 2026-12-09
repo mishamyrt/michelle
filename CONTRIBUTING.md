@@ -8,7 +8,7 @@ well-scoped features are welcome.
 The debug app requires:
 
 - macOS with Xcode and the Metal toolchain
-- Rust 1.98.1 or newer
+- Rust 1.100.0 or newer
 - Bun
 - A supported agent CLI when testing a provider integration
 

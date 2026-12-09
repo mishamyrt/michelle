@@ -73,12 +73,8 @@ fn setup(cx: &mut TestAppContext) -> (Entity<Harness>, &mut gpui::VisualTestCont
     cx.update(|cx| {
         crate::ui::text_field::init_keys(cx);
         cx.bind_keys([
-            KeyBinding::new(
-                "secondary-enter",
-                ConfirmDialog,
-                Some("TestDialog > TextInput"),
-            ),
-            KeyBinding::new("secondary-enter", ConfirmDialog, Some("TestDialog")),
+            KeyBinding::new("cmd-enter", ConfirmDialog, Some("TestDialog > TextInput")),
+            KeyBinding::new("cmd-enter", ConfirmDialog, Some("TestDialog")),
             KeyBinding::new("escape", DismissDialog, Some("TestDialog")),
         ]);
     });
@@ -105,7 +101,7 @@ fn dialog_confirms_dismisses_and_returns_focus_without_cancelling_operations(
     mount(cx);
     cx.update(|window, cx| assert!(input.read(cx).focus().is_focused(window)));
     cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("objective".to_owned())));
-    cx.simulate_keystrokes("secondary-v secondary-enter");
+    cx.simulate_keystrokes("cmd-v cmd-enter");
     view.read_with(cx, |view, _| {
         assert_eq!(view.confirms, 1);
         assert!(view.operation_pending);

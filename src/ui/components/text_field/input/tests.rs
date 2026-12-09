@@ -106,7 +106,7 @@ fn ordinary_text_fields_keep_large_pastes_inline(cx: &mut TestAppContext) {
     let (input, cx) = setup_input(cx, "", px(300.));
     let pasted = "x".repeat(4_000);
     cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string(pasted.clone())));
-    cx.simulate_keystrokes("secondary-v");
+    cx.simulate_keystrokes("cmd-v");
     cx.read_entity(&input, |input, _| assert_eq!(input.content(), pasted));
 }
 

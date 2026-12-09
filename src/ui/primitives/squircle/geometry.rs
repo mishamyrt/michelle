@@ -188,6 +188,7 @@ fn normalize(width: f32, height: f32, mut radii: [f32; 4]) -> ([f32; 4], [f32; 4
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_support::{assert_path_bounds, path_curves};
     use super::*;
     use gpui::size;
 
@@ -213,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn direct_paths_tessellate_within_bounds_for_all_corners() {
+    fn direct_paths_stay_within_bounds_for_all_corners() {
         let bounds = Bounds {
             origin: point(px(13.0), px(27.0)),
             size: size(px(120.0), px(90.0)),
@@ -237,15 +238,7 @@ mod tests {
                         SquirclePath::new(bounds, &radii, 0.0, smoothing, preserve).unwrap();
                     let mut builder = PathBuilder::fill();
                     shape.append_to(&mut builder);
-                    let path = builder.build().unwrap();
-                    assert!(!path.vertices.is_empty());
-                    for vertex in &path.vertices {
-                        let x = f32::from(vertex.xy_position.x);
-                        let y = f32::from(vertex.xy_position.y);
-                        assert!(x.is_finite() && y.is_finite());
-                        assert!((12.99..=133.01).contains(&x), "x={x}");
-                        assert!((26.99..=117.01).contains(&y), "y={y}");
-                    }
+                    assert_path_bounds(&path_curves(builder.build().unwrap()), bounds);
                 }
             }
         }

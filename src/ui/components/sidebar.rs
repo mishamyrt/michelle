@@ -22,7 +22,7 @@ const ITEM_PADDING: f32 = 8.0;
 const INDENT_STEP: f32 = 9.0;
 const DISCLOSURE_WIDTH: f32 = 12.0;
 
-// The outer ring leaves the row's measured bounds intact.
+// Transparent controls painted by GPUI use an inset ring to keep the center clear.
 pub(crate) fn sidebar_focus_ring(color: Hsla) -> BoxShadow {
     BoxShadow::new(px(0.0), px(0.0), color.opacity(0.55))
         .spread_radius(px(SIDEBAR_FOCUS_RING_WIDTH))

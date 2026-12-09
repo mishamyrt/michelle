@@ -2,7 +2,7 @@ use gpui::{App, Pixels, ScrollHandle, px};
 
 /// Keeps a wheel gesture in a nested scrollable while it can consume the
 /// delta, then lets it chain to the ancestor at either boundary. Call from an
-/// `on_scroll_wheel` listener. GPUI's own scroll handler runs first during the
+/// `on_scroll` listener. GPUI's own scroll handler runs first during the
 /// bubble phase, so an offset outside the clamped range means this event tried
 /// to move past the top or bottom and must keep bubbling. A viewport whose
 /// content fits also keeps chaining so short blocks do not dead-zone the page.

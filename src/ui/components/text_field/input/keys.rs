@@ -78,12 +78,12 @@ pub fn init_keys(cx: &mut App) {
         KeyBinding::new("alt-right", MoveToNextWord, Some("TextInput")),
         KeyBinding::new("alt-shift-left", SelectToPreviousWord, Some("TextInput")),
         KeyBinding::new("alt-shift-right", SelectToNextWord, Some("TextInput")),
-        KeyBinding::new("secondary-a", SelectAll, Some("TextInput")),
-        KeyBinding::new("secondary-v", Paste, Some("TextInput")),
-        KeyBinding::new("secondary-c", Copy, Some("TextInput")),
-        KeyBinding::new("secondary-x", Cut, Some("TextInput")),
-        KeyBinding::new("secondary-z", Undo, Some("TextInput")),
-        KeyBinding::new("secondary-shift-z", Redo, Some("TextInput")),
+        KeyBinding::new("cmd-a", SelectAll, Some("TextInput")),
+        KeyBinding::new("cmd-v", Paste, Some("TextInput")),
+        KeyBinding::new("cmd-c", Copy, Some("TextInput")),
+        KeyBinding::new("cmd-x", Cut, Some("TextInput")),
+        KeyBinding::new("cmd-z", Undo, Some("TextInput")),
+        KeyBinding::new("cmd-shift-z", Redo, Some("TextInput")),
         KeyBinding::new("enter", Enter, Some("TextInput")),
         KeyBinding::new("shift-enter", Newline, Some("TextInput")),
         // Native field editors take ctrl-enter and alt-enter as a literal line
@@ -92,7 +92,7 @@ pub fn init_keys(cx: &mut App) {
         KeyBinding::new("alt-enter", Newline, Some("TextInput")),
         // While a turn is running, Enter queues a follow-up; the platform's
         // primary modifier + Enter injects it when the provider supports it.
-        KeyBinding::new("secondary-enter", SubmitSteer, Some("TextInput")),
+        KeyBinding::new("cmd-enter", SubmitSteer, Some("TextInput")),
         // Two-stage escape for fields that opt in via `clear_on_escape`:
         // the handler propagates when the field is empty (or not opted in),
         // and the keystroke falls through to the surface's own escape —

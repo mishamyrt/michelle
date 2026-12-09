@@ -223,7 +223,7 @@ impl Michelle {
                 .focus_visible(|style| {
                     style
                         .bg(theme.overlay_strong)
-                        .shadow(vec![sidebar_focus_ring(theme.accent)])
+                        .shadow(vec![sidebar_focus_ring(theme.accent).inset()])
                 })
                 .tooltip(Tooltip::text(tr!("review.select_line", line = number)))
                 .child(number.to_string())

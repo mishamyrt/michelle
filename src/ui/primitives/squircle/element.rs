@@ -1,10 +1,10 @@
 //! Keep Div's layout and interactions, replacing only its painted surface.
 
 use gpui::{
-    App, Background, Bounds, Corners, CornersRefinement, Element, ElementId, FillOptions, FillRule,
-    GlobalElementId, Hitbox, Hsla, InspectorElementId, InteractiveElement, Interactivity,
-    IntoElement, LayoutId, Overflow, ParentElement, PathBuilder, PathStyle, Pixels,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, point, px, size,
+    App, Background, Bounds, Corners, CornersRefinement, Element, ElementId, GlobalElementId,
+    Hitbox, Hsla, InspectorElementId, InteractiveElement, Interactivity, LayoutId, Overflow,
+    ParentElement, PathBuilder, Pixels, StatefulInteractiveElement, StyleRefinement, Styled,
+    Window, point, px, size,
 };
 
 use super::geometry::SquirclePath;
@@ -204,20 +204,9 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement + Styled> E
     }
 }
 
-impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement + Styled> IntoElement
-    for SquircleElement<E>
-{
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
-fn corner_mask(bounds: Bounds<Pixels>, radii: Corners<Pixels>) -> Option<gpui::Path<Pixels>> {
+fn corner_mask(bounds: Bounds<Pixels>, radii: Corners<Pixels>) -> Option<gpui::Path> {
     let shape = SquirclePath::new(bounds, &corners(radii), 0.0, 0.6, true)?;
-    let mut builder = PathBuilder::fill().with_style(PathStyle::Fill(
-        FillOptions::default().with_fill_rule(FillRule::EvenOdd),
-    ));
+    let mut builder = PathBuilder::fill();
     builder.move_to(bounds.origin);
     builder.line_to(bounds.top_right());
     builder.line_to(bounds.bottom_right());
@@ -282,9 +271,7 @@ fn paint_border(
     let Some(outer) = SquirclePath::new(bounds, &corners(radii), 0.0, 0.6, true) else {
         return;
     };
-    let mut builder = PathBuilder::fill().with_style(PathStyle::Fill(
-        FillOptions::default().with_fill_rule(FillRule::EvenOdd),
-    ));
+    let mut builder = PathBuilder::fill();
     outer.append_to(&mut builder);
     let inner_bounds = Bounds::from_corners(
         bounds.origin + point(widths.left, widths.top),
@@ -306,8 +293,11 @@ fn paint_border(
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_support::{assert_path_bounds, path_curves};
     use super::*;
-    use gpui::{Context, FocusHandle, Modifiers, MouseButton, Render, TestAppContext, div, rgb};
+    use gpui::{
+        Context, FocusHandle, IntoElement, Modifiers, MouseButton, Render, TestAppContext, div, rgb,
+    };
 
     struct Harness {
         focus: FocusHandle,
@@ -404,37 +394,37 @@ mod tests {
             let shape = SquirclePath::new(bounds, &corners(radii), 0.0, 0.6, true).unwrap();
             let mut builder = PathBuilder::fill();
             shape.append_to(&mut builder);
-            let path = builder.build().unwrap();
-            for vertex in path.vertices {
-                assert!(
-                    vertex.xy_position.x.as_f32() >= -0.01
-                        && vertex.xy_position.x.as_f32() <= width + 0.01
-                );
-                assert!(
-                    vertex.xy_position.y.as_f32() >= -0.01
-                        && vertex.xy_position.y.as_f32() <= height + 0.01
-                );
-            }
+            assert_path_bounds(&path_curves(builder.build().unwrap()), bounds);
         }
     }
 
     #[test]
     fn image_corner_mask_covers_only_the_four_corners() {
         let bounds = Bounds::new(point(px(17.0), px(29.0)), size(px(96.0), px(80.0)));
-        let mask = corner_mask(bounds, Corners::all(px(9.0))).unwrap();
-        let covered = |point: gpui::Point<Pixels>| {
-            mask.vertices.chunks_exact(3).any(|triangle| {
-                let [a, b, c] = std::array::from_fn(|i| triangle[i].xy_position);
-                let cross = |u: gpui::Point<Pixels>, v: gpui::Point<Pixels>| {
-                    u.x.as_f32() * v.y.as_f32() - u.y.as_f32() * v.x.as_f32()
-                };
-                let signs = [
-                    cross(b - a, point - a),
-                    cross(c - b, point - b),
-                    cross(a - c, point - c),
-                ];
-                signs.iter().all(|s| *s >= -0.0001) || signs.iter().all(|s| *s <= 0.0001)
-            })
+        let curves = path_curves(corner_mask(bounds, Corners::all(px(9.0))).unwrap());
+        let covered = |sample: gpui::Point<Pixels>| {
+            let (x, y) = (sample.x.as_f32(), sample.y.as_f32());
+            let crossings = curves
+                .iter()
+                .filter(|curve| {
+                    if !(curve.p0.y..curve.p1.y).contains(&y) {
+                        return false;
+                    }
+                    // GPUI splits its curves into y-monotone quadratic segments.
+                    let (mut lo, mut hi) = (0.0, 1.0);
+                    for _ in 0..16 {
+                        let t = (lo + hi) / 2.0;
+                        if (curve.a.y * t + curve.b.y) * t + curve.p0.y < y {
+                            lo = t;
+                        } else {
+                            hi = t;
+                        }
+                    }
+                    let t = (lo + hi) / 2.0;
+                    (curve.a.x * t + curve.b.x) * t + curve.p0.x < x
+                })
+                .count();
+            crossings % 2 == 1
         };
         for offset in [(0.5, 0.5), (95.5, 0.5), (0.5, 79.5), (95.5, 79.5)] {
             assert!(covered(bounds.origin + point(px(offset.0), px(offset.1))));
@@ -442,11 +432,7 @@ mod tests {
         for offset in [(48.0, 40.0), (48.0, 0.5), (0.5, 40.0), (5.0, 5.0)] {
             assert!(!covered(bounds.origin + point(px(offset.0), px(offset.1))));
         }
-        for vertex in mask.vertices {
-            let point = vertex.xy_position;
-            assert!(point.x >= bounds.left() - px(0.01) && point.x <= bounds.right() + px(0.01));
-            assert!(point.y >= bounds.top() - px(0.01) && point.y <= bounds.bottom() + px(0.01));
-        }
+        assert_path_bounds(&curves, bounds);
         assert!(corner_mask(Bounds::default(), Corners::all(px(9.0))).is_none());
     }
 

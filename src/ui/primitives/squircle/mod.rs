@@ -25,9 +25,8 @@
 
 use gpui::{
     AnyElement, App, Background, Bounds, CornersRefinement, Element, ElementId, GlobalElementId,
-    Hitbox, InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId,
-    ParentElement, PathBuilder, Pixels, StatefulInteractiveElement, StyleRefinement, Styled,
-    Window, point, px,
+    Hitbox, InspectorElementId, InteractiveElement, Interactivity, LayoutId, ParentElement,
+    PathBuilder, Pixels, StatefulInteractiveElement, StyleRefinement, Styled, Window, point, px,
 };
 mod geometry;
 use geometry::SquirclePath;
@@ -373,14 +372,6 @@ impl Element for Squircle {
     }
 }
 
-impl IntoElement for Squircle {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl InteractiveElement for Squircle {
     fn interactivity(&mut self) -> &mut Interactivity {
         &mut self.interactivity
@@ -416,7 +407,8 @@ pub fn squircle() -> Squircle {
 mod tests {
     use super::*;
     use gpui::{
-        Context, FocusHandle, KeyDownEvent, Modifiers, MouseButton, Render, TestAppContext,
+        Context, FocusHandle, IntoElement, KeyDownEvent, Modifiers, MouseButton, Render,
+        TestAppContext,
     };
     use std::{cell::Cell, rc::Rc};
 

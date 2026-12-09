@@ -52,7 +52,7 @@ fn large_text_paste_emits_an_attachment_without_replacing_the_draft(cx: &mut Tes
         composer.update(cx, |composer, cx| composer.set_content("Inspect this", cx));
         cx.write_to_clipboard(ClipboardItem::new_string(pasted.clone()));
     });
-    cx.simulate_keystrokes("secondary-v");
+    cx.simulate_keystrokes("cmd-v");
     assert!(matches!(
         events.borrow().as_slice(),
         [ComposerAttachmentPaste(entries)]
@@ -76,14 +76,14 @@ fn text_paste_threshold_counts_characters_and_keeps_short_pastes_inline(cx: &mut
         .detach();
         cx.write_to_clipboard(ClipboardItem::new_string(short.clone()));
     });
-    cx.simulate_keystrokes("secondary-v");
+    cx.simulate_keystrokes("cmd-v");
     assert!(events.borrow().is_empty());
     cx.read_entity(&composer, |composer, cx| {
         assert_eq!(composer.content(cx), short)
     });
     let long = format!("{short}🙂");
     cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string(long)));
-    cx.simulate_keystrokes("secondary-v");
+    cx.simulate_keystrokes("cmd-v");
     assert_eq!(events.borrow().len(), 1);
     cx.read_entity(&composer, |composer, cx| {
         assert_eq!(composer.content(cx), short)
@@ -107,7 +107,7 @@ fn pending_attachment_pastes_block_submission_until_every_upload_finishes(cx: &m
         });
     });
     events.borrow_mut().clear();
-    cx.simulate_keystrokes("enter secondary-enter");
+    cx.simulate_keystrokes("enter cmd-enter");
     assert!(events.borrow().is_empty());
     composer.update(cx, |composer, cx| composer.finish_attachment_paste(cx));
     cx.simulate_keystrokes("enter");
@@ -140,7 +140,7 @@ fn secondary_enter_steers_text_or_activates_the_queue(cx: &mut TestAppContext) {
         .detach();
     });
 
-    cx.simulate_keystrokes("secondary-enter");
+    cx.simulate_keystrokes("cmd-enter");
     assert!(matches!(
         events.borrow().last(),
         Some(ComposerEvent::SteerQueued)
@@ -148,7 +148,7 @@ fn secondary_enter_steers_text_or_activates_the_queue(cx: &mut TestAppContext) {
 
     composer.update(cx, |composer, cx| composer.set_content("hold on", cx));
     events.borrow_mut().clear();
-    cx.simulate_keystrokes("secondary-enter");
+    cx.simulate_keystrokes("cmd-enter");
     assert!(
         events
             .borrow()

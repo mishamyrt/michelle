@@ -112,7 +112,7 @@ fn search_field_preserves_the_owners_input_focus_and_undo_across_renders(cx: &mu
         window.focus(&focus, cx);
         cx.write_to_clipboard(ClipboardItem::new_string(" appended".to_owned()));
     });
-    cx.simulate_keystrokes("secondary-v");
+    cx.simulate_keystrokes("cmd-v");
     input.read_with(cx, |input, _| {
         assert_eq!(input.content(), "saved query appended")
     });
@@ -122,7 +122,7 @@ fn search_field_preserves_the_owners_input_focus_and_undo_across_renders(cx: &mu
     });
     view.read_with(cx, |view, _| assert_eq!(view.input, input));
     cx.update(|window, _| assert!(focus.is_focused(window)));
-    cx.simulate_keystrokes("secondary-z");
+    cx.simulate_keystrokes("cmd-z");
     input.read_with(cx, |input, _| assert_eq!(input.content(), "saved query"));
 }
 
@@ -159,7 +159,7 @@ fn text_area_retains_draft_undo_and_real_readonly_input_behavior(cx: &mut TestAp
         window.focus(&input.read(cx).focus(), cx);
         cx.write_to_clipboard(ClipboardItem::new_string("\nmore".to_owned()));
     });
-    cx.simulate_keystrokes("secondary-v");
+    cx.simulate_keystrokes("cmd-v");
     input.read_with(cx, |input, _| {
         assert_eq!(input.content(), "draft\nobjective\nmore")
     });
@@ -168,7 +168,7 @@ fn text_area_retains_draft_undo_and_real_readonly_input_behavior(cx: &mut TestAp
         cx.notify();
     });
     view.read_with(cx, |view, _| assert_eq!(view.input, input));
-    cx.simulate_keystrokes("secondary-z");
+    cx.simulate_keystrokes("cmd-z");
     input.read_with(cx, |input, _| {
         assert_eq!(input.content(), "draft\nobjective")
     });
@@ -176,11 +176,11 @@ fn text_area_retains_draft_undo_and_real_readonly_input_behavior(cx: &mut TestAp
         input.set_read_only(true);
         cx.notify();
     });
-    cx.simulate_keystrokes("secondary-v backspace secondary-z");
+    cx.simulate_keystrokes("cmd-v backspace cmd-z");
     input.read_with(cx, |input, _| {
         assert_eq!(input.content(), "draft\nobjective")
     });
-    cx.simulate_keystrokes("secondary-a secondary-c");
+    cx.simulate_keystrokes("cmd-a cmd-c");
     cx.update(|window, cx| {
         assert_eq!(
             cx.read_from_clipboard().unwrap().text().as_deref(),
