@@ -506,6 +506,13 @@ impl JavaScriptRepl {
     }
 }
 
+fn drain_jobs(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
+    if let Err(error) = ctx.drain_jobs() {
+        return Err(ctx.throw(error.into_value(ctx)?));
+    }
+    Ok(())
+}
+
 fn run_due_timers<'js>(
     ctx: &Ctx<'js>,
     timer_dispatch: &Persistent<Function<'static>>,
@@ -519,7 +526,7 @@ fn run_due_timers<'js>(
         let dispatch = timer_dispatch.clone().restore(ctx)?;
         for id in due {
             dispatch.call::<_, ()>((id,))?;
-            while ctx.execute_pending_job() {}
+            drain_jobs(ctx)?;
         }
     }
 }
@@ -533,13 +540,13 @@ fn finish_promise_with_timers<'js>(
     timed_out: &AtomicBool,
 ) -> rquickjs::Result<Value<'js>> {
     loop {
-        while ctx.execute_pending_job() {}
+        drain_jobs(ctx)?;
         if let Some(result) = promise.result::<Value<'js>>() {
             return result;
         }
 
         run_due_timers(ctx, timer_dispatch, timers)?;
-        while ctx.execute_pending_job() {}
+        drain_jobs(ctx)?;
         if let Some(result) = promise.result::<Value<'js>>() {
             return result;
         }

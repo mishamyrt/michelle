@@ -11,8 +11,9 @@ use gpui::{
     RenderOnce, SharedString, Styled, SvgRenderer, SvgSize, Window, div, img, prelude::*, px,
     relative, size,
 };
+use merman::render::{RenderOutput, RenderRequest, Renderer};
 use merman::svg::{RenderResourcePolicy, SvgPipeline};
-use merman::{OperationControl, RenderOutput, RenderRequest, Renderer, SvgEnvironment, SvgRequest};
+use merman::{OperationControl, SvgEnvironment, SvgRequest};
 use quick_xml::{Reader, events::Event};
 
 use super::Palette;
@@ -254,22 +255,21 @@ fn render(key: &Key, renderer: &SvgRenderer) -> anyhow::Result<Rendered> {
     );
     let text = format!("#{:08x}", key.text);
     let background = format!("#{:08x}", key.background);
-    let engine = merman::Engine::new().with_site_config(merman::MermaidConfig::from_value(
-        serde_json::json!({
-            "theme": if key.dark { "dark" } else { "default" },
-            "layout": "dagre",
-            "securityLevel": "strict",
-            "fontFamily": "Arial, sans-serif",
-            "themeVariables": {
-                "background": background,
-                "textColor": text,
-                "titleColor": text,
-                "edgeLabelBackground": background,
-            },
-        }),
-    ));
-    let output = Renderer::new()
-        .with_engine(engine)
+    let site_config = merman::MermaidConfig::from_value(serde_json::json!({
+        "theme": if key.dark { "dark" } else { "default" },
+        "layout": "dagre",
+        "securityLevel": "strict",
+        "fontFamily": "Arial, sans-serif",
+        "themeVariables": {
+            "background": background,
+            "textColor": text,
+            "titleColor": text,
+            "edgeLabelBackground": background,
+        },
+    }));
+    let output = Renderer::builder()
+        .with_site_config(site_config)
+        .build()?
         .render(RenderRequest::svg(
             &key.source,
             OperationControl::new().with_deadline(Duration::from_secs(2)),

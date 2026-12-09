@@ -12,7 +12,7 @@ use std::thread;
 use std::time::Duration;
 
 use agent_client_protocol::schema::ProtocolVersion;
-use agent_client_protocol::schema::v1::{
+use agent_client_protocol::v1::schema::{
     CancelNotification, ClientCapabilities, ContentBlock, Implementation, InitializeRequest,
     InitializeResponse, LoadSessionRequest, NewSessionRequest, PermissionOptionKind, PromptRequest,
     PromptResponse, RequestId, RequestPermissionOutcome, RequestPermissionRequest,
@@ -21,9 +21,8 @@ use agent_client_protocol::schema::v1::{
     SessionConfigSelectOptions, SessionId, SessionModeId, SessionModeState, SessionNotification,
     SetSessionConfigOptionRequest, SetSessionModeRequest, StopReason, TextContent,
 };
-use agent_client_protocol::{
-    AcpAgent, Agent, Client, ConnectionTo, Handled, Responder, UntypedMessage,
-};
+use agent_client_protocol::v1::{ConnectionTo, Responder};
+use agent_client_protocol::{AcpAgent, Agent, Client, Handled, UntypedMessage};
 use anyhow::{Context as _, anyhow};
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
@@ -259,7 +258,7 @@ async fn run_sdk_connection(
     let auto_approve = mode != RuntimeMode::Ask;
 
     Client
-        .builder()
+        .v1()
         .name("michelle")
         .on_receive_notification(
             {
@@ -1978,7 +1977,7 @@ impl Drop for AcpDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_client_protocol::schema::v1::{
+    use agent_client_protocol::v1::schema::{
         SessionConfigSelectOption, SessionMode, SessionModeState, ToolCallUpdate,
         ToolCallUpdateFields,
     };

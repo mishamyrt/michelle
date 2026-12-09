@@ -11,11 +11,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent_client_protocol::schema::ProtocolVersion;
-use agent_client_protocol::schema::v1::{
+use agent_client_protocol::v1::ConnectionTo;
+use agent_client_protocol::v1::schema::{
     ClientCapabilities, Implementation, InitializeRequest, ListSessionsRequest, LoadSessionRequest,
     SessionNotification,
 };
-use agent_client_protocol::{Agent, Client, ConnectionTo};
+use agent_client_protocol::{Agent, Client};
 use anyhow::{Context as _, anyhow};
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -86,10 +87,9 @@ pub fn list_provider_sessions(
             .collect()
     };
 
-    let request = Client
-        .builder()
-        .name("michelle-session-catalog")
-        .connect_with(agent, async move |connection: ConnectionTo<Agent>| {
+    let request = Client.v1().name("michelle-session-catalog").connect_with(
+        agent,
+        async move |connection: ConnectionTo<Agent>| {
             let initialize = connection
                 .send_request(initialize_request())
                 .block_task()
@@ -152,7 +152,8 @@ pub fn list_provider_sessions(
             found.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
             found.truncate(limit);
             Ok(found)
-        });
+        },
+    );
     smol::block_on(smol::future::race(
         async move { request.await.map_err(anyhow::Error::new) },
         async move {
@@ -184,7 +185,7 @@ pub fn provider_session_history(
     let session_id = session_id.to_owned();
 
     let request = Client
-        .builder()
+        .v1()
         .name("michelle-session-import")
         .on_receive_notification(
             async move |notification: SessionNotification, _connection| {
@@ -202,7 +203,7 @@ pub fn provider_session_history(
                 .await?;
             if !initialize.agent_capabilities.load_session {
                 return Err(agent_client_protocol::Error::new(
-                    agent_client_protocol::ErrorCode::MethodNotFound.into(),
+                    agent_client_protocol::ErrorCode::METHOD_NOT_FOUND,
                     "the agent does not support session/load",
                 ));
             }

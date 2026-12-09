@@ -9,8 +9,9 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use agent_client_protocol::schema::ProtocolVersion;
-use agent_client_protocol::schema::v1::{ClientCapabilities, Implementation, InitializeRequest};
-use agent_client_protocol::{Agent, Client, ConnectionTo, UntypedMessage};
+use agent_client_protocol::v1::ConnectionTo;
+use agent_client_protocol::v1::schema::{ClientCapabilities, Implementation, InitializeRequest};
+use agent_client_protocol::{Agent, Client, UntypedMessage};
 use serde_json::{Map, Value, json};
 
 use crate::model::{ProviderAgentPreset, ProviderKind, ProviderModel, ProviderModelOption};
@@ -343,7 +344,7 @@ fn discover_cursor_models_via_acp(binary: &Path) -> Vec<ProviderModel> {
         return Vec::new();
     };
     let request = Client
-        .builder()
+        .v1()
         .name("michelle-cursor-model-discovery")
         .connect_with(agent, async move |connection: ConnectionTo<Agent>| {
             let mut capabilities = ClientCapabilities::new().terminal(false);
