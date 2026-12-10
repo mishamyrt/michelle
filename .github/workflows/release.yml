@@ -85,9 +85,6 @@ jobs:
       - name: Install Metal toolchain
         run: sh scripts/install-metal.sh
 
-      - name: Install create-dmg
-        run: brew install create-dmg
-
       - uses: actions/cache@v6
         with:
           path: |

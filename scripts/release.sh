@@ -50,7 +50,7 @@ fi
 [[ -n "$identity" ]] || fail "Set MICHELLE_SIGNING_IDENTITY or pass --signing-identity (or use --adhoc)."
 [[ -z "$build_number" || "$build_number" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || fail 'Invalid build number.'
 [[ "$volume_name" =~ [^[:space:]] && "$volume_name" != */* && ${#volume_name} -le 27 ]] || fail 'Invalid DMG volume name.'
-for tool in cargo codesign create-dmg diskutil ditto; do
+for tool in cargo codesign diskutil ditto; do
   command -v "$tool" >/dev/null || fail "Required tool not found: $tool"
 done
 
@@ -67,6 +67,7 @@ notes="dist/Michelle-$version.md"
 output=${output:-dist/$dmg_name}
 case "$output" in /*) ;; *) output="$PWD/$output" ;; esac
 [[ "$output" =~ \.[dD][mM][gG]$ ]] || fail 'Output path must end in .dmg.'
+[[ ! -d "$output" ]] || fail 'Output path points to a directory.'
 publishing=0
 remote="${MICHELLE_R2_REMOTE:-r2}:${MICHELLE_R2_BUCKET:-michelle-releases}"
 if (( !local_only && !skip_notarize )); then
@@ -100,7 +101,11 @@ verify_app() {
 verify_app "$app"
 
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/michelle-dmg.XXXXXX")
-mkdir "$temporary/root" "$temporary/mount"
+writable_image="$temporary/staging.asif"
+image="$temporary/$dmg_name"
+background_asset=resources/dmg-background.jpg
+background_path=".background/${background_asset##*/}"
+mkdir -p "$temporary/root/.background" "$temporary/mount"
 mounted=0
 cleanup() {
   if (( mounted )) && ! diskutil eject "$temporary/mount" >&2; then
@@ -113,38 +118,51 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 ditto "$app" "$temporary/root/Michelle.app"
+ln -s /Applications "$temporary/root/Applications"
+cp "$background_asset" "$temporary/root/$background_path"
 mkdir -p dist "$(dirname "$output")"
-create-dmg --volname "$volume_name" --window-pos 200 120 --window-size 660 400 \
-  --text-size 13 --icon-size 128 --icon Michelle.app 180 178 \
-  --hide-extension Michelle.app --app-drop-link 480 178 --filesystem APFS \
-  --format ULFO --no-internet-enable --overwrite "$output" "$temporary/root"
+diskutil image create from --format ASIF --volumeName "$volume_name" "$temporary/root" "$writable_image"
+diskutil image attach --mountOptions nobrowse --mountPoint "$temporary/mount" "$writable_image"
+mounted=1
+# diskutil excludes .DS_Store from the source directory. The background alias
+# needs the volume identity assigned during image creation.
+xcrun clang -fobjc-arc -Wno-deprecated-declarations -framework Foundation -framework CoreServices \
+  scripts/dmg-layout.m -o "$temporary/dmg-layout"
+"$temporary/dmg-layout" resources/dmg-layout.ds_store "$temporary/layout.ds_store" \
+  "$temporary/mount/$background_path" "$volume_name"
+cp "$temporary/layout.ds_store" "$temporary/mount/.DS_Store"
+diskutil eject "$temporary/mount"
+mounted=0
+diskutil image create from --format ULFO "$writable_image" "$image"
 if (( adhoc )); then
-  codesign --force --sign - "$output"
+  codesign --force --sign - "$image"
 else
   timestamp=--timestamp
   if (( self_signed )); then timestamp=--timestamp=none; fi
-  codesign --force "$timestamp" --sign "$identity" "$output"
+  codesign --force "$timestamp" --sign "$identity" "$image"
 fi
-codesign --verify "$output"
+codesign --verify "$image"
 
-diskutil image attach --readOnly --mountOptions nobrowse --mountPoint "$temporary/mount" "$output"
+diskutil image attach --readOnly --mountOptions nobrowse --mountPoint "$temporary/mount" "$image"
 mounted=1
 verify_app "$temporary/mount/Michelle.app"
-test -f "$temporary/mount/.DS_Store"
+cmp -s "$temporary/layout.ds_store" "$temporary/mount/.DS_Store" || fail 'Invalid Finder layout in DMG.'
+cmp -s "$background_asset" "$temporary/mount/$background_path" || fail 'Invalid Finder background in DMG.'
 [[ "$(readlink "$temporary/mount/Applications")" == /Applications ]] || fail 'Invalid Applications link in DMG.'
 diskutil eject "$temporary/mount"
 mounted=0
 
 if (( !skip_notarize )); then
-  report=$(xcrun notarytool submit "$output" --keychain-profile "$notary_profile" --wait --output-format json)
+  report=$(xcrun notarytool submit "$image" --keychain-profile "$notary_profile" --wait --output-format json)
   # notarytool returns JSON, which plutil can read on macOS.
   printf '%s\n' "$report" | plutil -extract status raw -o - - | grep -Fxq Accepted || fail "Notarization failed: $report"
-  xcrun stapler staple -v "$output"
-  xcrun stapler validate -v "$output"
-  spctl --assess --type open --context context:primary-signature --verbose=2 "$output"
+  xcrun stapler staple -v "$image"
+  xcrun stapler validate -v "$image"
+  spctl --assess --type open --context context:primary-signature --verbose=2 "$image"
   xcrun stapler staple -v "$app"
 fi
 
+mv -f "$image" "$output"
 ditto -c -k --keepParent "$app" "$zip"
 tools release-notes "$version" > "$notes"
 if (( publishing )); then

@@ -9,14 +9,26 @@ cp -R "$root/resources" .
 mkdir -p bin scripts sdk target/release
 touch sdk/libcua_driver_sdk.dylib sdk/cua_driver_abi.h sdk/cua-host.h
 touch target/release/michelle target/release/michelle_js_repl target/release/michelle-daemon
+chmod +x target/release/*
 printf '%s\n' 'printf "%s/sdk\n" "$PWD"' > scripts/cua-host.sh
 cat > bin/cargo <<'MOCK'
 #!/bin/sh
-for last do :; done
-: > "$last"
+set -eu
+while [ "$1" != -- ]; do shift; done
+shift
+case "$1" in
+  cua-api) echo 'Computer Use fixture' > "$3" ;;
+  version) echo '0.1.0' ;;
+  repl-smoke) test -x "$2" ;;
+  release-notes) echo 'Release notes fixture' ;;
+  *) exit 1 ;;
+esac
 MOCK
 cat > bin/xcrun <<'MOCK'
 #!/bin/sh
+if [ "$1" = clang ]; then
+  exec /usr/bin/xcrun "$@"
+fi
 if [ "$2" = "-version" ]; then
   echo 'Swift fixture'
 else
@@ -70,6 +82,13 @@ if bash "$root/scripts/release.sh" --adhoc --self-signed > result 2>&1; then
   exit 1
 fi
 grep -F 'Use either --adhoc or --self-signed' result
+
+# Exercise native DMG creation and mounting with a fixture app.
+cp "$root/scripts/bundle.sh" "$root/scripts/release.sh" "$root/scripts/dmg-layout.m" scripts/
+bash scripts/release.sh --local --adhoc --skip-build --volume-name 'Michelle Test'
+test -s dist/Michelle-0.1.0.dmg
+test -s dist/Michelle-0.1.0.zip
+grep -Fxq 'Release notes fixture' dist/Michelle-0.1.0.md
 
 # Xcode can have a compiler stub even when the Metal component is missing.
 cat > bin/xcrun <<'MOCK'
