@@ -1,7 +1,7 @@
 use crate::ui::squircle::SquircleExt;
 use gpui::{
-    AnyElement, App, BoxShadow, Context, Div, ElementId, FocusHandle, Hsla, RenderOnce,
-    SharedString, Stateful, StyleRefinement, Window, black, div, prelude::*, px, white,
+    AnyElement, App, BoxShadow, Context, Div, ElementId, FocusHandle, RenderOnce, SharedString,
+    Stateful, StyleRefinement, Window, black, div, prelude::*, px, white,
 };
 
 use super::{

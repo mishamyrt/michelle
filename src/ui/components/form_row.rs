@@ -1,7 +1,6 @@
 use gpui::{
     AnyElement, App, Div, RenderOnce, SharedString, StyleRefinement, Window, prelude::*, px,
 };
-use ratex_parser::Mode::Text;
 
 use super::{Label, control::with_defaults};
 use crate::ui::{TextStyle, UiColors, h_stack, v_stack};

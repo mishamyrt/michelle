@@ -199,7 +199,7 @@ impl Element for Squircle {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        self.interactivity.base_style = Box::new(self.style.inner.clone());
+        *self.interactivity.base_style = self.style.inner.clone();
         let layout_id = self.interactivity.request_layout(
             global_id,
             inspector_id,
