@@ -1928,7 +1928,7 @@ fn model_picker_groups_favorites_first_without_removing_provider_rows() {
     assert_eq!(rows.len(), 8);
     assert!(matches!(rows[0], ModelPickerRow::Header(None)));
     assert!(
-        matches!(&rows[1], ModelPickerRow::Model { model, in_favorites: true, .. } if model.id == "GPT Terra")
+        matches!(&rows[1], ModelPickerRow::Model { model_id, in_favorites: true, .. } if model_id == "GPT Terra")
     );
     assert!(matches!(
         rows[3],

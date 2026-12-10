@@ -210,21 +210,24 @@ impl Michelle {
                                         .into_any_element(),
                                     ModelPickerRow::Model {
                                         provider: kind,
-                                        model,
+                                        model_id,
+                                        model_name,
                                         in_favorites,
                                     } => {
                                         let favorite = favorites.iter().any(|favorite| {
-                                            favorite.provider == *kind && favorite.model == model.id
+                                            favorite.provider == *kind
+                                                && favorite.model == *model_id
                                         });
                                         model_picker_row(
                                             index,
                                             *kind,
-                                            model,
+                                            model_id,
+                                            model_name.clone(),
                                             *in_favorites,
                                             favorite,
                                             *kind == provider
                                                 && selected_model.as_deref()
-                                                    == Some(model.id.as_str()),
+                                                    == Some(model_id.as_str()),
                                             highlight == Some(index),
                                             &theme,
                                             &favorite_focus,
@@ -320,10 +323,10 @@ impl Michelle {
                                         )
                                         .cloned();
                                     if let Some(ModelPickerRow::Model {
-                                        provider, model, ..
+                                        provider, model_id, ..
                                     }) = row
                                     {
-                                        this.toggle_favorite_model(provider, model.id, cx);
+                                        this.toggle_favorite_model(provider, model_id, cx);
                                     }
                                 });
                             }
@@ -412,10 +415,10 @@ impl Michelle {
             .get()
             .or_else(|| rows.iter().position(ModelPickerRow::is_model));
         if let Some(ModelPickerRow::Model {
-            provider, model, ..
+            provider, model_id, ..
         }) = index.and_then(|index| rows.get(index))
         {
-            self.choose_model(*provider, model.id.clone(), cx);
+            self.choose_model(*provider, model_id.clone(), cx);
         }
     }
 }
@@ -424,7 +427,8 @@ impl Michelle {
 fn model_picker_row(
     index: usize,
     provider: ProviderKind,
-    model: &ProviderModel,
+    model_id: &str,
+    model_name: SharedString,
     in_favorites: bool,
     favorite: bool,
     selected: bool,
@@ -434,16 +438,13 @@ fn model_picker_row(
     weak: WeakEntity<Michelle>,
     popover: ContextMenuHandle,
 ) -> AnyElement {
-    let row_id = SharedString::from(format!(
-        "model-row-{provider:?}-{}-{in_favorites}",
-        model.id
-    ));
+    let row_id = SharedString::from(format!("model-row-{provider:?}-{model_id}-{in_favorites}"));
     let group = row_id.clone();
-    let favorite_model = model.id.clone();
+    let favorite_model = model_id.to_owned();
     let favorite_weak = weak.clone();
     let hover_weak = weak.clone();
-    let model_id = model.id.clone();
-    SelectableRow::new(row_id.clone(), SharedString::from(model.name.clone()))
+    let model_id = model_id.to_owned();
+    SelectableRow::new(row_id.clone(), model_name)
         .selected(selected)
         .highlighted(highlighted)
         .checkmark_at_start()
@@ -545,7 +546,8 @@ mod tests {
     fn viewport_fits_five_models_in_addition_to_group_headings() {
         let model = || ModelPickerRow::Model {
             provider: ProviderKind::Codex,
-            model: ProviderModel::new("model", "Model"),
+            model_id: "model".into(),
+            model_name: "Model".into(),
             in_favorites: false,
         };
         let rows = [

@@ -23,7 +23,7 @@ pub enum ProviderSessionForkRequest {
         turn_count: usize,
     },
     Cursor {
-        source: AgentSession,
+        source: Box<AgentSession>,
         turn_count: usize,
     },
     /// OpenCode sessions carry their own `location`, so there is no server

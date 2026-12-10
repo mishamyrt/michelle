@@ -71,8 +71,8 @@ impl Michelle {
             .iter()
             .position(|row| {
                 matches!(row,
-            ModelPickerRow::Model { provider: kind, model, .. }
-                if *kind == provider && selected == Some(model.id.as_str()))
+            ModelPickerRow::Model { provider: kind, model_id, .. }
+                if *kind == provider && selected == Some(model_id.as_str()))
             })
             .unwrap_or(0);
         self.model_picker_ui.list_state.scroll_to_reveal_item(index);
@@ -316,7 +316,8 @@ pub(in crate::app) enum ModelPickerRow {
     Header(Option<ProviderKind>),
     Model {
         provider: ProviderKind,
-        model: ProviderModel,
+        model_id: String,
+        model_name: SharedString,
         in_favorites: bool,
     },
 }
@@ -328,9 +329,9 @@ impl ModelPickerRow {
 
     pub(in crate::app) fn same_model(&self, other: &Self) -> bool {
         matches!((self, other), (
-            Self::Model { provider, model, .. },
-            Self::Model { provider: other_provider, model: other_model, .. }
-        ) if provider == other_provider && model.id == other_model.id)
+            Self::Model { provider, model_id, .. },
+            Self::Model { provider: other_provider, model_id: other_id, .. }
+        ) if provider == other_provider && model_id == other_id)
     }
 
     pub(in crate::app) fn same_model_row(&self, other: &Self) -> bool {
@@ -388,7 +389,8 @@ pub(in crate::app) fn visible_picker_rows(
             }
             rows.push(ModelPickerRow::Model {
                 provider: *provider,
-                model: (*model).clone(),
+                model_id: model.id.clone(),
+                model_name: model.name.clone().into(),
                 in_favorites: true,
             });
         }
@@ -401,7 +403,8 @@ pub(in crate::app) fn visible_picker_rows(
         }
         rows.push(ModelPickerRow::Model {
             provider,
-            model: model.clone(),
+            model_id: model.id.clone(),
+            model_name: model.name.clone().into(),
             in_favorites: false,
         });
     }

@@ -1602,19 +1602,7 @@ mod tests {
                 session_id,
                 runtime_id,
                 Command::Start {
-                    options: WireDriverStartOptions {
-                        provider: "codex".into(),
-                        binary: PathBuf::from("codex"),
-                        cwd: PathBuf::from("."),
-                        mode: "fullAccess".into(),
-                        model: None,
-                        reasoning_effort: None,
-                        service_tier: None,
-                        context_window: None,
-                        agent_preset: None,
-                        computer_use_enabled: false,
-                        provider_cursor: None,
-                    },
+                    options: test_start_options(),
                 },
             )
             .unwrap();
@@ -1669,19 +1657,7 @@ mod tests {
                 session_id,
                 runtime_id,
                 Command::Start {
-                    options: WireDriverStartOptions {
-                        provider: "codex".into(),
-                        binary: PathBuf::from("codex"),
-                        cwd: PathBuf::from("."),
-                        mode: "fullAccess".into(),
-                        model: None,
-                        reasoning_effort: None,
-                        service_tier: None,
-                        context_window: None,
-                        agent_preset: None,
-                        computer_use_enabled: false,
-                        provider_cursor: None,
-                    },
+                    options: test_start_options(),
                 },
             )
             .unwrap();
@@ -1788,19 +1764,7 @@ mod tests {
                 session_id,
                 runtime_id,
                 Command::Start {
-                    options: WireDriverStartOptions {
-                        provider: "codex".into(),
-                        binary: PathBuf::from("codex"),
-                        cwd: PathBuf::from("."),
-                        mode: "fullAccess".into(),
-                        model: None,
-                        reasoning_effort: None,
-                        service_tier: None,
-                        context_window: None,
-                        agent_preset: None,
-                        computer_use_enabled: false,
-                        provider_cursor: None,
-                    },
+                    options: test_start_options(),
                 },
             )
             .unwrap();
@@ -2524,8 +2488,8 @@ mod tests {
         assert_eq!(close_responses, [true, true]);
     }
 
-    fn test_start_options() -> WireDriverStartOptions {
-        WireDriverStartOptions {
+    fn test_start_options() -> Box<WireDriverStartOptions> {
+        Box::new(WireDriverStartOptions {
             provider: "codex".into(),
             binary: PathBuf::from("codex"),
             cwd: PathBuf::from("."),
@@ -2537,6 +2501,6 @@ mod tests {
             agent_preset: None,
             computer_use_enabled: false,
             provider_cursor: None,
-        }
+        })
     }
 }

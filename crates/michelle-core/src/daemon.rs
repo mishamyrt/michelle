@@ -397,7 +397,9 @@ impl Backend for MichelleBackend {
                     window,
                     &project_roots,
                 );
-                Ok(ResponsePayload::UsageHistory { history })
+                Ok(ResponsePayload::UsageHistory {
+                    history: Box::new(history),
+                })
             }
             Command::LoadSkills { projects } => {
                 let locations = crate::skills::skill_locations(&projects);
@@ -588,7 +590,7 @@ impl Backend for MichelleBackend {
             Command::MoveSessionToProject { project_id } => {
                 let (session, project) = self.move_session_to_project(session_id, project_id)?;
                 Ok(ResponsePayload::Session {
-                    session: Some(session),
+                    session: Some(Box::new(session)),
                     project: Some(project),
                 })
             }
@@ -603,7 +605,7 @@ impl Backend for MichelleBackend {
                     .find(|session| session.id == session_id)
                 {
                     self.task_store.hydrate(session)?;
-                    Some(session.clone())
+                    Some(Box::new(session.clone()))
                 } else {
                     None
                 };
@@ -824,7 +826,7 @@ impl Backend for MichelleBackend {
                 let (session, checkpoint_warning) =
                     self.fork_session_from_response(session_id, turn_count)?;
                 Ok(ResponsePayload::SessionForked {
-                    session,
+                    session: Box::new(session),
                     checkpoint_warning,
                 })
             }
@@ -832,7 +834,7 @@ impl Backend for MichelleBackend {
                 let (session, cleanup_warning) =
                     self.rewind_session_to_message(session_id, turn_count)?;
                 Ok(ResponsePayload::SessionRewound {
-                    session,
+                    session: Box::new(session),
                     cleanup_warning,
                 })
             }
@@ -1366,7 +1368,7 @@ impl MichelleBackend {
             )),
             ProviderKind::Cursor => {
                 let fork = fork_provider_session(ProviderSessionForkRequest::Cursor {
-                    source: source.clone(),
+                    source: Box::new(source.clone()),
                     turn_count,
                 })?;
                 Ok((fork.cursor, HashMap::new()))
@@ -1589,7 +1591,7 @@ impl MichelleBackend {
             }
             ProviderKind::Cursor => {
                 let cursor = fork_provider_session(ProviderSessionForkRequest::Cursor {
-                    source: source.clone(),
+                    source: Box::new(source.clone()),
                     turn_count: retained_turn_count,
                 })?
                 .cursor;

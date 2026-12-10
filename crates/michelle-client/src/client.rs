@@ -23,13 +23,8 @@ const READ_POLL_INTERVAL: Duration = Duration::from_millis(25);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_BUFFERED_EVENTS_PER_RUNTIME: usize = 4096;
 
-enum Outgoing {
-    Message(ClientMessage),
-    Shutdown,
-}
-
 struct ClientInner {
-    outgoing: Sender<Outgoing>,
+    outgoing: Sender<ClientMessage>,
     pending: Mutex<HashMap<Uuid, Sender<Result<ResponsePayload, RpcError>>>>,
     sessions: Mutex<HashMap<(Uuid, Uuid), Sender<SequencedEvent>>>,
     pending_events: Mutex<HashMap<(Uuid, Uuid), VecDeque<SequencedEvent>>>,
@@ -178,12 +173,7 @@ impl DaemonClient {
             runtime_id,
             command,
         });
-        if self
-            .inner
-            .outgoing
-            .send(Outgoing::Message(message))
-            .is_err()
-        {
+        if self.inner.outgoing.send(message).is_err() {
             self.inner.pending.lock().remove(&request_id);
             bail!("Michelle daemon connection is closed");
         }
@@ -208,7 +198,7 @@ impl DaemonClient {
         }
         self.inner
             .outgoing
-            .send(Outgoing::Message(ClientMessage::Request(Request {
+            .send(ClientMessage::Request(Request {
                 // The nil request id is reserved for fire-and-forget controls;
                 // the daemon executes them in the runtime mailbox but does
                 // not allocate or send a response.
@@ -216,7 +206,7 @@ impl DaemonClient {
                 session_id,
                 runtime_id,
                 command,
-            })))
+            }))
             .map_err(|_| anyhow!("Michelle daemon connection is closed"))
     }
 
@@ -235,7 +225,7 @@ impl DaemonClient {
     }
 
     pub fn shutdown(&self) {
-        let _ = self.inner.outgoing.send(Outgoing::Shutdown);
+        let _ = self.inner.outgoing.send(ClientMessage::Shutdown);
     }
 }
 
@@ -254,22 +244,18 @@ fn daemon_url(address: &str) -> anyhow::Result<String> {
 
 fn run_client(
     mut socket: WebSocket<MaybeTlsStream<TcpStream>>,
-    outgoing: Receiver<Outgoing>,
+    outgoing: Receiver<ClientMessage>,
     inner: Arc<ClientInner>,
 ) {
     'connection: loop {
         while let Ok(message) = outgoing.try_recv() {
-            match message {
-                Outgoing::Message(message) => {
-                    if write_json(&mut socket, &message).is_err() {
-                        break 'connection;
-                    }
-                }
-                Outgoing::Shutdown => {
-                    let _ = write_json(&mut socket, &ClientMessage::Shutdown);
-                    let _ = socket.flush();
-                    break 'connection;
-                }
+            if matches!(message, ClientMessage::Shutdown) {
+                let _ = write_json(&mut socket, &message);
+                let _ = socket.flush();
+                break 'connection;
+            }
+            if write_json(&mut socket, &message).is_err() {
+                break 'connection;
             }
         }
 

@@ -83,7 +83,7 @@ pub enum Command {
     /// or otherwise mutating the provider process.
     AttachSession,
     Start {
-        options: WireDriverStartOptions,
+        options: Box<WireDriverStartOptions>,
     },
     Prompt {
         prompt: String,
@@ -410,7 +410,7 @@ pub enum ResponsePayload {
         permissions: ComputerPermissions,
     },
     UsageHistory {
-        history: UsageHistory,
+        history: Box<UsageHistory>,
     },
     SkillsCatalog {
         catalog: SkillsCatalog,
@@ -425,7 +425,7 @@ pub enum ResponsePayload {
         sessions: Vec<AgentSession>,
     },
     Session {
-        session: Option<AgentSession>,
+        session: Option<Box<AgentSession>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<Project>,
     },
@@ -456,11 +456,11 @@ pub enum ResponsePayload {
         result: ProviderSessionFork,
     },
     SessionForked {
-        session: AgentSession,
+        session: Box<AgentSession>,
         checkpoint_warning: Option<String>,
     },
     SessionRewound {
-        session: AgentSession,
+        session: Box<AgentSession>,
         cleanup_warning: Option<String>,
     },
     Workspace {

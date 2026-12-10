@@ -1153,7 +1153,7 @@ fn handle_claude_system(
                 .insert(task_id.clone(), description.to_owned());
         }
         let _ = events.send(DriverEvent::BackgroundWork(BackgroundWorkEvent::Upsert(
-            item,
+            Box::new(item),
         )));
         // Establish the registry item before its tail thread can enqueue the
         // first delta; an output-before-start race would otherwise discard it.
@@ -1341,7 +1341,7 @@ fn handle_message(
                 item.key = key;
                 item.background = true;
                 let _ = events.send(DriverEvent::BackgroundWork(BackgroundWorkEvent::Upsert(
-                    item,
+                    Box::new(item),
                 )));
             }
         }

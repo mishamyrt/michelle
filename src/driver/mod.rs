@@ -25,7 +25,7 @@ pub(crate) fn start_remote(
     let client = daemon.client();
     let runtime_id = uuid::Uuid::new_v4();
     let command = michelle_client::Command::Start {
-        options: michelle_client::WireDriverStartOptions {
+        options: Box::new(michelle_client::WireDriverStartOptions {
             provider: michelle_client::encode_enum(provider)?,
             binary: options.binary,
             cwd: options.cwd,
@@ -40,7 +40,7 @@ pub(crate) fn start_remote(
                 .provider_cursor
                 .map(serde_json::to_value)
                 .transpose()?,
-        },
+        }),
     };
     let supports_steer = match client.request(session_id, runtime_id, command) {
         Ok(michelle_client::ResponsePayload::Started { supports_steer }) => supports_steer,

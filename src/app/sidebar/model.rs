@@ -395,7 +395,7 @@ impl Michelle {
                         michelle_protocol::ResponsePayload::Session {
                             session: Some(session),
                             project: Some(project),
-                        } => Ok((session, project)),
+                        } => Ok((*session, project)),
                         _ => anyhow::bail!("the daemon did not return the moved chat"),
                     }
                 })

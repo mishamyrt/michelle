@@ -4,11 +4,12 @@ use serde::{Deserialize, Serialize};
 
 /// The language preference Michelle persists. `System` resolves to one of the
 /// locales Michelle deliberately ships today.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AppLanguage {
     // Removed locales fall back without invalidating the rest of the settings.
     #[serde(alias = "simplified-chinese", alias = "japanese")]
+    #[default]
     System,
     English,
     Russian,
@@ -53,12 +54,6 @@ impl AppLanguage {
         } else {
             Self::English
         }
-    }
-}
-
-impl Default for AppLanguage {
-    fn default() -> Self {
-        Self::System
     }
 }
 

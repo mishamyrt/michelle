@@ -39,7 +39,7 @@ impl Default for BackgroundOutputViewport {
 impl BackgroundWorkRegistry {
     fn apply(&mut self, event: BackgroundWorkEvent) {
         match event {
-            BackgroundWorkEvent::Upsert(item) => self.upsert(item),
+            BackgroundWorkEvent::Upsert(item) => self.upsert(*item),
             BackgroundWorkEvent::OutputDelta { key, delta } => self.append_output(&key, &delta),
             BackgroundWorkEvent::ReconcileProcesses { items } => self.reconcile_processes(items),
             BackgroundWorkEvent::ReconcileLive { items } => self.reconcile_live(items),
@@ -491,7 +491,7 @@ impl Michelle {
         item.detail = activity.detail.clone();
         item.output = activity.output.clone();
         item.origin_activity_id = Some(provider_id);
-        self.handle_background_work_event(session_id, BackgroundWorkEvent::Upsert(item));
+        self.handle_background_work_event(session_id, BackgroundWorkEvent::Upsert(Box::new(item)));
     }
 
     pub(super) fn handle_background_work_event(

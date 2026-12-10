@@ -211,7 +211,7 @@ impl CodexStreamState {
                         item.background = true;
                         item.updated_at_ms = unix_time_millis();
                         let _ = events.send(DriverEvent::BackgroundWork(
-                            BackgroundWorkEvent::Upsert(item),
+                            BackgroundWorkEvent::Upsert(Box::new(item)),
                         ));
                     }
                 }
@@ -366,12 +366,12 @@ impl CodexStreamState {
                     let complete = method == "item/completed";
                     if let Some(work) = codex_command_work(item, complete) {
                         let _ = events.send(DriverEvent::BackgroundWork(
-                            BackgroundWorkEvent::Upsert(work),
+                            BackgroundWorkEvent::Upsert(Box::new(work)),
                         ));
                     }
                     for work in codex_subagent_work(item) {
                         let _ = events.send(DriverEvent::BackgroundWork(
-                            BackgroundWorkEvent::Upsert(work),
+                            BackgroundWorkEvent::Upsert(Box::new(work)),
                         ));
                     }
                     let kind = codex_activity_kind(item);

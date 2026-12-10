@@ -77,7 +77,7 @@ impl LayoutCache {
 
 #[derive(Clone, Debug)]
 enum Content {
-    Text(ShapedLine),
+    Text(Rc<ShapedLine>),
     Formula(usize),
     Break,
 }
@@ -692,7 +692,7 @@ fn text_tokens(
                     width: f32::from(line.width()),
                     ascent: f32::from(line.ascent) + leading,
                     descent: f32::from(line.descent) + leading,
-                    content: Content::Text(line),
+                    content: Content::Text(Rc::new(line)),
                 });
                 start = end;
             }
@@ -777,12 +777,12 @@ fn arrange(tokens: &[Token], width: f32, line_height: f32, align: TextAlign) -> 
                     remainder = Some(Token {
                         range: middle..token.range.end,
                         width: f32::from(right.width()),
-                        content: Content::Text(right),
+                        content: Content::Text(Rc::new(right)),
                         ..token.clone()
                     });
                     token.range.end = middle;
                     token.width = f32::from(left.width());
-                    token.content = Content::Text(left);
+                    token.content = Content::Text(Rc::new(left));
                 }
             }
             ascent = ascent.max(token.ascent);

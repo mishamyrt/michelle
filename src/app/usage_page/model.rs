@@ -76,7 +76,7 @@ impl Michelle {
                             project_roots,
                         },
                     )? {
-                        michelle_client::ResponsePayload::UsageHistory { history } => Ok(history),
+                        michelle_client::ResponsePayload::UsageHistory { history } => Ok(*history),
                         _ => anyhow::bail!("the daemon returned an invalid usage response"),
                     }
                 })

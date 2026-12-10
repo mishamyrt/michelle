@@ -1750,7 +1750,7 @@ fn shell_work(data: &Value, events: &impl DriverEventSink, running: bool) {
         .and_then(Value::as_i64)
         .and_then(|exit| i32::try_from(exit).ok());
     let _ = events.send(DriverEvent::BackgroundWork(BackgroundWorkEvent::Upsert(
-        item,
+        Box::new(item),
     )));
 }
 

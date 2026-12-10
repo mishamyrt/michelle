@@ -1507,7 +1507,7 @@ impl BackgroundWorkItem {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum BackgroundWorkEvent {
-    Upsert(BackgroundWorkItem),
+    Upsert(Box<BackgroundWorkItem>),
     OutputDelta {
         key: BackgroundWorkKey,
         delta: String,

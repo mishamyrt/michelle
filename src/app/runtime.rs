@@ -534,7 +534,7 @@ fn perform_provider_rewind(
                         .workspace_client
                         .fork_provider_session(
                             michelle_client::provider_session::ProviderSessionForkRequest::Cursor {
-                                source: source.clone(),
+                                source: Box::new(source.clone()),
                                 turn_count: request.retained_turn_count,
                             },
                         )?
@@ -748,7 +748,7 @@ fn perform_response_fork(mut request: ResponseForkRequest) -> Result<PreparedRes
                     .workspace_client
                     .fork_provider_session(
                         michelle_client::provider_session::ProviderSessionForkRequest::Cursor {
-                            source: request.source.clone(),
+                            source: Box::new(request.source.clone()),
                             turn_count: request.turn_count,
                         },
                     )?
