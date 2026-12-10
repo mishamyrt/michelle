@@ -17,12 +17,8 @@ impl std::fmt::Debug for CachedImage {
 }
 
 impl CachedImage {
-    pub(in crate::app) fn new(
-        source_id: u64,
-        image: Arc<gpui::RenderImage>,
-        cx: &App,
-    ) -> Arc<Self> {
-        Arc::new(Self(crate::computer_use::PreviewImage::new(
+    pub(in crate::app) fn new(source_id: u64, image: Arc<gpui::RenderImage>, cx: &App) -> Rc<Self> {
+        Rc::new(Self(crate::computer_use::PreviewImage::new(
             source_id, image, cx,
         )))
     }
@@ -63,7 +59,7 @@ struct Entry {
 
 enum RemoteImageState {
     Loading(u64),
-    Ready(Arc<CachedImage>),
+    Ready(Rc<CachedImage>),
     Unavailable,
 }
 
@@ -79,7 +75,7 @@ impl ImageCache {
         reference: &str,
         view: gpui::EntityId,
         supported: bool,
-    ) -> (Option<Arc<CachedImage>>, Option<u64>) {
+    ) -> (Option<Rc<CachedImage>>, Option<u64>) {
         self.views
             .entry(view)
             .or_default()
@@ -111,7 +107,7 @@ impl ImageCache {
         (None, ticket)
     }
 
-    fn insert(&mut self, reference: String, image: Option<Arc<CachedImage>>) {
+    fn insert(&mut self, reference: String, image: Option<Rc<CachedImage>>) {
         self.clock += 1;
         let bytes = image.as_ref().map_or(0, |image| image.bytes());
         let previous = self.entries.insert(
@@ -125,7 +121,7 @@ impl ImageCache {
         self.bytes = self.bytes - previous.map_or(0, |entry| entry.bytes) + bytes;
     }
 
-    fn complete(&mut self, reference: String, ticket: u64, image: Option<Arc<CachedImage>>) {
+    fn complete(&mut self, reference: String, ticket: u64, image: Option<Rc<CachedImage>>) {
         self.loads -= 1;
         if self.entries.get(&reference).is_some_and(
             |entry| matches!(entry.state, RemoteImageState::Loading(current) if current == ticket),
@@ -177,7 +173,7 @@ impl Michelle {
         name: Option<&str>,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<Arc<CachedImage>> {
+    ) -> Option<Rc<CachedImage>> {
         if !michelle_protocol::blob::is_reference(reference)
             && !reference.starts_with(michelle_protocol::attachments::ATTACHMENT_SCHEME)
         {
@@ -261,7 +257,7 @@ impl ImageModel {
             .clear();
     }
 
-    pub(in crate::app) fn retain_preview(&self, reference: String, image: Arc<CachedImage>) {
+    pub(in crate::app) fn retain_preview(&self, reference: String, image: Rc<CachedImage>) {
         self.cache.borrow_mut().insert(reference, Some(image));
     }
 
@@ -275,7 +271,7 @@ mod image_cache_tests {
     use super::*;
     use gpui::TestAppContext;
 
-    fn image(cx: &App, width: usize, height: usize) -> Arc<CachedImage> {
+    fn image(cx: &App, width: usize, height: usize) -> Rc<CachedImage> {
         let source = gpui::Image::from_bytes(
             gpui::ImageFormat::Svg,
             format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><rect width="100%" height="100%" fill="#f00"/></svg>"##).into_bytes(),
@@ -414,7 +410,7 @@ mod image_cache_tests {
     fn image_cache_releases_decoded_data_but_keeps_an_open_preview(cx: &mut TestAppContext) {
         let (weak, decoded, mut cache, preview) = cx.update(|cx| {
             let image = image(cx, 16, 16);
-            let weak = Arc::downgrade(&image);
+            let weak = Rc::downgrade(&image);
             let decoded = Arc::downgrade(&image.image());
             let mut cache = ImageCache::default();
             cache.insert("preview".into(), Some(image.clone()));
@@ -439,7 +435,7 @@ mod image_cache_tests {
             let preview = image(cx, 16, 16);
             cache.insert("submitted".into(), Some(preview.clone()));
             cache.complete("submitted".into(), ticket, None);
-            assert!(Arc::ptr_eq(
+            assert!(Rc::ptr_eq(
                 &cache.request("submitted", view, true).0.unwrap(),
                 &preview
             ));

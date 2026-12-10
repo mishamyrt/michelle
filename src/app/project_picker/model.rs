@@ -36,7 +36,6 @@ impl Michelle {
     pub(super) fn apply_project_picker_action(
         &mut self,
         action: ProjectPickerAction,
-        site: ProjectPickerSite,
         cx: &mut Context<Self>,
     ) {
         match action {
@@ -46,24 +45,14 @@ impl Michelle {
                 {
                     return;
                 }
-                match site {
-                    ProjectPickerSite::EmptyState => self.select_project(project_id, cx),
-                    ProjectPickerSite::Composer => {
-                        self.select_project_from_composer(project_id, cx)
-                    }
-                }
+                self.select_project(project_id, cx);
             }
             ProjectPickerAction::NewProject => self.add_project(cx),
             ProjectPickerAction::NoProject => {
                 if self.selected_project().is_some_and(Project::is_projectless) {
                     return;
                 }
-                match site {
-                    ProjectPickerSite::EmptyState => self.create_projectless_session(cx),
-                    ProjectPickerSite::Composer => {
-                        self.create_projectless_session_from_composer(cx)
-                    }
-                }
+                self.create_projectless_session(cx);
             }
         }
     }

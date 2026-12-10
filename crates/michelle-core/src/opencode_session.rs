@@ -55,9 +55,6 @@ const MAX_MESSAGE_PAGES: usize = 1_000;
 /// is how the route asks for roots only; it is echoed back inside the opaque
 /// cursor as `"parentID":"null"`, so it survives pagination.
 const ROOT_SESSIONS_ONLY: &str = "null";
-/// OpenCode's own default primary agent. A session created without one comes
-/// back with `agent: "build"`, and the roster carries no `isDefault` marker.
-#[allow(dead_code)]
 
 /// Lists the adopted service's root sessions across every workspace, newest
 /// first.
@@ -65,6 +62,7 @@ const ROOT_SESSIONS_ONLY: &str = "null";
 /// Returns an empty catalog when no service is registered or healthy. That is
 /// the whole point of the attach-only rule: the Resume picker must never be
 /// the thing that starts the user's daemon.
+#[allow(dead_code)]
 pub fn list_provider_sessions(
     binary: &Path,
     limit: usize,

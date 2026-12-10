@@ -7,12 +7,13 @@ use crate::ui::{
     squircle::{SquircleStyled, squircle},
 };
 
+type PopoverContent = dyn Fn(&ContextMenuHandle, &mut Window, &mut App) -> AnyElement;
+
 /// A chrome-less card: dismissal and the menu key context, nothing else.
 #[derive(IntoElement)]
 pub(super) struct PopoverCard {
     pub(super) handle: ContextMenuHandle,
-    #[allow(clippy::type_complexity)]
-    pub(super) content: Rc<dyn Fn(&ContextMenuHandle, &mut Window, &mut App) -> AnyElement>,
+    pub(super) content: Rc<PopoverContent>,
 }
 
 impl RenderOnce for PopoverCard {
@@ -41,8 +42,7 @@ impl RenderOnce for PopoverCard {
 pub(super) struct MenuCard {
     pub(super) id: ElementId,
     pub(super) handle: ContextMenuHandle,
-    #[allow(clippy::type_complexity)]
-    pub(super) items: Rc<dyn Fn(&mut App) -> Vec<MenuItem>>,
+    pub(super) items: Rc<MenuItems>,
 }
 
 impl RenderOnce for MenuCard {
@@ -124,7 +124,7 @@ impl RenderOnce for MenuCard {
                 let focusable = focusable.clone();
                 let items = item_builder.clone();
                 move |event: &KeyDownEvent, window, cx| {
-                    on_menu_key(&handle, &focusable, &items, event, window, cx);
+                    on_menu_key(&handle, &focusable, items.as_ref(), event, window, cx);
                 }
             })
             .child(root_card);
@@ -426,7 +426,7 @@ fn row(
     highlighted: bool,
     theme: &UiColors,
     handle: ContextMenuHandle,
-    on_click: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    on_click: Option<MenuAction>,
 ) -> gpui::Stateful<gpui::Div> {
     let accent = theme.accent;
     div()

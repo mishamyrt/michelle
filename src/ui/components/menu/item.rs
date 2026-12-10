@@ -1,5 +1,7 @@
 use super::*;
 
+type RenderMenuItem = dyn Fn(&mut Window, &mut App) -> AnyElement;
+
 /// One row of a menu.
 #[derive(Clone)]
 pub enum MenuItem {
@@ -15,8 +17,7 @@ pub enum MenuItem {
         /// Shown greyed and inert. Preferred over omitting the row when the
         /// action is temporarily unavailable, so the menu keeps a stable shape.
         disabled: bool,
-        #[allow(clippy::type_complexity)]
-        on_click: Rc<dyn Fn(&mut Window, &mut App)>,
+        on_click: MenuAction,
     },
     /// Opens a one-level flyout beside the parent card. `value` keeps the
     /// current choice visible in the parent row, matching native inspector
@@ -24,17 +25,14 @@ pub enum MenuItem {
     Submenu {
         label: SharedString,
         value: Option<SharedString>,
-        #[allow(clippy::type_complexity)]
-        items: Rc<dyn Fn(&mut App) -> Vec<MenuItem>>,
+        items: Rc<MenuItems>,
     },
     /// A caller-drawn row, for choices that need more than a label — a badge, a
     /// secondary line, an inline swatch. Clickable when `on_click` is set.
     Custom {
-        #[allow(clippy::type_complexity)]
-        render: Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>,
+        render: Rc<RenderMenuItem>,
         selected: bool,
-        #[allow(clippy::type_complexity)]
-        on_click: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+        on_click: Option<MenuAction>,
     },
     /// A non-interactive caption grouping the rows beneath it.
     Header(SharedString),
@@ -130,7 +128,7 @@ impl MenuItem {
         }
     }
 
-    pub(super) fn click_handler(self) -> Option<Rc<dyn Fn(&mut Window, &mut App)>> {
+    pub(super) fn click_handler(self) -> Option<MenuAction> {
         match self {
             Self::Entry {
                 disabled: false,

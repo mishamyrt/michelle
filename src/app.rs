@@ -282,7 +282,6 @@ pub use commit_dialog::init as init_commit_dialog_keys;
 use components::*;
 pub use goal_dialog::init as init_goal_dialog_keys;
 pub use image_preview::init as init_image_preview_keys;
-use project_picker::ProjectPickerSite;
 pub use sidebar::init as init_sidebar_keys;
 pub use skills_page::init as init_skills_keys;
 use streaming::*;

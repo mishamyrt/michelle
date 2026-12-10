@@ -7,6 +7,13 @@ pub use project_selector::ProjectNameSelector;
 pub(in crate::app) use project_selector::project_label;
 pub use providers::{provider_color, provider_icon, provider_mark};
 
+/// Collapse provider- or page-supplied text into a label that cannot contain
+/// hard line breaks. GPUI's `truncate()` prevents wrapping, but explicit
+/// newlines still produce multiple visual lines.
+pub(in crate::app) fn single_line_label(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -45,11 +52,4 @@ mod tests {
             );
         }
     }
-}
-
-/// Collapse provider- or page-supplied text into a label that cannot contain
-/// hard line breaks. GPUI's `truncate()` prevents wrapping, but explicit
-/// newlines still produce multiple visual lines.
-pub(in crate::app) fn single_line_label(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

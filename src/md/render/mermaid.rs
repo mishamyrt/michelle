@@ -232,7 +232,7 @@ fn pump(cx: &mut App) {
         });
         cx.spawn(async move |cx| {
             let (key, rendered) = task.await;
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 let mut cache = cx.global::<Store>().0.borrow_mut();
                 cache.active -= 1;
                 let views = cache.complete(&key, rendered);
@@ -368,9 +368,10 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{source}: {error:?}"));
             assert!(light.width > 0.0 && light.height > 0.0);
             assert_eq!((light.width, light.height), (dark.width, dark.height));
-            let pixels = light.image.as_bytes(0).unwrap();
-            assert!(pixels.chunks_exact(4).any(|pixel| pixel[3] > 0));
-            assert!(pixels.len() <= MAX_PIXELS as usize * 4);
+            let bytes = light.image.as_bytes(0).unwrap();
+            let (pixels, _) = bytes.as_chunks::<4>();
+            assert!(pixels.iter().any(|pixel| pixel[3] > 0));
+            assert!(bytes.len() <= MAX_PIXELS as usize * 4);
             assert_ne!(light.image.as_bytes(0), dark.image.as_bytes(0));
         }
     }

@@ -101,7 +101,7 @@ fn build_grok_computer_use_config(
             ) {
                 continue;
             }
-            fs_ext::symlink(&entry.path(), &grok_home.join(name)).with_context(|| {
+            fs_ext::symlink(entry.path(), grok_home.join(name)).with_context(|| {
                 format!(
                     "could not mirror Grok runtime resource {}",
                     entry.path().display()

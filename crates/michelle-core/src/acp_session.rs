@@ -149,7 +149,7 @@ pub fn list_provider_sessions(
                     break;
                 }
             }
-            found.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            found.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
             found.truncate(limit);
             Ok(found)
         },

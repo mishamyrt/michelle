@@ -1,11 +1,8 @@
-//! The project picker behind the empty-state headline and the composer's
-//! project chip: a filter field over a virtualized project list, with the
-//! add-project and no-project actions pinned beneath it so a long list can
-//! never push them out of reach.
+//! The empty-state headline opens a project picker with a filter field and a
+//! virtualized list. The add-project and no-project actions are pinned below
+//! the list.
 //!
-//! The two triggers never have their panels open together, so they share one
-//! filter field, one keyboard cursor and one list. Rows are only ranked while
-//! a panel is open; a closed picker costs what any other closed menu does.
+//! Projects are ranked only while the picker is open.
 
 use crate::ui::squircle::{SquircleExt, SquircleStyled, squircle};
 use crate::ui::{IconSize, SelectableRow, SfSymbol};
@@ -73,31 +70,6 @@ fn styled_project_picker_row(
         .active(|style| style.opacity(1.0))
 }
 
-/// Where a picker is drawn, which decides its anchoring and how a choice
-/// lands. The composer's variants also carry its draft to the new project.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum ProjectPickerSite {
-    EmptyState,
-    Composer,
-}
-
-impl ProjectPickerSite {
-    fn menu_id(self) -> &'static str {
-        match self {
-            Self::EmptyState => "empty-state-project",
-            Self::Composer => "workspace-project",
-        }
-    }
-
-    fn align(self) -> MenuAlign {
-        match self {
-            Self::EmptyState => MenuAlign::BelowLeft,
-            // The composer sits at the bottom of the window.
-            Self::Composer => MenuAlign::AboveLeft,
-        }
-    }
-}
-
 /// A keyboard-reachable target, in drawn order: the filtered project rows,
 /// then the two pinned actions.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -114,8 +86,7 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let site = ProjectPickerSite::EmptyState;
-        let handle = self.project_picker_handle(site, cx);
+        let handle = self.project_picker_handle(cx);
         if handle.is_open() {
             return;
         }
@@ -132,22 +103,17 @@ impl Michelle {
             for menu in other_open {
                 menu.close(window, cx);
             }
-            crate::ui::menu::toggle_popover(&handle, site.align(), window, cx);
+            crate::ui::menu::toggle_popover(&handle, MenuAlign::BelowLeft, window, cx);
         });
     }
 
-    /// The menu handle for `site`'s picker. Opening resets the filter and the
-    /// keyboard cursor and hands focus to the field; closing returns focus to
-    /// the composer, as the branch picker does.
-    pub(super) fn project_picker_handle(
-        &self,
-        site: ProjectPickerSite,
-        cx: &mut Context<Self>,
-    ) -> ContextMenuHandle {
+    /// Opening resets the filter and keyboard cursor and focuses the field.
+    /// Closing returns focus to the composer.
+    pub(super) fn project_picker_handle(&self, cx: &mut Context<Self>) -> ContextMenuHandle {
         let weak = cx.entity().downgrade();
         let search = self.project_picker_ui.search.clone();
         let search_focus = search.read(cx).focus_handle(cx);
-        self.menu_handle_with(site.menu_id(), cx, move |open, window, cx| {
+        self.menu_handle_with("empty-state-project", cx, move |open, window, cx| {
             let _ = weak.update(cx, |this, cx| {
                 this.project_picker_ui.highlight = None;
                 if open {
@@ -174,7 +140,6 @@ impl Michelle {
         &self,
         trigger: E,
         handle: &ContextMenuHandle,
-        site: ProjectPickerSite,
         cx: &mut Context<Self>,
     ) -> AnyElement
     where
@@ -220,7 +185,7 @@ impl Michelle {
         popover(
             trigger,
             handle,
-            site.align(),
+            MenuAlign::BelowLeft,
             move |popover, window, app_cx| {
                 let search_focused = search.read(app_cx).is_visually_focused(window);
                 let rows = if projects.is_empty() {
@@ -286,7 +251,6 @@ impl Michelle {
                                     let _ = select_weak.update(cx, |this, cx| {
                                         this.apply_project_picker_action(
                                             ProjectPickerAction::Select(project_id),
-                                            site,
                                             cx,
                                         );
                                     });
@@ -317,7 +281,7 @@ impl Michelle {
                         popover.close(window, cx);
                         window.refresh();
                         let _ = weak.update(cx, |this, cx| {
-                            this.apply_project_picker_action(action, site, cx);
+                            this.apply_project_picker_action(action, cx);
                         });
                     })
                 };
@@ -382,7 +346,7 @@ impl Michelle {
                         confirm_popover.close(window, cx);
                         window.refresh();
                         let _ = confirm_weak.update(cx, |this, cx| {
-                            this.apply_project_picker_action(action, site, cx);
+                            this.apply_project_picker_action(action, cx);
                         });
                     })
                     .child(
@@ -473,6 +437,24 @@ impl Michelle {
         }
         cx.notify();
     }
+}
+
+pub(super) fn subscribe_search(search_input: &Entity<TextInput>, cx: &mut Context<Michelle>) {
+    cx.subscribe(
+        search_input,
+        |this: &mut Michelle, search, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Edited) {
+                if search.read(cx).content().trim().is_empty() {
+                    this.project_picker_ui.highlight = None;
+                } else {
+                    this.project_picker_ui.highlight = Some(0);
+                    this.project_picker_ui.list_state.scroll_to_reveal_item(0);
+                }
+                cx.notify();
+            }
+        },
+    )
+    .detach();
 }
 
 #[cfg(test)]
@@ -650,22 +632,4 @@ mod tests {
         let entries = visible_project_entries(&state, "missing", &mut matcher);
         assert!(group_project_entries(entries, groups).is_empty());
     }
-}
-
-pub(super) fn subscribe_search(search_input: &Entity<TextInput>, cx: &mut Context<Michelle>) {
-    cx.subscribe(
-        search_input,
-        |this: &mut Michelle, search, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Edited) {
-                if search.read(cx).content().trim().is_empty() {
-                    this.project_picker_ui.highlight = None;
-                } else {
-                    this.project_picker_ui.highlight = Some(0);
-                    this.project_picker_ui.list_state.scroll_to_reveal_item(0);
-                }
-                cx.notify();
-            }
-        },
-    )
-    .detach();
 }

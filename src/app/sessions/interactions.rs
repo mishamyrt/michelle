@@ -414,12 +414,13 @@ impl Michelle {
             .selected_session
             .and_then(|session_id| self.sessions.runtime.runtimes.get_mut(&session_id))
         {
-            if let Some(preview) = runtime.computer_use_previews.iter_mut().find(|preview| {
+            let preview = runtime.computer_use_previews.iter_mut().find(|preview| {
                 preview
                     .target
                     .as_ref()
                     .is_some_and(|target| target.window_id == window_id)
-            }) {
+            });
+            if let Some(preview) = preview {
                 // Keep the hidden entry until the turn ends so the next
                 // screenshot cannot reopen a preview the user just closed.
                 preview.visible = false;

@@ -1,5 +1,5 @@
 use super::branch_picker::model::visible_branch_entries;
-use super::composer::attachments::{dropped_file_mention, pasted_text_attachment_upload};
+use super::composer::attachments::pasted_text_attachment_upload;
 use super::composer::model::merged_submission;
 use super::composer::{ComposerSubmitAction, composer_submit_action};
 use super::runtime::{merge_remote_session_catalog, session_has_active_provider_turn};
@@ -240,36 +240,6 @@ fn toast_pause_preserves_time_with_a_readable_minimum() {
     assert_eq!(
         paused_toast_duration(Duration::from_secs(1), Duration::from_secs(5)),
         Duration::from_millis(800)
-    );
-}
-
-#[test]
-fn dropped_files_mention_project_relative_paths() {
-    let root = std::path::Path::new("/work/repo");
-    assert_eq!(
-        dropped_file_mention(
-            Some(root),
-            std::path::Path::new("/work/repo/src/main.rs"),
-            false
-        ),
-        "src/main.rs"
-    );
-    assert_eq!(
-        dropped_file_mention(Some(root), std::path::Path::new("/tmp/shot.png"), false),
-        "/tmp/shot.png"
-    );
-    assert_eq!(
-        dropped_file_mention(Some(root), std::path::Path::new("/work/repo/src"), true),
-        "src/"
-    );
-    // The project root itself relativizes to nothing; keep it absolute.
-    assert_eq!(
-        dropped_file_mention(Some(root), std::path::Path::new("/work/repo"), true),
-        "/work/repo/"
-    );
-    assert_eq!(
-        dropped_file_mention(None, std::path::Path::new("/tmp/no project.png"), false),
-        "/tmp/no project.png"
     );
 }
 
@@ -1292,7 +1262,8 @@ fn the_row_fingerprint_moves_whenever_the_fold_does() {
         "expanding a turn fold"
     );
 
-    let mutations: Vec<(&str, fn(&mut AgentSession))> = vec![
+    type SessionMutation = fn(&mut AgentSession);
+    let mutations: [(&str, SessionMutation); _] = [
         ("a new message", |session| {
             session.push_message(MessageRole::User, "One more thing");
         }),

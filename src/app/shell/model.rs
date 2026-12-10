@@ -160,35 +160,6 @@ pub(in crate::app) fn resized_sidebar_widths(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sidebar_widths_resize_independently_within_the_window() {
-        assert_eq!(fitted_sidebar_navigation_width(400.0, None), 184.0);
-        assert_eq!(fitted_sidebar_navigation_width(340.0, Some(250.0)), 164.0);
-
-        let (total, navigation) = resized_sidebar_widths(
-            PanelResizeTarget::SidebarNavigation,
-            440.0,
-            200.0,
-            260.0,
-            600.0,
-        );
-        assert_eq!((navigation, total - navigation), (260.0, 240.0));
-
-        let (total, navigation) = resized_sidebar_widths(
-            PanelResizeTarget::SidebarThreads,
-            total,
-            navigation,
-            400.0,
-            580.0,
-        );
-        assert_eq!((navigation, total - navigation), (260.0, 320.0));
-    }
-}
-
 pub(in crate::app) fn fitted_panel_widths(
     viewport_width: f32,
     sidebar_visible: bool,
@@ -351,4 +322,33 @@ pub(in crate::app) fn next_time_label_change(sessions: &[AgentSession], now: u64
         }
     }
     next
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sidebar_widths_resize_independently_within_the_window() {
+        assert_eq!(fitted_sidebar_navigation_width(400.0, None), 184.0);
+        assert_eq!(fitted_sidebar_navigation_width(340.0, Some(250.0)), 164.0);
+
+        let (total, navigation) = resized_sidebar_widths(
+            PanelResizeTarget::SidebarNavigation,
+            440.0,
+            200.0,
+            260.0,
+            600.0,
+        );
+        assert_eq!((navigation, total - navigation), (260.0, 240.0));
+
+        let (total, navigation) = resized_sidebar_widths(
+            PanelResizeTarget::SidebarThreads,
+            total,
+            navigation,
+            400.0,
+            580.0,
+        );
+        assert_eq!((navigation, total - navigation), (260.0, 320.0));
+    }
 }

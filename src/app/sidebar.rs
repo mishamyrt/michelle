@@ -1828,12 +1828,11 @@ impl Michelle {
                 }
             })
             .unwrap_or_else(|| tr!("project.your_project"));
-        let handle = self.project_picker_handle(ProjectPickerSite::EmptyState, cx);
+        let handle = self.project_picker_handle(cx);
         let project_selector = self.render_project_picker(
             ProjectNameSelector::new("empty-state-project", project_name)
                 .selected(handle.is_open()),
             &handle,
-            ProjectPickerSite::EmptyState,
             cx,
         );
         div()

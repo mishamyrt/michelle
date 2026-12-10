@@ -143,8 +143,7 @@ fn review_fix_request(text: &str) -> Option<ReviewFixRequest> {
         "fix all findings",
         "fix the remaining findings",
     ]
-    .iter()
-    .any(|phrase| text == *phrase)
+    .contains(&text)
     {
         Some(ReviewFixRequest::Latest)
     } else {
@@ -172,9 +171,14 @@ fn open_findings(
         .join("\n\n---\n\n")
 }
 
+struct CachedReport {
+    text_len: usize,
+    report: Option<Rc<Report>>,
+}
+
 #[derive(Default)]
 pub(in crate::app) struct ChatReviews {
-    reports: RefCell<HashMap<Uuid, (usize, Option<Rc<Report>>)>>,
+    reports: RefCell<HashMap<Uuid, CachedReport>>,
     markdown: RefCell<HashMap<ReviewThreadRef, MarkdownView>>,
 }
 
@@ -190,14 +194,15 @@ impl ChatReviews {
         }
         let text = message.visible_content();
         let mut reports = self.reports.borrow_mut();
-        let (length, report) = reports
-            .entry(message.id)
-            .or_insert_with(|| (text.len(), parse_report(text).map(Rc::new)));
-        if *length != text.len() {
-            *length = text.len();
-            *report = parse_report(text).map(Rc::new);
+        let cached = reports.entry(message.id).or_insert_with(|| CachedReport {
+            text_len: text.len(),
+            report: parse_report(text).map(Rc::new),
+        });
+        if cached.text_len != text.len() {
+            cached.text_len = text.len();
+            cached.report = parse_report(text).map(Rc::new);
         }
-        report.clone()
+        cached.report.clone()
     }
 
     fn fixes(&self, session: &AgentSession, request: ReviewFixRequest) -> Option<String> {

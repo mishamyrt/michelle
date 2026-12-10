@@ -364,7 +364,7 @@ impl Michelle {
 
         let mut providers: Vec<_> = history.providers.iter().collect();
         if metric == UsageMetric::Tokens {
-            providers.sort_by(|a, b| b.total_tokens.cmp(&a.total_tokens));
+            providers.sort_by_key(|a| std::cmp::Reverse(a.total_tokens));
         }
         for (index, provider) in providers.into_iter().enumerate() {
             let kind = provider_kind(provider.provider);
@@ -2014,7 +2014,7 @@ fn usage_month_strip(
                         continue;
                     }
                     let band_height = ((*band / peak) as f32 * height).max(1.5);
-                    top = top - px(band_height);
+                    top -= px(band_height);
                     if top < bounds.origin.y {
                         top = bounds.origin.y;
                     }

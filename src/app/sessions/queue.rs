@@ -10,39 +10,6 @@ fn next_queued_submission(session: &AgentSession) -> Option<usize> {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::{ReviewReply, ReviewThreadRef};
-
-    #[test]
-    fn dismissed_queued_reply_stays_editable_without_blocking_the_next_message() {
-        let mut session = AgentSession::new(Uuid::new_v4(), ProviderKind::Codex);
-        session.begin_turn("Review the cache");
-        let message_id = session.push_message(MessageRole::Assistant, "Finding");
-        let thread = ReviewThreadRef {
-            message_id,
-            finding_index: 0,
-        };
-        let mut reply = QueuedMessage::new("What would you change?");
-        reply.review_reply = Some(ReviewReply {
-            thread,
-            finding: "Finding".into(),
-        });
-        session.queued_messages = vec![reply, QueuedMessage::new("Run the tests")];
-
-        session.dismissed_review_findings.insert(thread);
-        assert_eq!(next_queued_submission(&session), Some(1));
-        session.queued_messages.remove(1);
-        assert_eq!(next_queued_submission(&session), None);
-        assert_eq!(session.queued_messages[0].content, "What would you change?");
-        session.dismissed_review_findings.remove(&thread);
-        assert_eq!(next_queued_submission(&session), Some(0));
-        session.messages.retain(|message| message.id != message_id);
-        assert_eq!(next_queued_submission(&session), None);
-    }
-}
-
 impl Michelle {
     pub(in crate::app) fn defer_queue_drain(&mut self, session_id: Uuid) {
         if !self
@@ -204,5 +171,38 @@ impl Michelle {
             ComposerSubmission::from_queued_message(message),
             cx,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{ReviewReply, ReviewThreadRef};
+
+    #[test]
+    fn dismissed_queued_reply_stays_editable_without_blocking_the_next_message() {
+        let mut session = AgentSession::new(Uuid::new_v4(), ProviderKind::Codex);
+        session.begin_turn("Review the cache");
+        let message_id = session.push_message(MessageRole::Assistant, "Finding");
+        let thread = ReviewThreadRef {
+            message_id,
+            finding_index: 0,
+        };
+        let mut reply = QueuedMessage::new("What would you change?");
+        reply.review_reply = Some(ReviewReply {
+            thread,
+            finding: "Finding".into(),
+        });
+        session.queued_messages = vec![reply, QueuedMessage::new("Run the tests")];
+
+        session.dismissed_review_findings.insert(thread);
+        assert_eq!(next_queued_submission(&session), Some(1));
+        session.queued_messages.remove(1);
+        assert_eq!(next_queued_submission(&session), None);
+        assert_eq!(session.queued_messages[0].content, "What would you change?");
+        session.dismissed_review_findings.remove(&thread);
+        assert_eq!(next_queued_submission(&session), Some(0));
+        session.messages.retain(|message| message.id != message_id);
+        assert_eq!(next_queued_submission(&session), None);
     }
 }

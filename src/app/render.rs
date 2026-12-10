@@ -513,5 +513,3 @@ mod tests {
         assert!(should_render_empty_state(None));
     }
 }
-
-impl Michelle {}

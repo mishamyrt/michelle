@@ -42,6 +42,13 @@ fn trim_resident_transcripts(state: &mut PersistedState, pinned: &HashSet<Uuid>)
     state.trim_idle_transcripts(pinned, RESIDENT_TRANSCRIPT_WINDOW);
 }
 
+#[derive(Eq, Hash, PartialEq)]
+struct CheckpointCaptureKey {
+    cwd: PathBuf,
+    session_id: Uuid,
+    turn_count: usize,
+}
+
 pub struct MichelleBackend {
     sessions: Mutex<HashMap<Uuid, (Uuid, DriverHandle)>>,
     terminals: Mutex<HashMap<Uuid, (Uuid, crate::terminal::DaemonTerminal)>>,
@@ -55,7 +62,7 @@ pub struct MichelleBackend {
     composer_drafts: ComposerDraftStore,
     attachments: AttachmentStore,
     usage_scan_cache: Mutex<crate::usage_history::ScanCache>,
-    checkpoint_capture_locks: Mutex<HashMap<(PathBuf, Uuid, usize), Arc<Mutex<()>>>>,
+    checkpoint_capture_locks: Mutex<HashMap<CheckpointCaptureKey, Arc<Mutex<()>>>>,
     usage_rates_dir: std::path::PathBuf,
     default_cwd: std::path::PathBuf,
 }
@@ -212,7 +219,11 @@ impl MichelleBackend {
         session_id: Uuid,
         turn_count: usize,
     ) -> anyhow::Result<Checkpoint> {
-        let key = (cwd.clone(), session_id, turn_count);
+        let key = CheckpointCaptureKey {
+            cwd: cwd.clone(),
+            session_id,
+            turn_count,
+        };
         let capture_lock = self
             .checkpoint_capture_locks
             .lock()
@@ -369,11 +380,8 @@ impl Backend for MichelleBackend {
                     }
                     crate::model::ProviderKind::Grok => {
                         ensure_shell_environment();
-                        let probe = match binary_override.as_deref() {
-                            override_value => {
-                                crate::model::provider_probe(provider, override_value)
-                            }
-                        };
+                        let override_value = binary_override.as_deref();
+                        let probe = crate::model::provider_probe(provider, override_value);
                         let binary = probe.path.ok_or_else(|| anyhow!("grok is not installed"))?;
                         Some(crate::usage::fetch_grok_plan_usage(&binary)?)
                     }
@@ -896,12 +904,12 @@ impl Backend for MichelleBackend {
             Command::CloseTerminal => {
                 let removed = {
                     let mut terminals = self.terminals.lock();
-                    if let Some((active_runtime_id, _)) = terminals.get(&session_id) {
-                        if *active_runtime_id != runtime_id {
-                            bail!(
-                                "daemon terminal {session_id} belongs to runtime {active_runtime_id}, not {runtime_id}"
-                            );
-                        }
+                    if let Some((active_runtime_id, _)) = terminals.get(&session_id)
+                        && *active_runtime_id != runtime_id
+                    {
+                        bail!(
+                            "daemon terminal {session_id} belongs to runtime {active_runtime_id}, not {runtime_id}"
+                        );
                     }
                     terminals.remove(&session_id)
                 };

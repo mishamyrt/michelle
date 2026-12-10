@@ -31,7 +31,7 @@ pub fn init(cx: &mut App) {
 }
 
 pub(super) struct ImagePreviewState {
-    image: Arc<CachedImage>,
+    image: Rc<CachedImage>,
     name: SharedString,
     focus: FocusHandle,
     close_focus: FocusHandle,
@@ -52,7 +52,7 @@ pub(super) fn attachment_menu_items(path: PathBuf, can_reveal: bool) -> Vec<Menu
 impl Michelle {
     pub(super) fn open_image_preview(
         &mut self,
-        image: Arc<CachedImage>,
+        image: Rc<CachedImage>,
         name: SharedString,
         window: &mut Window,
         cx: &mut Context<Self>,

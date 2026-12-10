@@ -315,7 +315,6 @@ pub fn run() {
 
                 cx.update(|cx| {
                     cx.on_system_notification_response({
-                        let window = window;
                         move |response, cx| {
                             let Some(session_id) =
                                 crate::app::task_id_from_notification_tag(&response.tag)

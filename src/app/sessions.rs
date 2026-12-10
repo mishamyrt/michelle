@@ -544,7 +544,7 @@ impl Michelle {
         for id in streaming_messages {
             message_markdown
                 .entry(id)
-                .or_insert_with(MarkdownView::new)
+                .or_default()
                 .seed_streaming_baseline();
         }
         drop(message_markdown);

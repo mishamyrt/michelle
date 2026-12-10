@@ -69,14 +69,10 @@ mod tests {
         for frame in FRAMES {
             let svg = spinner_svg(frame).unwrap();
             let image = renderer.render_single_frame(&svg, 0.12).unwrap();
-            let pixels = image.as_bytes(0).unwrap();
-            assert!(pixels.chunks_exact(4).any(|pixel| pixel[3] == 0));
-            assert!(pixels.chunks_exact(4).any(|pixel| pixel[3] > 220));
-            assert!(
-                pixels
-                    .chunks_exact(4)
-                    .any(|pixel| (1..=16).contains(&pixel[3]))
-            );
+            let (pixels, _) = image.as_bytes(0).unwrap().as_chunks::<4>();
+            assert!(pixels.iter().any(|pixel| pixel[3] == 0));
+            assert!(pixels.iter().any(|pixel| pixel[3] > 220));
+            assert!(pixels.iter().any(|pixel| (1..=16).contains(&pixel[3])));
         }
     }
 }

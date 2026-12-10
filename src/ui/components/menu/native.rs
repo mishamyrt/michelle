@@ -1,4 +1,4 @@
-use std::{cell::Cell, rc::Rc};
+use std::cell::Cell;
 
 use gpui::{App, MouseMoveEvent, Pixels, PlatformInput, Point, Window, point, px};
 use objc2::{
@@ -13,9 +13,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use super::{MenuAlign, MenuItem, state::OpenMenu};
-
-type Action = Rc<dyn Fn(&mut Window, &mut App)>;
+use super::{MenuAction, MenuAlign, MenuItem, state::OpenMenu};
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -73,7 +71,7 @@ pub(super) fn show(
 struct NativeMenu {
     menu: Retained<NSMenu>,
     target: Retained<ContextMenuTarget>,
-    actions: Vec<Action>,
+    actions: Vec<MenuAction>,
     view: Retained<NSView>,
     location: NSPoint,
     event: Option<Retained<NSEvent>>,
@@ -146,7 +144,7 @@ impl NativeMenu {
         })
     }
 
-    fn track(&self) -> Option<Action> {
+    fn track(&self) -> Option<MenuAction> {
         if let Some(event) = &self.event {
             NSMenu::popUpContextMenu_withEvent_forView(&self.menu, event, &self.view);
         } else {
@@ -187,7 +185,7 @@ impl NativeMenu {
 fn build_menu(
     items: &[MenuItem],
     target: &ContextMenuTarget,
-    actions: &mut Vec<Action>,
+    actions: &mut Vec<MenuAction>,
     cx: &mut App,
 ) -> Option<Retained<NSMenu>> {
     let mtm = target.mtm();

@@ -381,7 +381,7 @@ pub fn list_provider_sessions(
             }
         }
     }
-    sessions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    sessions.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
     sessions.truncate(limit);
     Ok(sessions)
 }

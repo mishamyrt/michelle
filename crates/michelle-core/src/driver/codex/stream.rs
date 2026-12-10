@@ -130,7 +130,7 @@ impl CodexStreamState {
         thread_id: &Mutex<Option<String>>,
         turn_id: &Mutex<Option<String>>,
         turn_ids: &Mutex<Vec<String>>,
-        pending_rollbacks: &Mutex<HashMap<u64, (usize, Sender<Result<(), String>>)>>,
+        pending_rollbacks: &PendingRollbacks,
         pending_steers: &Mutex<HashMap<u64, String>>,
         background_rpcs: &Mutex<BackgroundRpcState>,
         goal_rpcs: &Mutex<GoalRpcState>,

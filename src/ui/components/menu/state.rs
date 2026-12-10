@@ -46,7 +46,7 @@ impl OpenMenu {
     }
 }
 
-pub(super) type MenuItems = dyn Fn(&mut App) -> Vec<MenuItem>;
+type MenuToggleHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 /// Where an open menu is anchored, in window coordinates.
 #[derive(Default)]
@@ -88,8 +88,7 @@ pub struct ContextMenuHandle {
     /// Notified with the new open state whenever the menu toggles, in order.
     /// The composer's caret preservation is one of these; a site can add its
     /// own on top.
-    #[allow(clippy::type_complexity)]
-    pub(super) on_toggle: Rc<Vec<Rc<dyn Fn(bool, &mut Window, &mut App)>>>,
+    pub(super) on_toggle: Rc<Vec<MenuToggleHandler>>,
 }
 
 impl ContextMenuHandle {
@@ -386,7 +385,7 @@ pub(super) fn next_highlight(
 pub(super) fn on_menu_key(
     handle: &ContextMenuHandle,
     focusable: &[usize],
-    items: &Rc<dyn Fn(&mut App) -> Vec<MenuItem>>,
+    items: &MenuItems,
     event: &KeyDownEvent,
     window: &mut Window,
     cx: &mut App,

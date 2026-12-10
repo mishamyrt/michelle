@@ -220,10 +220,15 @@ pub(crate) enum HubFrame {
     Disconnected,
 }
 
+struct HubSubscriber {
+    id: usize,
+    sender: Sender<HubFrame>,
+}
+
 /// Fan-out from the one event stream to the sessions Michelle owns.
 #[derive(Default)]
 pub(crate) struct EventHub {
-    subscribers: Mutex<HashMap<String, Vec<(usize, Sender<HubFrame>)>>>,
+    subscribers: Mutex<HashMap<String, Vec<HubSubscriber>>>,
     next_id: AtomicUsize,
 }
 
@@ -242,7 +247,7 @@ impl EventHub {
             .lock()
             .entry(session_id.to_owned())
             .or_default()
-            .push((id, tx));
+            .push(HubSubscriber { id, sender: tx });
         (id, rx)
     }
 
@@ -251,7 +256,7 @@ impl EventHub {
         let Some(session) = subscribers.get_mut(session_id) else {
             return;
         };
-        session.retain(|(id, _)| *id != rx_id);
+        session.retain(|subscriber| subscriber.id != rx_id);
         if session.is_empty() {
             subscribers.remove(session_id);
         }
@@ -294,14 +299,14 @@ impl EventHub {
 /// one. Streaming text deltas arrive at frame rate and the common case is a
 /// single subscriber, so the clone that a naive loop performs is a deep copy
 /// of the whole envelope per frame for nothing.
-fn send_to(session: &[(usize, Sender<HubFrame>)], frame: HubFrame) {
-    let Some(((_, last), rest)) = session.split_last() else {
+fn send_to(subscribers: &[HubSubscriber], frame: HubFrame) {
+    let Some((last, rest)) = subscribers.split_last() else {
         return;
     };
-    for (_, sender) in rest {
-        let _ = sender.send(frame.clone());
+    for subscriber in rest {
+        let _ = subscriber.sender.send(frame.clone());
     }
-    let _ = last.send(frame);
+    let _ = last.sender.send(frame);
 }
 
 /// Where one envelope belongs.
@@ -598,10 +603,10 @@ fn acquire(binary: &Path, may_spawn: bool) -> anyhow::Result<Option<Arc<OpenCode
 }
 
 fn connect(binary: &Path, may_spawn: bool) -> anyhow::Result<Option<Arc<OpenCodeService>>> {
-    if let Some(registration) = read_registration() {
-        if let Ok(endpoint) = probe(&registration) {
-            return Ok(Some(OpenCodeService::adopt(binary, registration, endpoint)));
-        }
+    if let Some(registration) = read_registration()
+        && let Ok(endpoint) = probe(&registration)
+    {
+        return Ok(Some(OpenCodeService::adopt(binary, registration, endpoint)));
     }
     if !may_spawn {
         return Ok(None);
@@ -618,11 +623,11 @@ fn connect(binary: &Path, may_spawn: bool) -> anyhow::Result<Option<Arc<OpenCode
 /// object would put a second reader on the same process and orphan every live
 /// subscription.
 fn revalidate(service: &Arc<OpenCodeService>, may_spawn: bool) -> anyhow::Result<bool> {
-    if let Some(registration) = read_registration() {
-        if let Ok(endpoint) = probe(&registration) {
-            service.adopt_registration(registration, endpoint);
-            return Ok(true);
-        }
+    if let Some(registration) = read_registration()
+        && let Ok(endpoint) = probe(&registration)
+    {
+        service.adopt_registration(registration, endpoint);
+        return Ok(true);
     }
     if !may_spawn {
         return Ok(false);
@@ -654,14 +659,14 @@ fn spawn_service(binary: &Path) -> anyhow::Result<(ServiceRegistration, Endpoint
     let deadline = Instant::now() + SERVICE_START_BUDGET;
     let mut exit = None;
     loop {
-        if let Some(registration) = read_registration() {
-            if let Ok(endpoint) = probe(&registration) {
-                // Reap the launcher if it has already detached. The service
-                // itself is never signalled, and dropping a `Child` does not
-                // kill it, so an attached service simply outlives this handle.
-                let _unused = child.try_wait();
-                return Ok((registration, endpoint));
-            }
+        if let Some(registration) = read_registration()
+            && let Ok(endpoint) = probe(&registration)
+        {
+            // Reap the launcher if it has already detached. The service
+            // itself is never signaled, and dropping a `Child` does not
+            // kill it, so an attached service simply outlives this handle.
+            let _unused = child.try_wait();
+            return Ok((registration, endpoint));
         }
         if exit.is_none() {
             exit = child.try_wait().ok().flatten();

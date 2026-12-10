@@ -713,6 +713,7 @@ impl<'a> Ctx<'a> {
 /// it first — underneath the glyphs — while the text's prepaint has already
 /// filled in the shared [`TextLayout`]. That ordering is what lets a pure-paint
 /// pass read real glyph geometry without a second layout pass.
+#[allow(clippy::too_many_arguments)]
 fn text_element_with_selection(
     flat: &FlatText,
     runs: Vec<TextRun>,
@@ -1198,7 +1199,7 @@ fn search_block(
             *ordinal += 1;
             search_text(&text, current, regex, cap, matches)
         }
-        Block::CodeBlock { code, .. } | Block::DisplayMath { latex: code } => {
+        Block::Code { code, .. } | Block::DisplayMath { latex: code } => {
             let current = *ordinal;
             *ordinal += 1;
             search_text(code, current, regex, cap, matches)
@@ -1210,7 +1211,7 @@ fn search_block(
             *ordinal += 1;
             false
         }
-        Block::BlockQuote { children } => children
+        Block::Quote { children } => children
             .iter()
             .any(|child| search_block(child, ordinal, regex, cap, matches)),
         Block::List { items, .. } => items.iter().any(|item| {
@@ -1392,8 +1393,8 @@ fn render_block(block: &Block, ctx: &Ctx) -> AnyElement {
                 .child(text_element(&flat, key, ctx))
                 .into_any_element()
         }
-        Block::CodeBlock { language, code } => render_code_block(language.as_deref(), code, ctx),
-        Block::BlockQuote { children } => {
+        Block::Code { language, code } => render_code_block(language.as_deref(), code, ctx),
+        Block::Quote { children } => {
             let rendered = children
                 .iter()
                 .map(|child| render_block(child, ctx))
@@ -2218,7 +2219,7 @@ mod tests {
             highlighted.iter().map(|run| run.len).sum::<usize>(),
             plain.iter().map(|run| run.len).sum::<usize>()
         );
-        assert!(highlighted.iter().all(|run| &run.font == &code_font));
+        assert!(highlighted.iter().all(|run| run.font == code_font));
     }
 
     #[test]

@@ -96,14 +96,14 @@ pub enum Block {
         level: u8,
         runs: Vec<InlineRun>,
     },
-    CodeBlock {
+    Code {
         language: Option<String>,
         code: String,
     },
     DisplayMath {
         latex: String,
     },
-    BlockQuote {
+    Quote {
         children: Vec<Block>,
     },
     List {
@@ -271,9 +271,9 @@ fn parse_started_block(cursor: &mut Cursor) -> Vec<Block> {
             if code.ends_with('\n') {
                 code.pop();
             }
-            vec![Block::CodeBlock { language, code }]
+            vec![Block::Code { language, code }]
         }
-        Tag::BlockQuote(_) => vec![Block::BlockQuote {
+        Tag::BlockQuote(_) => vec![Block::Quote {
             children: parse_block_sequence(cursor),
         }],
         Tag::List(ordered_start) => {
@@ -828,10 +828,7 @@ impl IncrementalParser {
         let last = self.tree.blocks.last()?;
         // A code block's content is literal: mending would corrupt it, and a
         // half-typed fence must not be reinterpreted.
-        if matches!(
-            last.block,
-            Block::CodeBlock { .. } | Block::DisplayMath { .. }
-        ) {
+        if matches!(last.block, Block::Code { .. } | Block::DisplayMath { .. }) {
             return None;
         }
         let mended = super::mend::close_hanging(&self.text[last.range.start..])?;
@@ -945,9 +942,7 @@ mod tests {
             assert!(runs.iter().all(|run| !run.style.math), "{source}");
         }
         let tree = parse("```latex\n$$x^2$$\n```");
-        assert!(
-            matches!(&tree.blocks[0].block, Block::CodeBlock { code, .. } if code == "$$x^2$$")
-        );
+        assert!(matches!(&tree.blocks[0].block, Block::Code { code, .. } if code == "$$x^2$$"));
     }
 
     #[test]
@@ -1020,7 +1015,7 @@ mod tests {
         assert_eq!(paragraph_text(&tree.blocks[1].block), "Body text.");
         assert_eq!(
             tree.blocks[2].block,
-            Block::CodeBlock {
+            Block::Code {
                 language: Some("rust".into()),
                 code: "fn main() {}".into(),
             }
@@ -1296,9 +1291,8 @@ mod tests {
         let Block::Paragraph { runs } = &parser.tree().blocks[0].block else {
             panic!("expected a paragraph");
         };
-        assert_eq!(
+        assert!(
             runs.iter().find(|run| run.style.link.is_some()).is_some(),
-            true,
             "the definition should resolve the earlier reference"
         );
     }

@@ -287,11 +287,12 @@ async fn run_sdk_connection(
                 let title_refresh = title_refresh.clone();
                 async move |notification: UntypedMessage, _connection| {
                     if notification.method() == "_x.ai/session/prompt_complete" {
-                        if let Some(session_id) = finish_xai_prompt_complete(
+                        let session_id = finish_xai_prompt_complete(
                             notification.params(),
                             &prompt_requests,
                             &events,
-                        ) {
+                        );
+                        if let Some(session_id) = session_id {
                             start_grok_title_refresh(
                                 grok_title_home.as_deref(),
                                 &session_id,
@@ -1252,9 +1253,7 @@ fn finish_xai_prompt_complete(
     prompt_requests: &Mutex<PendingPrompts>,
     events: &DriverEventSender,
 ) -> Option<String> {
-    let Some(session_id) = params.get("sessionId").and_then(Value::as_str) else {
-        return None;
-    };
+    let session_id = params.get("sessionId").and_then(Value::as_str)?;
     let prompt_id = params.get("promptId").and_then(Value::as_str);
     if !prompt_requests
         .lock()

@@ -35,27 +35,27 @@ pub struct DriverEventSender {
 }
 
 impl DriverEventSender {
-    pub fn send(&self, event: DriverEvent) -> Result<(), SendError<DriverEvent>> {
-        self.events.send(event)?;
+    pub fn send(&self, event: DriverEvent) -> Result<(), SendError<()>> {
+        self.events.send(event).map_err(|_| SendError(()))?;
         let _ = self.wake.try_send(());
         Ok(())
     }
 }
 
 pub(crate) trait DriverEventSink {
-    fn send(&self, event: DriverEvent) -> Result<(), SendError<DriverEvent>>;
+    fn send(&self, event: DriverEvent) -> Result<(), SendError<()>>;
 }
 
 impl DriverEventSink for DriverEventSender {
-    fn send(&self, event: DriverEvent) -> Result<(), SendError<DriverEvent>> {
+    fn send(&self, event: DriverEvent) -> Result<(), SendError<()>> {
         DriverEventSender::send(self, event)
     }
 }
 
 #[cfg(test)]
 impl DriverEventSink for Sender<DriverEvent> {
-    fn send(&self, event: DriverEvent) -> Result<(), SendError<DriverEvent>> {
-        Sender::send(self, event)
+    fn send(&self, event: DriverEvent) -> Result<(), SendError<()>> {
+        Sender::send(self, event).map_err(|_| SendError(()))
     }
 }
 
@@ -258,5 +258,15 @@ mod tests {
         ));
         assert!(matches!(received.try_recv(), Ok(DriverEvent::TextDelta(text)) if text == "one"));
         assert!(matches!(received.try_recv(), Ok(DriverEvent::TextDelta(text)) if text == "two"));
+    }
+
+    #[test]
+    fn closed_event_receiver_returns_an_error_without_waking() {
+        let (wake, wakes) = smol::channel::bounded(1);
+        let (events, received) = event_channel(wake);
+        drop(received);
+
+        assert_eq!(events.send(DriverEvent::TurnStarted), Err(SendError(())));
+        assert_eq!(wakes.try_recv(), Err(smol::channel::TryRecvError::Empty));
     }
 }

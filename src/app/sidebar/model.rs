@@ -268,20 +268,18 @@ impl Michelle {
         target: SidebarRow,
         cx: &mut Context<Self>,
     ) {
-        match (source, target) {
-            (
-                SidebarRow::Collection(SidebarCollection::Group(source)),
-                SidebarRow::Collection(SidebarCollection::Group(target)),
-            ) => {
-                if self
-                    .state
-                    .reorder_sidebar_project_group(source, Some(target))
-                {
-                    self.save_sidebar_presentation(cx);
-                }
-                return;
+        if let (
+            SidebarRow::Collection(SidebarCollection::Group(source)),
+            SidebarRow::Collection(SidebarCollection::Group(target)),
+        ) = (source, target)
+        {
+            if self
+                .state
+                .reorder_sidebar_project_group(source, Some(target))
+            {
+                self.save_sidebar_presentation(cx);
             }
-            _ => {}
+            return;
         }
         let rows = self.sidebar_rows_for(source);
         let Some(source_index) = rows.iter().position(|row| *row == source) else {

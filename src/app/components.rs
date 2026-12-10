@@ -350,7 +350,7 @@ pub(super) struct MessageRender<'a> {
     pub(super) user_message_viewport: Option<&'a UserMessageScrollViewport>,
     pub(super) message_edit_input: Option<Entity<ComposerInput>>,
     pub(super) attachment_menus: Vec<ContextMenuHandle>,
-    pub(super) attachment_images: Vec<Option<Arc<image_preview::model::CachedImage>>>,
+    pub(super) attachment_images: Vec<Option<Rc<image_preview::model::CachedImage>>>,
     /// Captured from the selected daemon before the virtualized row is built.
     /// A row is laid out while the root `Michelle` entity is already updating, so
     /// it must not read that entity again just to decide whether Finder reveal
@@ -368,7 +368,7 @@ fn render_sent_message_attachments(
     message_id: Uuid,
     attachments: &[MessageAttachment],
     attachment_menus: &[ContextMenuHandle],
-    attachment_images: &[Option<Arc<image_preview::model::CachedImage>>],
+    attachment_images: &[Option<Rc<image_preview::model::CachedImage>>],
     can_reveal: bool,
     michelle: &gpui::WeakEntity<Michelle>,
     theme: &Theme,
@@ -1414,9 +1414,11 @@ pub(super) fn activity_row_detail(activity: &ActivityItem, reasoning_live: bool)
                 .as_deref()
                 .is_some_and(|target| !target.trim().is_empty())
                 || !crate::model::is_generic_activity_title(activity.kind, &activity.title);
-            has_name
-                .then(|| activity_tool_display_name(activity))
-                .unwrap_or_default()
+            if has_name {
+                activity_tool_display_name(activity)
+            } else {
+                Default::default()
+            }
         }
     }
 }

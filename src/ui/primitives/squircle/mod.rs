@@ -137,6 +137,7 @@ fn get_size_and_border_offsets(border_mode: BorderMode, border_width: f32) -> (f
 }
 
 /// Paints squircle paths using pre-extracted style values (no `&self` borrow needed).
+#[allow(clippy::too_many_arguments)]
 fn paint_squircle<const N: usize>(
     window: &mut Window,
     bounds: Bounds<Pixels>,

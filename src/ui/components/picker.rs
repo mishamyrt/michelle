@@ -6,7 +6,9 @@ use gpui::{
 };
 
 use super::control::{ControlState, with_defaults};
-use super::menu::{ContextMenuHandle, MenuAlign, MenuItem, native_dropdown_menu_with_enabled};
+use super::menu::{
+    ContextMenuHandle, MenuAlign, MenuItem, MenuItems, native_dropdown_menu_with_enabled,
+};
 use crate::ui::squircle::SquircleExt;
 use crate::ui::{ControlSize, SfSymbolWeight, StyledTypography, TextStyle, UiColors, sf_icon};
 
@@ -20,7 +22,7 @@ pub struct Picker {
     handle: ContextMenuHandle,
     align: MenuAlign,
     disabled: bool,
-    items: Rc<dyn Fn(&mut App) -> Vec<MenuItem>>,
+    items: Rc<MenuItems>,
 }
 
 impl Picker {

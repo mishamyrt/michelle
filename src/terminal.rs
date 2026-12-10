@@ -1759,6 +1759,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::useless_conversion)]
     fn terminal_theme_preserves_explicit_colors_and_custom_backgrounds() {
         let term = parse_terminal(b"\x1b]4;1;#123456\x1b\\\x1b[38;2;18;52;86mX");
         let content = term.renderable_content();

@@ -18,8 +18,8 @@ pub struct DriverEventSender {
 }
 
 impl DriverEventSender {
-    pub fn send(&self, event: DriverEvent) -> Result<(), SendError<DriverEvent>> {
-        self.events.send(event)?;
+    pub fn send(&self, event: DriverEvent) -> Result<(), SendError<()>> {
+        self.events.send(event).map_err(|_| SendError(()))?;
         let _ = self.wake.try_send(());
         Ok(())
     }

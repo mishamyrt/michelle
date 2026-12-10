@@ -17,7 +17,7 @@ pub(in crate::app) struct ComposerAttachment {
     pub(in crate::app) path: PathBuf,
     /// Ephemeral decoded client image used only for an immediate preview after
     /// upload. It is never persisted or sent to the daemon.
-    pub(in crate::app) client_preview_image: Option<Arc<image_preview::model::CachedImage>>,
+    pub(in crate::app) client_preview_image: Option<Rc<image_preview::model::CachedImage>>,
     /// What the submission sends: relative to the project root when the file
     /// is inside it, absolute otherwise, directories with a trailing slash.
     pub(in crate::app) mention: String,
@@ -125,21 +125,6 @@ impl ComposerDraftState {
                 review_reply: self.review_reply.clone(),
             },
         )
-    }
-
-    fn move_plain_draft(
-        &mut self,
-        source: crate::persistence::ComposerDraftKey,
-        destination: crate::persistence::ComposerDraftKey,
-    ) -> bool {
-        if self
-            .drafts
-            .get(source)
-            .is_some_and(|draft| draft.review_reply.is_some())
-        {
-            return false;
-        }
-        self.drafts.move_to_empty(source, destination)
     }
 
     fn restore(&mut self, key: Option<crate::persistence::ComposerDraftKey>) -> String {
@@ -271,45 +256,6 @@ impl Michelle {
         if self.capture_current_composer_draft(cx) {
             self.schedule_composer_draft_save(cx);
         }
-    }
-
-    /// A project choice in the composer changes where the current unsent task
-    /// will run; it is not ordinary task navigation. Carry its draft into a
-    /// blank destination instead of letting session activation clear it.
-    fn move_composer_draft_after_project_change(
-        &mut self,
-        source: Option<crate::persistence::ComposerDraftKey>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(source) = source else {
-            return;
-        };
-        let Some(destination) = self.selected_composer_draft_key() else {
-            return;
-        };
-        if self.composer_draft.move_plain_draft(source, destination) {
-            self.restore_selected_composer_draft(cx);
-            self.schedule_composer_draft_save(cx);
-        }
-    }
-
-    pub(in crate::app) fn select_project_from_composer(
-        &mut self,
-        project_id: Uuid,
-        cx: &mut Context<Self>,
-    ) {
-        let source = self.selected_composer_draft_key();
-        self.select_project(project_id, cx);
-        self.move_composer_draft_after_project_change(source, cx);
-    }
-
-    pub(in crate::app) fn create_projectless_session_from_composer(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) {
-        let source = self.selected_composer_draft_key();
-        self.create_projectless_session(cx);
-        self.move_composer_draft_after_project_change(source, cx);
     }
 
     /// Submission consumes the active draft before a blank session gains a

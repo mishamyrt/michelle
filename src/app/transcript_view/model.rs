@@ -1,6 +1,8 @@
 //! Transcript row projections and persistent in-memory presentation caches.
 use super::*;
 
+pub(in crate::app) type AssistantResponseFooter = (Option<SharedString>, Option<u64>);
+
 pub(in crate::app) struct TranscriptModel {
     pub(in crate::app) row_kinds: RefCell<Vec<TranscriptRowKind>>,
     /// Fingerprint of the transcript inputs `transcript_row_kinds` was folded
@@ -20,8 +22,7 @@ pub(in crate::app) struct TranscriptModel {
     /// every visible row on every frame, and the underlying turn walk and
     /// answer join are O(session). Footers exist only for settled turns,
     /// whose parts are immutable, and settling moves the fingerprint.
-    pub(in crate::app) assistant_footer_cache:
-        RefCell<HashMap<usize, (Option<SharedString>, Option<u64>)>>,
+    pub(in crate::app) assistant_footer_cache: RefCell<HashMap<usize, AssistantResponseFooter>>,
     /// The row-kinds fingerprint `assistant_footer_cache` was built under.
     pub(in crate::app) assistant_footer_fingerprint: Cell<Option<u64>>,
     /// Parsed markdown per assistant message, keeping each response's
@@ -88,7 +89,7 @@ impl Michelle {
     pub(in crate::app) fn assistant_response_footer_cached(
         &self,
         message_index: usize,
-    ) -> (Option<SharedString>, Option<u64>) {
+    ) -> AssistantResponseFooter {
         self.refresh_transcript_row_kinds();
         let fingerprint = self.transcript_model.row_kinds_fingerprint.get();
         if self.transcript_model.assistant_footer_fingerprint.get() != fingerprint {
@@ -305,8 +306,8 @@ pub(in crate::app) fn transcript_navigation_turns(
         let turn_running = message
             .turn_id
             .is_some_and(|turn_id| running_turns.contains(&turn_id));
-        let response = (!turn_running)
-            .then(|| {
+        let response = if !turn_running {
+            {
                 session.messages[message_index + 1..next_user_index]
                     .iter()
                     .rev()
@@ -318,8 +319,10 @@ pub(in crate::app) fn transcript_navigation_turns(
                         navigation_preview_cached(previews, candidate.id, &candidate.content, 240)
                     })
                     .unwrap_or_default()
-            })
-            .unwrap_or_default();
+            }
+        } else {
+            Default::default()
+        };
         turns.push(TranscriptNavigationTurn {
             message_id: message.id,
             message_index,

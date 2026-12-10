@@ -167,6 +167,7 @@ pub(super) fn merge_remote_session_catalog(
 /// Perform every blocking operation between accepting a submission and
 /// starting its provider. This function is called only from the background
 /// executor; the UI thread owns applying the returned workspace afterward.
+#[allow(clippy::too_many_arguments)]
 fn prepare_submission(
     workspace_client: michelle_client::WorkspaceClient,
     project: Project,
@@ -1832,7 +1833,7 @@ impl Michelle {
             return;
         }
         let Some(project_path) = self
-            .workspace_path_for_session(&source)
+            .workspace_path_for_session(source)
             .map(std::path::Path::to_path_buf)
         else {
             self.show_toast(tr!("errors.task_project_not_found"));
@@ -1887,7 +1888,7 @@ impl Michelle {
             )
             && driver.is_none()
         {
-            match self.driver_start_request_for_session(&source, project_path.clone()) {
+            match self.driver_start_request_for_session(source, project_path.clone()) {
                 Ok(request) => Some(request),
                 Err(error) => {
                     self.show_toast(error.to_string());
@@ -1991,6 +1992,7 @@ impl Michelle {
         .detach();
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn finish_message_rewind(
         &mut self,
         edit: MessageEdit,
@@ -2345,7 +2347,7 @@ impl Michelle {
             reasoning_effort,
             service_tier,
             context_window,
-        } = self.session_options(&session);
+        } = self.session_options(session);
         Ok(DriverStartRequest {
             session_id: session.id,
             provider: session.provider,

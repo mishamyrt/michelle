@@ -90,7 +90,7 @@ impl Michelle {
         is_dir: bool,
         is_image: bool,
         reference: String,
-        client_preview_image: Option<Arc<image_preview::model::CachedImage>>,
+        client_preview_image: Option<Rc<image_preview::model::CachedImage>>,
     ) -> bool {
         let mut mention = path.display().to_string();
         if is_dir && !mention.ends_with('/') {
@@ -421,24 +421,6 @@ fn attachment_upload_from_path(
         michelle_client::attachments::AttachmentUpload::Directory { entries },
         None,
     ))
-}
-
-pub(in crate::app) fn dropped_file_mention(
-    root: Option<&std::path::Path>,
-    path: &std::path::Path,
-    is_dir: bool,
-) -> String {
-    let mention = root
-        .and_then(|root| path.strip_prefix(root).ok())
-        .filter(|relative| !relative.as_os_str().is_empty())
-        .unwrap_or(path)
-        .display()
-        .to_string();
-    if is_dir && !mention.ends_with('/') {
-        format!("{mention}/")
-    } else {
-        mention
-    }
 }
 
 fn is_image_attachment_path(path: &Path) -> bool {

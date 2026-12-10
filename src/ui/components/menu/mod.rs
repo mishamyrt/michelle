@@ -83,3 +83,6 @@ pub use surface::{
 use placement::FloatingSurface;
 use render::{MenuCard, PopoverCard};
 use state::{SurfaceFocus, focusable_indexes, on_menu_key, open_menu, open_submenu};
+
+pub(super) type MenuItems = dyn Fn(&mut App) -> Vec<MenuItem>;
+type MenuAction = Rc<dyn Fn(&mut Window, &mut App)>;

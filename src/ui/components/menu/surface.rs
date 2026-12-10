@@ -1,4 +1,3 @@
-use super::state::MenuItems;
 use super::*;
 
 /// A zero-cost canvas that records its parent's bounds into the handle.

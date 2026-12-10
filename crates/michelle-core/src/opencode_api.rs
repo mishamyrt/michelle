@@ -84,13 +84,6 @@ impl ApiError {
         }
     }
 
-    pub(crate) fn tag(&self) -> Option<&str> {
-        match self {
-            Self::Tagged { tag, .. } => Some(tag),
-            _ => None,
-        }
-    }
-
     pub(crate) fn is_not_found(&self) -> bool {
         self.status() == Some(404)
     }
@@ -99,13 +92,6 @@ impl ApiError {
     /// starting, which it answers with a 503 of its own.
     pub(crate) fn is_unavailable(&self) -> bool {
         matches!(self, Self::Transport(_)) || self.status() == Some(503)
-    }
-
-    /// A location-scoped route handed a directory the service cannot resolve
-    /// answers HTTP 500 with an EMPTY body. That is a bad workspace, not a
-    /// server fault, and treating it as the latter would retry forever.
-    pub(crate) fn is_unresolvable_location(&self) -> bool {
-        matches!(self, Self::Http { status: 500, body } if body.trim().is_empty())
     }
 }
 
@@ -635,7 +621,6 @@ pub(crate) struct PermissionRequest {
 #[serde(rename_all = "lowercase")]
 pub(crate) enum PermissionReply {
     Once,
-    Always,
     Reject,
 }
 
@@ -1199,11 +1184,6 @@ pub(crate) fn reply_permission(
     request_id: &str,
     reply: PermissionReply,
 ) -> Result<()> {
-    if matches!(reply, PermissionReply::Always) {
-        return Err(ApiError::Transport(anyhow!(
-            "OpenCode permission replies must not save a persistent rule"
-        )));
-    }
     let path = format!(
         "/api/session/{}/permission/{}/reply",
         encode_path_segment(session),
@@ -1541,10 +1521,10 @@ mod tests {
                         if line == "\r\n" {
                             break;
                         }
-                        if let Some((name, value)) = line.split_once(':') {
-                            if name.eq_ignore_ascii_case("content-length") {
-                                content_length = value.trim().parse::<usize>().unwrap();
-                            }
+                        if let Some((name, value)) = line.split_once(':')
+                            && name.eq_ignore_ascii_case("content-length")
+                        {
+                            content_length = value.trim().parse::<usize>().unwrap();
                         }
                     }
                     request.read_exact(&mut vec![0; content_length]).unwrap();
@@ -2117,24 +2097,6 @@ mod tests {
         );
     }
 
-    /// `always` writes a rule into the user's own permission config, so it is
-    /// refused before any request goes out.
-    #[test]
-    fn saving_a_permission_rule_is_refused_without_a_request() {
-        let error = reply_permission(
-            &Endpoint::local(1),
-            "ses_1",
-            "per_1",
-            PermissionReply::Always,
-        )
-        .unwrap_err();
-        assert!(matches!(error, ApiError::Transport(_)));
-        assert_eq!(
-            serde_json::to_value(PermissionReply::Once).unwrap(),
-            json!("once")
-        );
-    }
-
     #[test]
     fn a_structured_error_body_keeps_its_tag_and_status() {
         let body = r#"{"_tag":"SessionNotFoundError","sessionID":"ses_x","message":"Session not found: ses_x"}"#;
@@ -2146,10 +2108,8 @@ mod tests {
             .into_boxed_str(),
         ));
         let error = get_session(&endpoint, "ses_x").unwrap_err();
-        assert_eq!(error.tag(), Some("SessionNotFoundError"));
         assert_eq!(error.status(), Some(404));
         assert!(error.is_not_found());
-        assert!(!error.is_unresolvable_location());
     }
 
     /// A location-scoped route handed an unresolvable directory answers a
@@ -2159,7 +2119,6 @@ mod tests {
         let endpoint =
             serve_once("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n");
         let error = list_models(&endpoint, Some("/nope/nope")).unwrap_err();
-        assert!(error.is_unresolvable_location(), "{error:?}");
         assert_eq!(error.status(), Some(500));
     }
 

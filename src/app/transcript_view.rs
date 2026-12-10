@@ -1282,9 +1282,7 @@ impl Michelle {
                             if !attachment.is_image {
                                 return None;
                             }
-                            let Some(reference) = attachment.blob_reference.as_deref() else {
-                                return None;
-                            };
+                            let reference = attachment.blob_reference.as_deref()?;
                             self.image_for_reference(
                                 reference,
                                 Some(&attachment.path),
@@ -1536,8 +1534,6 @@ impl Michelle {
             .filter(|checkpoint| !checkpoint.files.is_empty())?;
 
         let files = checkpoint.files.as_slice();
-        let additions = checkpoint.additions;
-        let deletions = checkpoint.deletions;
         let expanded = self.transcript_ui.expanded_changed_files.contains(&turn_id);
         let visible_limit = if expanded {
             CHANGED_FILES_EXPANDED_LIMIT
@@ -2817,7 +2813,7 @@ fn activity_scroll_guard(viewport: ActivityScrollViewport, live: bool) -> impl I
 
 fn render_activity_image(
     image_url: &str,
-    image: Option<Arc<image_preview::model::CachedImage>>,
+    image: Option<Rc<image_preview::model::CachedImage>>,
     activity_id: Uuid,
     image_index: usize,
     theme: &Theme,

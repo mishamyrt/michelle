@@ -105,8 +105,10 @@ struct Flow {
     size: Size<Pixels>,
 }
 
+type PositionedFlow = (Bounds<Pixels>, Rc<Flow>);
+
 #[derive(Clone, Default)]
-pub struct Geometry(Rc<RefCell<Option<(Bounds<Pixels>, Rc<Flow>)>>>);
+pub struct Geometry(Rc<RefCell<Option<PositionedFlow>>>);
 
 impl Geometry {
     pub fn is_missing(&self) -> bool {

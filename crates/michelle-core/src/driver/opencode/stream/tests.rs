@@ -386,7 +386,7 @@ fn computer_use_tools_keep_mcp_identity_and_image_results() {
             DriverEvent::RichActivity(item) if item.complete => Some(item),
             _ => None,
         })
-        .last()
+        .next_back()
         .expect("completed computer-use tool");
     assert_eq!(item.tool_name.as_deref(), Some("js"));
     assert_eq!(item.mcp_server.as_deref(), Some(server));

@@ -46,6 +46,8 @@ const DISABLE_EXTERNAL_COMPUTER_USE_SKILL: &str =
 const DISABLE_CODEX_NODE_REPL_COMMAND: &str = "mcp_servers.node_repl.command=\"/usr/bin/true\"";
 const DISABLE_CODEX_NODE_REPL: &str = "mcp_servers.node_repl.enabled=false";
 
+type PendingRollbacks = Mutex<HashMap<u64, (usize, Sender<Result<(), String>>)>>;
+
 enum CommandMessage {
     Prompt {
         text: String,
@@ -299,10 +301,7 @@ impl CodexDriver {
         let thread_id = Arc::new(Mutex::new(None::<String>));
         let turn_id = Arc::new(Mutex::new(None::<String>));
         let turn_ids = Arc::new(Mutex::new(Vec::<String>::new()));
-        let pending_rollbacks = Arc::new(Mutex::new(HashMap::<
-            u64,
-            (usize, Sender<Result<(), String>>),
-        >::new()));
+        let pending_rollbacks = Arc::new(PendingRollbacks::default());
         let pending_steers = Arc::new(Mutex::new(HashMap::<u64, String>::new()));
         let background_rpcs = Arc::new(Mutex::new(BackgroundRpcState::default()));
         let goal_rpcs = Arc::new(Mutex::new(GoalRpcState::default()));

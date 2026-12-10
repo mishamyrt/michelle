@@ -460,14 +460,14 @@ impl DaemonSupervisor {
             }
             Err(error) => {
                 let restore = replace_local_daemon(&self.inner, &executable, &previous);
-                if restore.is_ok() {
-                    queue_settings_refresh(&self.inner);
-                    Err(error)
-                } else {
+                if let Err(error_content) = restore {
                     Err(error.context(format!(
                         "the previous daemon configuration also failed to restart: {:#}",
-                        restore.unwrap_err()
+                        error_content
                     )))
+                } else {
+                    queue_settings_refresh(&self.inner);
+                    Err(error)
                 }
             }
         }

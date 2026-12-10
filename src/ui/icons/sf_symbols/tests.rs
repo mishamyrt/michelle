@@ -78,13 +78,10 @@ fn every_system_icon_renders_a_nonempty_mask() {
                     let decode_started = Instant::now();
                     let image = renderer.render_single_frame(&svg, 0.25).unwrap();
                     slowest_decode = slowest_decode.max(decode_started.elapsed());
-                    let pixels = image.as_bytes(0).unwrap();
+                    let (pixels, _) = image.as_bytes(0).unwrap().as_chunks::<4>();
+                    assert!(pixels.iter().any(|pixel| pixel[3] > 0), "empty symbol: {symbol}");
                     assert!(
-                        pixels.chunks_exact(4).any(|pixel| pixel[3] > 0),
-                        "empty symbol: {symbol}"
-                    );
-                    assert!(
-                        pixels.chunks_exact(4).any(|pixel| pixel[3] == 0),
+                        pixels.iter().any(|pixel| pixel[3] == 0),
                         "opaque background: {symbol}"
                     );
                     let natural = renderer
@@ -99,8 +96,9 @@ fn every_system_icon_renders_a_nonempty_mask() {
                         ),
                         "native aspect ratio lost: {symbol}"
                     );
+                    let (natural_pixels, _) = natural.as_bytes(0).unwrap().as_chunks::<4>();
                     assert!(
-                        natural.as_bytes(0).unwrap().chunks_exact(4).any(|pixel| pixel[3] > 0),
+                        natural_pixels.iter().any(|pixel| pixel[3] > 0),
                         "empty natural symbol: {symbol}"
                     );
                 }
@@ -147,12 +145,8 @@ fn font_sized_symbols_keep_native_proportions() {
         assert_eq!((double_width, double_height), (width * 2.0, height * 2.0));
         let bytes = assets.load(&path).unwrap().unwrap();
         let rendered = renderer.render_single_frame(&bytes, 1.0).unwrap();
-        let alpha = rendered
-            .as_bytes(0)
-            .unwrap()
-            .chunks_exact(4)
-            .map(|pixel| pixel[3])
-            .collect::<Vec<_>>();
+        let (pixels, _) = rendered.as_bytes(0).unwrap().as_chunks::<4>();
+        let alpha = pixels.iter().map(|pixel| pixel[3]).collect::<Vec<_>>();
         assert!(
             alpha.iter().any(|&pixel| pixel > 0),
             "empty {weight:?} icon"
