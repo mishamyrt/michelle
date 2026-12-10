@@ -9,15 +9,12 @@ The debug app requires:
 
 - macOS with Xcode and the Metal toolchain
 - Rust 1.100.0 or newer
-- Bun
 - A supported agent CLI when testing a provider integration
 
-Install dependencies and start the development watcher from the repository
-root:
+Start the development watcher from the repository root:
 
 ```sh
-bun install
-bun run dev
+make run
 ```
 
 The watcher builds and signs `target/debug/Michelle Debug.app`. The provider

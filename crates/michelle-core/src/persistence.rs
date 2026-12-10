@@ -10,7 +10,7 @@
 //! A save writes only the rows whose contents changed, so a streaming turn
 //! costs a few kilobytes no matter how much history exists. Fields the sidebar
 //! sorts on are promoted to columns so listing sessions never has to
-//! deserialize a transcript. The schema is defined in `db/schema.ts` and
+//! deserialize a transcript. The SQL files in `db/migrations` define the schema
 //! applied by [`apply_migrations`].
 
 use std::collections::{BTreeMap, HashMap, HashSet};

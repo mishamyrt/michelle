@@ -7,7 +7,7 @@ license = "GPL-3.0-only"
 rust-version = "1.100.0"
 
 [workspace]
-members = ["crates/michelle-client", "crates/michelle-core", "crates/michelle-daemon", "crates/michelle-protocol", "crates/michelle-computer-use"]
+members = ["crates/michelle-client", "crates/michelle-core", "crates/michelle-daemon", "crates/michelle-protocol", "crates/michelle-computer-use", "crates/michelle-tools"]
 default-members = [
   ".",
   "crates/michelle-client",

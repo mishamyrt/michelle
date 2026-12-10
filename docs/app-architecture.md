@@ -70,6 +70,6 @@ and focus restoration stay with the UI that owns the interaction.
 Run `cargo fmt --all -- --check`, `git diff --check`, and
 `cargo test --locked --workspace`. Git fixture tests may need signing disabled
 only in the test process, without changing the user's Git configuration.
-The existing `bun ./scripts/dev.ts` watcher rebuilds, signs, and relaunches the
+The existing `make run` watcher rebuilds, signs, and relaunches the
 debug app after source edits. Do not start another watcher or manually relaunch
 its app. Visual validation is performed only when requested.

@@ -83,13 +83,7 @@ jobs:
           rustup default 1.100.0
 
       - name: Install Metal toolchain
-        run: |
-          if ! xcrun --toolchain Metal metal --version; then
-            xcodebuild -downloadComponent MetalToolchain
-          fi
-          xcrun --toolchain Metal metal --version
-
-      - uses: oven-sh/setup-bun@v2
+        run: sh scripts/install-metal.sh
 
       - name: Install create-dmg
         run: brew install create-dmg
@@ -132,7 +126,7 @@ jobs:
           rm -f "$certificate_path"
 
       - name: Build, sign, and package DMG
-        run: bun run release --local --self-signed
+        run: make release
 
       - name: Remove signing keychain
         if: always()
@@ -162,29 +156,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: oven-sh/setup-bun@v2
-
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
-
-      - name: Write release notes
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          bun -e '
-            import { extractReleaseNotes } from "./scripts/changelog.ts";
-            const version = process.env.VERSION;
-            const file = Bun.file("CHANGELOG.md");
-            const notes = (await file.exists())
-              ? extractReleaseNotes(await file.text(), version)
-              : null;
-            await Bun.write(
-              "release-notes.md",
-              `${notes ?? "See CHANGELOG.md for details."}\n`,
-            );
-          '
 
       - uses: softprops/action-gh-release@v3
         with:
@@ -193,7 +168,7 @@ jobs:
           tag_name: ${{ needs.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: ${{ needs.version.outputs.tag }}
-          body_path: release-notes.md
+          body_path: artifacts/Michelle-${{ needs.version.outputs.version }}.md
           fail_on_unmatched_files: true
           files: |
             artifacts/*.dmg
@@ -212,7 +187,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
 
       - name: Download release DMG
         env:
@@ -238,7 +216,7 @@ jobs:
           checksum=$(sha256sum "assets/Michelle-${version}.dmg" | cut -d ' ' -f 1)
           printf '%s  %s\n' "$checksum" "$RUNNER_TEMP/michelle-public.dmg" | sha256sum --check
           mkdir -p homebrew-tap/Casks
-          bun scripts/homebrew-cask.ts "$TAG" "$checksum" "$url" > homebrew-tap/Casks/michelle.rb
+          cargo run --locked --quiet -p michelle-tools -- homebrew-cask "$TAG" "$checksum" "$url" > homebrew-tap/Casks/michelle.rb
 
       - name: Publish cask update
         working-directory: homebrew-tap

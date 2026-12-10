@@ -2,7 +2,7 @@
 
 ## Development runtime
 
-- Assume `bun ./scripts/dev.ts` is already running and owns the current
+- Assume `make run` is already running and owns the current
   `Michelle Debug.app` process. Source changes are rebuilt, signed, and relaunched
   automatically. Only run it yourself if not already launched.
 - During normal development and UI validation, do not run

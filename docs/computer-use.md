@@ -67,16 +67,15 @@ them or assuming discovery order implies focus.
 
 ## Packaging and checks
 
-`scripts/cua-driver.ts` packages the macOS SDK and REPL.
-`scripts/cua-host.ts` builds the SDK from a pinned source revision with its native host entrypoints
+`scripts/cua-host.sh` builds the SDK from a pinned source revision with its native host entrypoints
 exposed through `resources/computer-use/cua-host.rs`. This small ABI extension
 enables Cua's existing cursor facility and main loop; it does not implement
 input, capture, or rendering. Authorization still uses Cua's original checks.
 
-The SDK uses its own pinned Rust toolchain and lockfile, isolated from Michelle's
-workspace. Sources and builds are cached under `.michelle-cache/cua-host` so normal
+The SDK builds with Michelle's toolchain and keeps its own lockfile outside
+the workspace. Sources and builds are cached under `.michelle-cache/cua-host` so normal
 dev rebuilds reuse the compiled SDK. The macOS bundle and dev watcher
-package the same host-enabled SDK. `scripts/cua-api.ts` reads the native tool
+package the same host-enabled SDK. `michelle-tools cua-api` reads the native tool
 metadata during packaging and writes the complete API reference into the
 bundled skill. Bump the source revision, version, and ABI bindings together.
 Include `resources/computer-use/CUA-LICENSE`.
@@ -88,12 +87,12 @@ and REPL reset/reconnect:
 
 ```sh
 cargo build -p michelle --bin michelle_js_repl -p michelle-computer-use --bin michelle_computer_use
-bun scripts/cua-driver.ts bundle target/debug target/debug/resources debug
-bun scripts/test-computer-use.ts
+cp "$(sh scripts/cua-host.sh)/libcua_driver_sdk.dylib" target/debug/
+cargo run --locked -p michelle-tools -- cua-smoke target/debug/michelle_js_repl target/debug/michelle_computer_use
 ```
 
 To test the signed macOS host, pass its packaged REPL and helper executable
-paths to `scripts/test-computer-use.ts`. Add `--expect-cursor` to check native
+paths to `michelle-tools cua-smoke`. Add `--expect-cursor` to check native
 cursor availability in a graphical session without moving or clicking anything.
 CI runs the SDK smoke test on macOS. UI automation tests are separate
 and should only run when requested.

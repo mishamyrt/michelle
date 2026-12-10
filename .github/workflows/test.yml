@@ -28,14 +28,7 @@ jobs:
           rustup default 1.100.0
 
       - name: Install Metal toolchain
-        run: |
-          if ! xcrun --toolchain Metal metal --version; then
-            xcodebuild -downloadComponent MetalToolchain
-          fi
-          xcrun --toolchain Metal metal --version
-
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
+        run: sh scripts/install-metal.sh
 
       - name: Cache Cargo
         uses: actions/cache@v6
@@ -55,10 +48,10 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets
 
       - name: Test release scripts
-        run: bun test scripts
+        run: sh scripts/test-release.sh
 
       - name: Check translations
-        run: bun scripts/check-locales.ts
+        run: cargo run --locked --quiet -p michelle-tools -- check-locales
 
       - name: Run tests
         run: cargo test --locked --workspace
@@ -66,5 +59,5 @@ jobs:
       - name: Verify in-process Cua SDK and REPL lifecycle
         run: |
           cargo build --locked --package michelle --bin michelle_js_repl --package michelle-computer-use --bin michelle_computer_use
-          bun scripts/cua-driver.ts bundle target/debug target/debug/resources debug
-          bun scripts/test-computer-use.ts
+          cp "$(sh scripts/cua-host.sh)/libcua_driver_sdk.dylib" target/debug/
+          cargo run --locked --quiet -p michelle-tools -- cua-smoke target/debug/michelle_js_repl target/debug/michelle_computer_use

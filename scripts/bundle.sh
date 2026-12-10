@@ -68,9 +68,9 @@ fi
 debug_adhoc_requirement="=designated => identifier \"$bundle_identifier\""
 if [ "${MICHELLE_SKIP_CARGO_BUILD:-0}" != "1" ]; then
   if [ "$profile" = "release" ]; then
-    cargo build --release --package michelle --bin michelle --bin michelle_js_repl --package michelle-daemon --bin michelle-daemon
+    cargo build --locked --release --package michelle --bin michelle --bin michelle_js_repl --package michelle-daemon --bin michelle-daemon
   else
-    cargo build --package michelle --bin michelle --bin michelle_js_repl
+    cargo build --locked --package michelle --bin michelle --bin michelle_js_repl
   fi
 fi
 
@@ -83,7 +83,7 @@ swift_module_cache="$cargo_target_dir/$profile/swift-module-cache"
 helper_source="resources/computer-use/MichelleComputerUse.swift"
 helper_sdk_source="resources/computer-use/CuaDriver.swift"
 helper_target="$(uname -m)-apple-macos26.0"
-cua_sdk_directory=$(bun scripts/cua-host.ts)
+cua_sdk_directory=$(sh scripts/cua-host.sh)
 cua_sdk_library="$cua_sdk_directory/libcua_driver_sdk.dylib"
 helper_fingerprint="$({
   shasum -a 256 \
@@ -156,9 +156,15 @@ if [ "$profile" = "release" ]; then
   chmod 755 "$daemon_executable"
 fi
 cp resources/Info.plist "$contents/Info.plist"
+if [ -n "${MICHELLE_BUNDLE_VERSION:-}" ]; then
+  plutil -replace CFBundleShortVersionString -string "$MICHELLE_BUNDLE_VERSION" "$contents/Info.plist"
+fi
+if [ -n "${MICHELLE_BUNDLE_BUILD_NUMBER:-}" ]; then
+  plutil -replace CFBundleVersion -string "$MICHELLE_BUNDLE_BUILD_NUMBER" "$contents/Info.plist"
+fi
 cp "resources/$icon_file" "$contents/Resources/AppIcon.icns"
 cp resources/computer-use/pi-extension.ts "$contents/Resources/computer-use/pi-extension.ts"
-bun scripts/cua-api.ts "$cached_helper_bundle/Contents/MacOS/$helper_name" "$contents/Resources/skills/michelle-computer-use/SKILL.md"
+cargo run --locked --quiet -p michelle-tools -- cua-api "$cached_helper_bundle/Contents/MacOS/$helper_name" "$contents/Resources/skills/michelle-computer-use/SKILL.md"
 plutil -replace CFBundleDisplayName -string "$app_name" "$contents/Info.plist"
 plutil -replace CFBundleExecutable -string "$app_name" "$contents/Info.plist"
 plutil -replace CFBundleIdentifier -string "$bundle_identifier" "$contents/Info.plist"
