@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.3](https://github.com/mishamyrt/michelle/compare/v0.4.2..v0.4.3) - 2026-12-10
+
+### 🚀 Features
+
+- Add theme transition
+- Rework settings
+- Dim focus
+- Improve sidebar focus styles
+
+### 🐛 Bug Fixes
+
+- Correctly display long goal
+
+### 🚜 Refactor
+
+- Specialize macOS
+- Migrate to public gpui
+- Avoid large enums
+- Clean up
+
+### 📚 Documentation
+
+- Require agent validation
+
+### ⚡ Performance
+
+- Reuse existing
+
 ## [0.4.2](https://github.com/mishamyrt/michelle/compare/v0.4.1..v0.4.2) - 2026-12-06
 
 ### 🚀 Features
