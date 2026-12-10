@@ -1,5 +1,11 @@
 # Michelle development guidance
 
+## Code validation
+
+- After making code changes, run `make lint` from the repository root. Fix
+  reported issues and rerun the command until it passes without warnings
+  before marking the work complete.
+
 ## Development runtime
 
 - Assume `make run` is already running and owns the current
