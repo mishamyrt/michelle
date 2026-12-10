@@ -42,6 +42,13 @@ app. Press `Ctrl-C`, or quit the app, to stop it.
   preserving provider-native event order and session semantics.
 - Add or update tests for behavior that can be verified without the UI.
 
+## SQLite migrations
+
+Write schema changes as new SQL files in `db/migrations` with the next
+four-digit prefix, such as `0003_add_column.sql`. Keep the sequence gap-free
+and preserve existing migration names and contents. The daemon applies each
+pending file in its own transaction when it opens the database.
+
 ## Checks
 
 Run the focused checks relevant to your change, then run the full baseline

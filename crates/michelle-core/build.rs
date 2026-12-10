@@ -1,10 +1,8 @@
-//! Embeds the drizzle-generated migrations into the binary and makes Cargo
+//! Embeds the SQL migrations into the binary and makes Cargo
 //! track the locale catalog read by rust-i18n's proc macro.
 //!
-//! `db/migrations/*.sql` is authored by `bun run db:generate` from
-//! `db/schema.ts`. This script collects them in filename order and emits a
-//! table that `persistence::apply_migrations` applies at startup, so a shipped
-//! app never needs the `db` directory on disk.
+//! This script collects `db/migrations/*.sql` in numeric prefix order and
+//! emits a table that `persistence::apply_migrations` applies at startup.
 
 use std::path::Path;
 use std::{env, fs};
@@ -27,8 +25,7 @@ fn main() {
                 return None;
             }
             let tag = path.file_stem()?.to_str()?.to_owned();
-            // drizzle names files `0000_initial_schema`. The prefix is the
-            // apply order, so a file without one would sort unpredictably.
+            // The numeric prefix sets the apply order.
             let index: u32 = tag
                 .split('_')
                 .next()
