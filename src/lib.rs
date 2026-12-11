@@ -174,7 +174,11 @@ trait MichelleApplicationExt {
 impl MichelleApplicationExt for Application {
     fn with_main_window_reopen(self) -> Self {
         self.on_reopen(|cx| {
-            if let Some(window) = cx.windows().into_iter().next() {
+            if let Some(window) = cx
+                .windows()
+                .into_iter()
+                .find(|window| window.downcast::<Michelle>().is_some())
+            {
                 window
                     .update(cx, |_, window, _| window.activate_window())
                     .ok();
@@ -223,6 +227,7 @@ pub fn run() {
                 KeyBinding::new("cmd-o", NewProject, None),
                 KeyBinding::new("cmd-alt-p", OpenProjectPicker, Some("Michelle")),
                 KeyBinding::new("cmd-,", OpenSettings, None),
+                KeyBinding::new("escape", CloseWindow, Some("MichelleSettings")),
                 KeyBinding::new("cmd-b", ToggleSidebar, None),
                 KeyBinding::new("cmd-shift-b", ToggleRightPanel, None),
                 KeyBinding::new("cmd-k", ToggleCommandPalette, None),
@@ -314,6 +319,13 @@ pub fn run() {
                     .expect("failed to open Michelle window");
 
                 cx.update(|cx| {
+                    cx.on_action(move |_: &OpenSettings, cx| {
+                        cx.defer(move |cx| {
+                            let _ = window.update(cx, |michelle, window, cx| {
+                                michelle.open_settings(window, cx);
+                            });
+                        });
+                    });
                     cx.on_system_notification_response({
                         move |response, cx| {
                             let Some(session_id) =

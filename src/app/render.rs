@@ -121,13 +121,6 @@ impl Michelle {
     /// pane islands — which render later, during layout — have to agree with.
     fn settle_panel_slides(&mut self, window: &Window) -> PanelFrame {
         let was_sliding = self.panels_sliding();
-        if self.settings_ui.page.is_some() {
-            // Settings covers the workspace, so there is no edge on screen to
-            // move. Retire the slide rather than animate a layout nobody can
-            // see; reopening the workspace finds the panels where they belong.
-            self.shell_ui.sidebar_slide = None;
-            self.shell_ui.right_panel_slide = None;
-        }
         let (sidebar_content, right_panel_content) = self.effective_panel_widths(window);
         let sidebar = slide_width(
             &mut self.shell_ui.sidebar_slide,
@@ -237,7 +230,7 @@ impl Render for Michelle {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.begin_image_frame(
             window,
-            self.settings_ui.page.is_none() && !should_render_empty_state(self.selected_session()),
+            !should_render_empty_state(self.selected_session()),
             cx,
         );
         // Settling geometry here keeps the pane islands and the transcript
@@ -264,43 +257,6 @@ impl Render for Michelle {
             || remove_project_dialog.is_some()
             || image_preview.is_some()
             || task_switcher.is_some();
-        if self.settings_ui.page.is_some() {
-            self.settings_ui.modal = modal;
-            if let Some(toolbar) = &self.shell_ui.glass_toolbar {
-                use crate::platform::ToolbarControl::*;
-                toolbar.update(modal, |control| match control {
-                    SettingsBack => true,
-                    UsageRefresh => {
-                        self.settings_ui.page == Some(settings::SettingsPage::Usage)
-                            && self.usage.pending_for.is_none()
-                    }
-                    _ => false,
-                });
-            }
-            return div()
-                .relative()
-                .size_full()
-                .on_action(cx.listener(Self::toggle_command_palette_action))
-                .on_action(cx.listener(Self::open_resume_picker_action))
-                .on_action(cx.listener(Self::switch_task_forward_action))
-                .on_action(cx.listener(Self::switch_task_backward_action))
-                .on_action(cx.listener(Self::select_first_task_action))
-                .on_action(cx.listener(Self::select_last_task_action))
-                .on_action(cx.listener(Self::confirm_task_switch_action))
-                .on_action(cx.listener(Self::cancel_task_switch_action))
-                .on_modifiers_changed(cx.listener(Self::task_switcher_modifiers_changed))
-                .child(self.render_settings(window, cx))
-                .children(toast)
-                .children(command_palette)
-                .children(commit_dialog)
-                .children(goal_dialog)
-                .children(remove_project_dialog)
-                .children(image_preview)
-                .children(task_switcher)
-                .into_any_element();
-        }
-        // Re-armed every frame this window shows time labels; parks while
-        // settings covers them and while the window isn't drawing at all.
         self.schedule_time_label_wake(cx);
 
         let theme = Theme::current(cx);
@@ -312,7 +268,6 @@ impl Render for Michelle {
             // GPUI handles menu and dialog input even while AppKit draws the toolbar.
             toolbar.update(modal || computer_use.is_some(), |control| match control {
                 Sidebar | NewChat => panels.sidebar > 0.0,
-                SettingsBack | UsageRefresh => false,
                 ShowSidebar => !self.shell_ui.sidebar_visible,
                 OpenPanel => !self.shell_ui.right_panel_visible,
                 ClosePanel => self.shell_ui.right_panel_visible && !panels.right_panel_sliding,
@@ -334,7 +289,6 @@ impl Render for Michelle {
                 can_open_project_picker(self.selected_session(), self.selected_project()),
                 |element| element.on_action(cx.listener(Self::open_project_picker_action)),
             )
-            .on_action(cx.listener(Self::open_settings_action))
             .on_action(cx.listener(Self::toggle_sidebar_action))
             .on_action(cx.listener(Self::toggle_right_panel_action))
             .on_action(cx.listener(Self::open_terminal_action))

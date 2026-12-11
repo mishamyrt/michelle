@@ -332,8 +332,6 @@ impl Michelle {
             .collect::<Vec<_>>();
         self.task_switcher.previous_focus = if open_menus.is_empty() {
             window.focused(cx)
-        } else if self.settings_ui.page.is_some() {
-            Some(self.settings_ui.focus.clone())
         } else {
             Some(self.composer_focus(cx))
         };
@@ -408,7 +406,6 @@ impl Michelle {
         let original = self.task_switcher.original_session_id;
         let previous_focus = self.task_switcher.dismiss();
         let may_commit = pointer_selection || self.state.selected_session == original;
-        let mut focus_after = previous_focus;
         if may_commit
             && let Some(selected) = selected
             && self
@@ -417,14 +414,9 @@ impl Michelle {
                 .iter()
                 .any(|session| session.id == selected && session.has_started())
         {
-            let was_in_settings = self.settings_ui.page.is_some();
-            self.settings_ui.page = None;
             self.select_session(selected, cx);
-            if was_in_settings {
-                focus_after = Some(self.composer_focus(cx));
-            }
         }
-        if let Some(previous_focus) = focus_after {
+        if let Some(previous_focus) = previous_focus {
             window.focus(&previous_focus, cx);
         }
         cx.notify();

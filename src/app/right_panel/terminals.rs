@@ -35,7 +35,6 @@ impl Michelle {
                 .and_then(RightPanelSurface::terminal_id)
                 .and_then(|id| self.right_panel_model.terminals.get(&id))
                 .is_some_and(|terminal| terminal.read(cx).focus_handle(cx).is_focused(window));
-        self.settings_ui.page = None;
         if let Some(index) = terminal_index_to_focus(
             &self.right_panel_ui.surfaces,
             self.right_panel_ui.last_terminal_id,

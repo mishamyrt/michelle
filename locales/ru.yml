@@ -77,7 +77,7 @@ settings.daemon: Демон
 settings.computer_use: Управление компьютером
 settings.computer_use_sidebar: Управление ПК
 settings.skills: Навыки
-settings.back: Назад
+settings.title: Настройки
 daemon.expose_title: Разрешить подключения к демону
 daemon.expose_description: Разрешить другим клиентам Michelle подключаться к этому компьютеру. При изменении перезапускается только демон.
 daemon.status_local: Только локально

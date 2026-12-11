@@ -419,6 +419,7 @@ impl Michelle {
         self.invalidate_composer_sources(cx);
 
         crate::set_app_menus(cx);
+        window.set_window_title(&tr!("settings.title"));
         self.save();
         window.refresh();
         cx.notify();

@@ -62,7 +62,11 @@ impl ThemeDefinition {
         Ok(theme)
     }
 
-    fn resolve(&self, preference: ThemePreference, appearance: WindowAppearance) -> Theme {
+    pub(crate) fn resolve(
+        &self,
+        preference: ThemePreference,
+        appearance: WindowAppearance,
+    ) -> Theme {
         if resolves_to_dark(preference, appearance) {
             self.dark
         } else {
@@ -161,9 +165,16 @@ pub fn apply_theme_preference(
             light
         };
         set_theme(theme, cx);
-        crate::platform::set_window_appearance(window, native_override(preference));
-        crate::platform::configure_sidebar_material(window, theme.is_dark, theme.sidebar);
-        window.refresh();
+        let appearance = native_override(preference);
+        apply_window_theme(window, appearance, theme);
+        let current = window.window_handle();
+        cx.defer(move |cx| {
+            for handle in cx.windows().into_iter().filter(|handle| *handle != current) {
+                let _ = handle.update(cx, |_, window, _| {
+                    apply_window_theme(window, appearance, theme);
+                });
+            }
+        });
     };
     crate::platform::theme_transition::apply(
         window,
@@ -171,6 +182,12 @@ pub fn apply_theme_preference(
         (animate && target_dark != Theme::current(cx).is_dark).then_some(target_dark),
         apply,
     );
+}
+
+fn apply_window_theme(window: &mut Window, appearance: Option<bool>, theme: Theme) {
+    crate::platform::set_window_appearance(window, appearance);
+    crate::platform::configure_sidebar_material(window, theme.is_dark, theme.sidebar);
+    window.refresh();
 }
 
 #[cfg(test)]

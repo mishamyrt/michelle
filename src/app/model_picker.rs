@@ -378,9 +378,6 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings_ui.page.is_some() {
-            return;
-        }
         if !self
             .selected_session()
             .is_some_and(|session| session.can_choose_model(session.provider))
@@ -396,7 +393,7 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings_ui.page.is_some() || !self.can_configure_model_traits() {
+        if !self.can_configure_model_traits() {
             return;
         }
         self.toggle_composer_menu("model-traits", window, cx);
@@ -507,8 +504,7 @@ fn open_provider_settings_from_picker(
 ) {
     popover.close(window, cx);
     let _ = michelle.update(cx, |this, cx| {
-        this.open_settings_action(&OpenSettings, window, cx);
-        this.open_settings_page(SettingsPage::Providers, cx);
+        this.show_settings(Some(SettingsPage::Providers), window, cx);
     });
 }
 

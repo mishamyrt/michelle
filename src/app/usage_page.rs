@@ -10,7 +10,6 @@ use chrono::{Datelike, Local, NaiveDate};
 use gpui::{PathBuilder, relative};
 
 use super::*;
-use crate::platform::ToolbarControl;
 use crate::ui::{
     ActivationExt, ControlSize, Divider, FormRow, InlineNotice, Label, Picker, ProgressBar,
     Segment, SegmentedControl, Skeleton, Surface, ToolbarButton,
@@ -247,11 +246,7 @@ impl Michelle {
         .into_any_element()
     }
 
-    pub(super) fn render_usage_toolbar(
-        &self,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> (AnyElement, Div) {
+    pub(super) fn render_usage_toolbar(&self, cx: &mut Context<Self>) -> (AnyElement, Div) {
         let theme = Theme::current(cx);
         let monthly = self.usage_ui.view == UsageViewMode::Monthly;
         let pending = self.usage.pending_for.is_some();
@@ -285,7 +280,7 @@ impl Michelle {
         let window_selector = (!monthly).then(|| {
             let selected = self.usage_ui.window;
             let weak = cx.entity().downgrade();
-            let handle = self.menu_handle("usage-window-selector", cx);
+            let handle = self.settings_menu_handle("usage-window-selector", cx);
             Picker::new(
                 "usage-window-selector",
                 window_choice_label(selected),
@@ -315,36 +310,18 @@ impl Michelle {
             tr!("usage.rescan")
         });
         let focus = self.transcript_control_focus("usage-refresh", cx);
-        let weak = cx.entity().downgrade();
-        let refresh = if let Some(button) = self.glass_circle(
-            ToolbarControl::UsageRefresh,
-            "arrow.clockwise",
-            label.clone(),
-            move |_, cx| {
-                let _ = weak.update(cx, |this, cx| this.ensure_usage_history(true, cx));
-            },
-            window,
-            cx,
-        ) {
-            button
-                .track_focus(&focus)
-                .tab_index(0)
-                .on_activation(cx, |this, _, cx| this.ensure_usage_history(true, cx))
-                .into_any_element()
-        } else {
-            ToolbarButton::new("usage-refresh", "arrow.clockwise")
-                .circular()
-                .size(px(38.0))
-                .rounded_full()
-                .bg(theme.toolbar_button_bg)
-                .border(px(0.5))
-                .border_color(theme.toolbar_button_border)
-                .track_focus(&focus)
-                .tooltip(label)
-                .loading(pending)
-                .on_activation(cx, |this, _, cx| this.ensure_usage_history(true, cx))
-                .into_any_element()
-        };
+        let refresh = ToolbarButton::new("usage-refresh", "arrow.clockwise")
+            .circular()
+            .size(px(38.0))
+            .rounded_full()
+            .bg(theme.toolbar_button_bg)
+            .border(px(0.5))
+            .border_color(theme.toolbar_button_border)
+            .track_focus(&focus)
+            .tooltip(label)
+            .loading(pending)
+            .on_activation(cx, |this, _, cx| this.ensure_usage_history(true, cx))
+            .into_any_element();
         (
             view_options.into_any_element(),
             div()
@@ -1129,7 +1106,7 @@ impl Michelle {
         let label = usage_top_models_label(top_models)?;
         let model_count = top_models.len() as u64;
         let id = id.into();
-        let handle = self.menu_handle(id.clone(), cx);
+        let handle = self.settings_menu_handle(id.clone(), cx);
         let open_models = handle.is_open().then(|| Rc::new(top_models.to_vec()));
         let trigger = div()
             .id(SharedString::from(format!("{id}-trigger")))

@@ -15,7 +15,6 @@ use crate::ui::{ActivationExt, IconButton, IconSize, StyledTypography, TabBar, T
 use super::background_work::{rendered_work_status_icon, work_status_icon};
 use super::presentation::project_label;
 use super::right_panel::{file_icon_for_path, reusable_surface_index};
-use super::settings::CloseSettings;
 use super::sidebar::model::sidebar_project_is_projectless;
 use super::*;
 
@@ -332,14 +331,6 @@ impl Michelle {
                 tr!("menu.toggle_sidebar"),
                 (|window: &mut Window, cx: &mut App| {
                     window.dispatch_action(Box::new(ToggleSidebar), cx);
-                }) as fn(&mut Window, &mut App),
-            ),
-            ToolbarControl::SettingsBack => (
-                "settings-back",
-                "arrow.left",
-                tr!("settings.back"),
-                (|window: &mut Window, cx: &mut App| {
-                    window.dispatch_action(Box::new(CloseSettings), cx);
                 }) as fn(&mut Window, &mut App),
             ),
             ToolbarControl::ClosePanel | ToolbarControl::OpenPanel => (

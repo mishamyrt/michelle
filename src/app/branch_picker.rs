@@ -89,8 +89,7 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings_ui.page.is_some()
-            || !branch_picker_enabled(self.selected_session(), self.branches.operation_pending)
+        if !branch_picker_enabled(self.selected_session(), self.branches.operation_pending)
             || !self
                 .selected_project()
                 .is_some_and(|project| !project.is_projectless())

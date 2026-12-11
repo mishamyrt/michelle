@@ -393,14 +393,6 @@ impl Michelle {
                     // app had focus — a checkout in a terminal, an edit in an
                     // editor. Coming back is the moment to re-check.
                     this.invalidate_workspace_queries(cx);
-                    if this.settings_ui.page == Some(SettingsPage::ComputerUse) {
-                        this.request_computer_permissions(false, cx);
-                    }
-                    // Skill files are routinely edited in another app; coming
-                    // back to the window is the moment to re-read them.
-                    if this.settings_ui.page == Some(SettingsPage::Skills) {
-                        this.ensure_skills_catalog(true, cx);
-                    }
                 }
             })
             .detach();
@@ -955,8 +947,9 @@ impl Michelle {
                     },
                 },
                 settings_ui: settings::SettingsUi {
-                    page: None,
-                    modal: false,
+                    page: SettingsPage::General,
+                    opening: false,
+                    menus: RefCell::new(HashMap::new()),
                     daemon_port_input,
                     daemon_origins_input,
                     daemon_token_revealed: false,

@@ -49,7 +49,6 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.settings_ui.page = None;
         let current_project = self
             .selected_project()
             .map(|project| (project.id, project.is_projectless()));
@@ -80,21 +79,6 @@ impl Michelle {
         cx: &mut Context<Self>,
     ) {
         self.add_project(cx);
-    }
-
-    pub(super) fn open_settings_action(
-        &mut self,
-        _: &OpenSettings,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.settings_ui.page = Some(SettingsPage::General);
-        self.settings_ui.scroll.set_offset(gpui::Point::default());
-        // Warm the Usage page's transcript scan while the user is still on
-        // General, so clicking Usage lands on data instead of a spinner.
-        self.ensure_usage_history(false, cx);
-        window.focus(&self.settings_ui.focus, cx);
-        cx.notify();
     }
 
     pub(super) fn toggle_sidebar_action(
@@ -350,21 +334,13 @@ impl Michelle {
     pub(super) fn navigate_back_action(
         &mut self,
         _: &NavigateBack,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings_ui.page.take().is_some() {
-            let focus_handle = self.composer_focus(cx);
-            window.focus(&focus_handle, cx);
-            cx.notify();
-            return;
-        }
-
         let Some(current) = self.state.selected_session else {
             return;
         };
         if let Some(target) = self.sessions.activation.navigation.back_target() {
-            self.settings_ui.page = None;
             self.request_session_activation(
                 target,
                 SessionActivationTransition::Back { from: current },
@@ -379,15 +355,10 @@ impl Michelle {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings_ui.page.is_some() {
-            return;
-        }
-
         let Some(current) = self.state.selected_session else {
             return;
         };
         if let Some(target) = self.sessions.activation.navigation.forward_target() {
-            self.settings_ui.page = None;
             self.request_session_activation(
                 target,
                 SessionActivationTransition::Forward { from: current },
@@ -421,7 +392,6 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.settings_ui.page = None;
         let focus_handle = self.composer_focus(cx);
         window.focus(&focus_handle, cx);
         cx.notify();
@@ -438,12 +408,6 @@ impl Michelle {
         // cancels the provisional selection instead of reaching the session.
         if self.task_switcher.is_open() {
             self.cancel_task_switcher(window, cx);
-            return;
-        }
-        if self.settings_ui.page.take().is_some() {
-            let focus_handle = self.composer_focus(cx);
-            window.focus(&focus_handle, cx);
-            cx.notify();
             return;
         }
         if self.transcript_ui.message_edit.is_some() {

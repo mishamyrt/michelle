@@ -79,7 +79,7 @@ impl Theme {
         Self {
             is_dark: false,
             canvas: rgb(0xF6F5F6).into(),
-            sidebar: Hsla::from(rgb(0xF4F4F4)).opacity(0.85),
+            sidebar: Hsla::from(rgb(0xF4F4F4)).opacity(0.9),
             sidebar_drag_background: rgb(0xFAFAFA).into(),
             sidebar_item_background: palette.fills.tertiary,
             surface: rgb(0xFFFFFF).into(),

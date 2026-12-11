@@ -20,7 +20,6 @@ pub struct Toggle {
     focus: Option<FocusHandle>,
     accessibility_label: Option<SharedString>,
     tooltip: Option<SharedString>,
-    occluded: bool,
 }
 
 impl Toggle {
@@ -34,7 +33,6 @@ impl Toggle {
             focus: None,
             accessibility_label: None,
             tooltip: None,
-            occluded: false,
         }
     }
 
@@ -51,11 +49,6 @@ impl Toggle {
 
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
-        self
-    }
-
-    pub(crate) fn occluded(mut self, occluded: bool) -> Self {
-        self.occluded = occluded;
         self
     }
 
@@ -102,9 +95,8 @@ impl ActivationExt for Toggle {
 }
 
 impl RenderOnce for Toggle {
-    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiColors::current(cx);
-        self.state.disabled |= self.occluded;
         let base = {
             let native =
                 window.use_keyed_state(self.id, cx, |window, cx| NativeSwitch::new(window, cx));
@@ -116,7 +108,6 @@ impl RenderOnce for Toggle {
                 let activate = self.state.activate.clone();
                 let enabled = !self.state.disabled;
                 let on = self.on;
-                let occluded = self.occluded;
                 with_defaults(self.base.track_focus(&focus), |base| {
                     base.w(size.width)
                         .h(size.height)
@@ -130,7 +121,7 @@ impl RenderOnce for Toggle {
                         move |bounds, (), window, cx| {
                             if let Some(view) = native.read(cx) {
                                 view.update(on, enabled, &label, &tooltip, activate, focus);
-                                view.place(bounds, window.content_mask().bounds, occluded);
+                                view.place(bounds, window.content_mask().bounds);
                             }
                         },
                     )

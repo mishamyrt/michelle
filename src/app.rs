@@ -72,11 +72,10 @@ use crate::ui::{
 use crate::{
     CancelTaskSwitch, CancelTurn, CloseFind, CloseWindow, ConfirmTaskSwitch, CopySelection,
     FindNext, FindPrevious, FocusComposer, NavigateBack, NavigateForward, NewProject, NewSession,
-    OpenFind, OpenFindReplace, OpenResumePicker, OpenSettings, OpenTerminal, ReplaceAllMatches,
-    SaveFile, SelectFirstTask, SelectLastTask, SwitchTaskBackward, SwitchTaskForward,
-    ToggleCommandPalette, ToggleFindCaseSensitive, ToggleFindRegex, ToggleFindWholeWord,
-    ToggleFpsCounter, ToggleModelPicker, ToggleModelTraits, ToggleRightPanel, ToggleSidebar,
-    ToggleUsagePanel,
+    OpenFind, OpenFindReplace, OpenResumePicker, OpenTerminal, ReplaceAllMatches, SaveFile,
+    SelectFirstTask, SelectLastTask, SwitchTaskBackward, SwitchTaskForward, ToggleCommandPalette,
+    ToggleFindCaseSensitive, ToggleFindRegex, ToggleFindWholeWord, ToggleFpsCounter,
+    ToggleModelPicker, ToggleModelTraits, ToggleRightPanel, ToggleSidebar, ToggleUsagePanel,
 };
 
 const TRAFFIC_LIGHT_CLEARANCE: f32 = 96.0;

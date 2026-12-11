@@ -29,8 +29,6 @@ fn appkit_frame(
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ToolbarControl {
     Sidebar,
-    SettingsBack,
-    UsageRefresh,
     ShowSidebar,
     NewChat,
     OpenPanel,
@@ -373,12 +371,41 @@ pub fn hide_window(window: &mut Window) {
     }
 }
 
-thread_local! {
-    static SIDEBAR_TINT_VIEW: std::cell::RefCell<Option<objc2::rc::Retained<objc2_app_kit::NSView>>> =
-        const { std::cell::RefCell::new(None) };
+const SIDEBAR_WIDTH: f64 = 252.0;
+
+fn sidebar_tint_view(
+    content: &objc2_app_kit::NSView,
+) -> Option<objc2::rc::Retained<objc2_app_kit::NSView>> {
+    use objc2_app_kit::NSUserInterfaceItemIdentification;
+    use objc2_foundation::ns_string;
+
+    content
+        .subviews()
+        .iter()
+        .find(|view| view.identifier().as_deref() == Some(ns_string!("MichelleSidebarTint")))
 }
 
-const SIDEBAR_WIDTH: f64 = 252.0;
+pub fn limit_window_width(window: &Window, width: f64) {
+    use objc2_app_kit::{NSView, NSWindowCollectionBehavior};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    // GPUI supplies the live NSView on the main thread.
+    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    if let Some(window) = view.window() {
+        let mut maximum = window.contentMaxSize();
+        maximum.width = width;
+        window.setContentMaxSize(maximum);
+        window.setCollectionBehavior(
+            window.collectionBehavior() | NSWindowCollectionBehavior::FullScreenNone,
+        );
+    }
+}
 
 pub fn start_window_move(window: &Window) {
     window.start_window_move();
@@ -391,9 +418,11 @@ pub fn start_window_move(window: &Window) {
 pub fn configure_sidebar_material(window: &Window, dark: bool, sidebar: gpui::Hsla) {
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{
-        NSAutoresizingMaskOptions, NSColor, NSView, NSVisualEffectBlendingMode,
-        NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindowOrderingMode,
+        NSAutoresizingMaskOptions, NSColor, NSUserInterfaceItemIdentification, NSView,
+        NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+        NSVisualEffectView, NSWindowOrderingMode,
     };
+    use objc2_foundation::ns_string;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
     let Ok(handle) = HasWindowHandle::window_handle(window) else {
@@ -418,7 +447,6 @@ pub fn configure_sidebar_material(window: &Window, dark: bool, sidebar: gpui::Hs
         } else {
             NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 1.0, 1.0, 0.0)
         };
-        native_window.setBackgroundColor(Some(&background));
 
         let Some(content_view) = native_window.contentView() else {
             return;
@@ -437,6 +465,7 @@ pub fn configure_sidebar_material(window: &Window, dark: bool, sidebar: gpui::Hs
         if !configured_effect {
             return;
         }
+        native_window.setBackgroundColor(Some(&background));
 
         let color = gpui::Rgba::from(sidebar);
         let tint = NSColor::colorWithSRGBRed_green_blue_alpha(
@@ -446,31 +475,23 @@ pub fn configure_sidebar_material(window: &Window, dark: bool, sidebar: gpui::Hs
             color.a.into(),
         );
 
-        SIDEBAR_TINT_VIEW.with_borrow_mut(|slot| {
-            let needs_new_view = slot.as_ref().is_none_or(|tint_view| {
-                tint_view
-                    .window()
-                    .as_deref()
-                    .is_none_or(|window| !std::ptr::eq(window, native_window.as_ref()))
-            });
-            if needs_new_view {
-                let mut frame = content_view.bounds();
-                frame.size.width = SIDEBAR_WIDTH;
-                let tint_view = NSView::initWithFrame(NSView::alloc(main_thread), frame);
-                tint_view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
-                tint_view.setWantsLayer(true);
-                content_view.addSubview_positioned_relativeTo(
-                    &tint_view,
-                    NSWindowOrderingMode::Below,
-                    Some(view),
-                );
-                *slot = Some(tint_view);
-            }
-
-            if let Some(layer) = slot.as_ref().and_then(|tint_view| tint_view.layer()) {
-                layer.setBackgroundColor(Some(&tint.CGColor()));
-            }
+        let tint_view = sidebar_tint_view(&content_view).unwrap_or_else(|| {
+            let mut frame = content_view.bounds();
+            frame.size.width = SIDEBAR_WIDTH;
+            let tint_view = NSView::initWithFrame(NSView::alloc(main_thread), frame);
+            tint_view.setIdentifier(Some(ns_string!("MichelleSidebarTint")));
+            tint_view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
+            tint_view.setWantsLayer(true);
+            content_view.addSubview_positioned_relativeTo(
+                &tint_view,
+                NSWindowOrderingMode::Below,
+                Some(view),
+            );
+            tint_view
         });
+        if let Some(layer) = tint_view.layer() {
+            layer.setBackgroundColor(Some(&tint.CGColor()));
+        }
     }
 }
 
@@ -494,19 +515,15 @@ pub fn set_sidebar_material_width(window: &Window, width: f32) {
         let Some(native_window) = view.window() else {
             return;
         };
-        SIDEBAR_TINT_VIEW.with_borrow(|slot| {
-            let Some(tint_view) = slot.as_ref().filter(|tint_view| {
-                tint_view
-                    .window()
-                    .as_deref()
-                    .is_some_and(|window| std::ptr::eq(window, native_window.as_ref()))
-            }) else {
-                return;
-            };
+        if let Some(tint_view) = native_window
+            .contentView()
+            .as_deref()
+            .and_then(sidebar_tint_view)
+        {
             let mut frame = tint_view.frame();
             frame.size.width = width.into();
             tint_view.setFrame(frame);
-        });
+        }
     }
 }
 

@@ -174,9 +174,8 @@ impl NativeSwitch {
         }
     }
 
-    pub(crate) fn place(&self, slot: Bounds<Pixels>, clip: Bounds<Pixels>, occluded: bool) {
-        let Some((frame, visible)) = switch_bounds(slot, clip, self.size).filter(|_| !occluded)
-        else {
+    pub(crate) fn place(&self, slot: Bounds<Pixels>, clip: Bounds<Pixels>) {
+        let Some((frame, visible)) = switch_bounds(slot, clip, self.size) else {
             if !self.host.isHidden() {
                 self.host.setHidden(true);
             }

@@ -153,8 +153,8 @@ settings.computer_use_sidebar:
   en: Computer Use
 settings.skills:
   en: Skills
-settings.back:
-  en: Back
+settings.title:
+  en: Settings
 daemon.expose_title:
   en: Expose managed daemon
 daemon.expose_description:

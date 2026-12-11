@@ -651,7 +651,6 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.settings_ui.page = None;
         self.commit_sidebar_rename(cx);
         self.set_sidebar_visible(true, cx);
         self.focus_sidebar_threads(self.sidebar_ui.scope, window, cx);
@@ -663,7 +662,6 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.settings_ui.page = None;
         self.commit_sidebar_rename(cx);
         self.set_sidebar_visible(true, cx);
         if let Some(project) = self.selected_project()
@@ -1627,7 +1625,6 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.settings_ui.page = None;
         self.set_sidebar_scope(SidebarScope::Project(group), cx);
         match group {
             SidebarGroup::Project(project_id) => self.select_project(project_id, cx),

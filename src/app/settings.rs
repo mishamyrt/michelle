@@ -1,7 +1,9 @@
-use gpui::{ElementId, transparent_black};
+use gpui::{
+    AnyWindowHandle, ElementId, TitlebarOptions, WindowBackgroundAppearance, WindowBounds,
+    WindowOptions, point, size,
+};
 
 use super::*;
-use crate::platform::ToolbarControl;
 use crate::ui::primitives::navigation::next_picker_highlight;
 use crate::ui::sidebar::{
     SIDEBAR_HORIZONTAL_PADDING, SIDEBAR_ITEM_GAP, SIDEBAR_TOP_PADDING, SidebarDisclosure,
@@ -36,8 +38,9 @@ impl SettingsPage {
 
 /// Focus, form fields and navigation for the Settings interface.
 pub(super) struct SettingsUi {
-    pub(in crate::app) page: Option<SettingsPage>,
-    pub(super) modal: bool,
+    pub(super) page: SettingsPage,
+    pub(super) opening: bool,
+    pub(super) menus: RefCell<HashMap<SharedString, ContextMenuHandle>>,
     pub(in crate::app) daemon_port_input: Entity<TextInput>,
     pub(in crate::app) daemon_origins_input: Entity<TextInput>,
     pub(in crate::app) daemon_token_revealed: bool,
@@ -51,9 +54,100 @@ pub(super) struct SettingsUi {
 
 use crate::ui::SidebarItem;
 
-gpui::actions!(michelle_settings, [CloseSettings]);
+struct SettingsWindow {
+    michelle: WeakEntity<Michelle>,
+    workspace: AnyWindowHandle,
+}
+
+impl SettingsWindow {
+    fn new(
+        michelle: &Entity<Michelle>,
+        workspace: AnyWindowHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe(michelle, |_, michelle, cx| {
+            if !michelle.read(cx).panels_sliding() {
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                let _ = this
+                    .michelle
+                    .update(cx, |michelle, cx| match michelle.settings_ui.page {
+                        SettingsPage::ComputerUse => {
+                            michelle.request_computer_permissions(false, cx)
+                        }
+                        SettingsPage::Skills => michelle.ensure_skills_catalog(true, cx),
+                        _ => {}
+                    });
+            }
+        })
+        .detach();
+        cx.on_focus_lost(window, |this, window, cx| {
+            if let Some(michelle) = this.michelle.upgrade() {
+                let focus = michelle.read(cx).settings_ui.focus.clone();
+                window.focus(&focus, cx);
+            }
+        })
+        .detach();
+        cx.on_release(|this, cx| {
+            let _ = this.michelle.update(cx, |michelle, cx| {
+                michelle.settings_ui.menus.borrow_mut().clear();
+                michelle.settings_ui.daemon_token_revealed = false;
+                michelle.set_toast_hovered(false, cx);
+                let expected = michelle
+                    .selected_theme()
+                    .resolve(michelle.state.app_settings.theme, cx.window_appearance());
+                // Closing Settings can cancel the animated theme change before it commits.
+                if Theme::current(cx) != expected {
+                    let _ = this.workspace.update(cx, |_, window, cx| {
+                        michelle.apply_theme(false, window, cx);
+                    });
+                }
+            });
+        })
+        .detach();
+        Self {
+            michelle: michelle.downgrade(),
+            workspace,
+        }
+    }
+
+    fn dispatch_to_workspace(&self, action: impl gpui::Action, cx: &mut App) {
+        let _ = self.workspace.update(cx, |_, window, cx| {
+            window.activate_window();
+            window.dispatch_action(Box::new(action), cx);
+        });
+    }
+}
+
+impl Render for SettingsWindow {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self
+            .michelle
+            .upgrade()
+            .map(|michelle| michelle.update(cx, |michelle, cx| michelle.render_settings(cx)));
+        div()
+            .key_context("MichelleSettings")
+            .relative()
+            .size_full()
+            .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .on_action(cx.listener(|this, _: &NewSession, _, cx| {
+                this.dispatch_to_workspace(NewSession, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NewProject, _, cx| {
+                this.dispatch_to_workspace(NewProject, cx);
+            }))
+            .children(content)
+    }
+}
 
 const SETTINGS_SIDEBAR_WIDTH: f32 = 216.0;
+const SETTINGS_MIN_WIDTH: f32 = 720.0;
+const SETTINGS_MAX_WIDTH: f32 = 900.0;
 const SETTINGS_CONTENT_MAX_WIDTH: f32 = 760.0;
 
 /// The Usage page is a dashboard, not a form; it mirrors T3 Code's wide
@@ -122,14 +216,109 @@ fn settings_navigation_target(
     }
 }
 
+fn settings_drag_region(region: Stateful<Div>) -> Stateful<Div> {
+    region.on_mouse_down(MouseButton::Left, |event, window, _| {
+        if event.click_count == 2 {
+            window.titlebar_double_click();
+        } else {
+            crate::platform::start_window_move(window);
+        }
+    })
+}
+
 impl Michelle {
+    pub(crate) fn open_settings(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.show_settings(None, window, cx);
+    }
+
+    pub(super) fn show_settings(
+        &mut self,
+        page: Option<SettingsPage>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(settings) = cx
+            .windows()
+            .iter()
+            .find_map(|w| w.downcast::<SettingsWindow>())
+        {
+            if let Some(page) = page {
+                self.open_settings_page(page, cx);
+            }
+            let _ = settings.update(cx, |_, window, _| window.activate_window());
+            return;
+        }
+
+        if self.settings_ui.opening {
+            if let Some(page) = page {
+                self.open_settings_page(page, cx);
+            }
+            return;
+        }
+        self.settings_ui.opening = true;
+        self.open_settings_page(page.unwrap_or(SettingsPage::General), cx);
+        // Warm the scan while General is still visible.
+        self.ensure_usage_history(false, cx);
+        let display_id = window.display(cx).map(|display| display.id());
+        let workspace = window.window_handle();
+        let michelle = cx.entity();
+        let bounds =
+            WindowBounds::centered(display_id, size(px(SETTINGS_MAX_WIDTH), px(720.0)), cx);
+        let opening = cx.open_window(
+            WindowOptions {
+                titlebar: Some(TitlebarOptions {
+                    title: Some(tr!("settings.title").into()),
+                    appears_transparent: true,
+                    traffic_light_position: Some(point(px(19.0), px(19.0))),
+                }),
+                app_owns_titlebar_drag: true,
+                window_background: WindowBackgroundAppearance::Blurred,
+                window_bounds: Some(bounds),
+                window_min_size: Some(size(px(SETTINGS_MIN_WIDTH), px(520.0))),
+                display_id,
+                ..Default::default()
+            },
+            move |window, cx| {
+                let focus = michelle.read(cx).settings_ui.focus.clone();
+                window.focus(&focus, cx);
+                let theme = Theme::current(cx);
+                crate::platform::set_window_appearance(window, Some(theme.is_dark));
+                crate::platform::limit_window_width(window, f64::from(SETTINGS_MAX_WIDTH));
+                crate::platform::configure_sidebar_material(window, theme.is_dark, theme.sidebar);
+                crate::platform::set_sidebar_material_width(window, SETTINGS_SIDEBAR_WIDTH);
+                crate::platform::configure_touch_scrolling(window, cx);
+                cx.new(|cx| SettingsWindow::new(&michelle, workspace, window, cx))
+            },
+        );
+        cx.spawn(async move |this, cx| {
+            if let Err(error) = opening.await {
+                eprintln!("Failed to open settings: {error:#}");
+            }
+            let _ = this.update(cx, |this, _| this.settings_ui.opening = false);
+        })
+        .detach();
+    }
+
+    pub(super) fn settings_menu_handle(
+        &self,
+        id: impl Into<SharedString>,
+        cx: &mut App,
+    ) -> ContextMenuHandle {
+        self.settings_ui
+            .menus
+            .borrow_mut()
+            .entry(id.into())
+            .or_insert_with(|| ContextMenuHandle::new(cx))
+            .clone()
+    }
+
     /// Switch the settings view to `page`, warming the Usage scan when that
     /// is where the user is heading.
-    pub(super) fn open_settings_page(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
+    fn open_settings_page(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
         // Secrets are revealed only for the current visit to the page. This
         // also masks the token again when the Daemon row is reselected.
         self.settings_ui.daemon_token_revealed = false;
-        self.settings_ui.page = Some(page);
+        self.settings_ui.page = page;
         // Each page starts at its own top; a scroll position carried over
         // from the previous page would land mid-content.
         self.settings_ui.scroll.set_offset(gpui::Point::default());
@@ -142,46 +331,27 @@ impl Michelle {
         cx.notify();
     }
 
-    pub(super) fn render_settings(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_settings(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::current(cx);
-
+        let sidebar = self.render_settings_sidebar(cx);
+        let content = self.render_settings_content(cx);
+        let toast = self.render_active_toast(cx);
         div()
-            .key_context("Michelle")
             .track_focus(&self.settings_ui.focus)
-            .on_action(|_: &CloseWindow, window, _| crate::platform::hide_window(window))
-            .on_action(cx.listener(Self::new_session_action))
-            .on_action(cx.listener(Self::new_project_action))
-            .on_action(cx.listener(Self::open_settings_action))
-            .on_action(cx.listener(|this, _: &CloseSettings, window, cx| {
-                this.settings_ui.page = None;
-                let focus = this.composer_focus(cx);
-                window.focus(&focus, cx);
-                cx.notify();
-            }))
-            .on_action(cx.listener(Self::toggle_sidebar_action))
-            .on_action(cx.listener(Self::toggle_right_panel_action))
-            .on_action(cx.listener(Self::open_terminal_action))
-            .on_action(cx.listener(Self::toggle_command_palette_action))
-            .on_action(cx.listener(Self::toggle_fps_counter_action))
-            .on_action(cx.listener(Self::navigate_back_action))
-            .on_action(cx.listener(Self::navigate_forward_action))
-            .on_action(cx.listener(Self::focus_composer_action))
-            .on_action(cx.listener(Self::focus_sidebar_action))
-            .on_action(cx.listener(Self::focus_sidebar_projects_action))
-            .on_action(cx.listener(Self::cancel_turn_action))
-            .capture_any_mouse_down(cx.listener(Self::navigation_mouse_down))
+            .relative()
             .size_full()
             .flex()
             .text_color(theme.text)
             .font_family(".SystemUIFont")
             .text_style(TextStyle::BODY)
-            .child(self.render_settings_sidebar(window, cx))
-            .child(self.render_settings_content(window, cx))
+            .child(sidebar)
+            .child(content)
+            .children(toast)
             .into_any_element()
     }
 
-    fn render_settings_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let current_page = self.settings_ui.page.unwrap_or(SettingsPage::General);
+    fn render_settings_sidebar(&self, cx: &mut Context<Self>) -> Div {
+        let current_page = self.settings_ui.page;
         let mut navigation = div().flex().flex_col().gap(px(SIDEBAR_ITEM_GAP));
         let focus_for = |id: SharedString, cx: &mut App| {
             self.settings_ui
@@ -233,8 +403,12 @@ impl Michelle {
             .flex_none()
             .flex()
             .flex_col()
-            .bg(transparent_black())
-            .child(self.render_toolbar_sidebar(ToolbarControl::SettingsBack, window, cx))
+            .child(settings_drag_region(
+                div()
+                    .id("settings-sidebar-titlebar")
+                    .h(px(TOOLBAR_HEIGHT))
+                    .flex_none(),
+            ))
             .child(
                 div()
                     .px(px(SIDEBAR_HORIZONTAL_PADDING))
@@ -244,9 +418,9 @@ impl Michelle {
             )
     }
 
-    fn render_settings_content(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn render_settings_content(&self, cx: &mut Context<Self>) -> Div {
         let theme = Theme::current(cx);
-        let page = self.settings_ui.page.unwrap_or(SettingsPage::General);
+        let page = self.settings_ui.page;
         let content = div()
             .flex_1()
             .h_full()
@@ -300,11 +474,11 @@ impl Michelle {
             .text_style(TextStyle::TITLE_3.bold())
             .child(title);
         let titlebar = if page == SettingsPage::Usage {
-            let (views, actions) = self.render_usage_toolbar(window, cx);
+            let (views, actions) = self.render_usage_toolbar(cx);
             div()
                 .h(px(TOOLBAR_HEIGHT))
                 .flex_none()
-                .px(px(32.0))
+                .px(px(20.0))
                 .child(
                     div()
                         .w_full()
@@ -314,25 +488,31 @@ impl Michelle {
                         .flex()
                         .items_center()
                         .gap(px(12.0))
-                        .child(
-                            self.render_settings_drag_region("settings-content-titlebar", cx)
+                        .child(settings_drag_region(
+                            div()
+                                .id("settings-usage-titlebar")
+                                .h_full()
                                 .flex()
                                 .flex_1()
                                 .min_w_0()
                                 .items_center()
                                 .child(title),
-                        )
+                        ))
                         .child(views)
                         .child(div().flex_1().flex().justify_end().child(actions)),
                 )
                 .into_any_element()
         } else {
-            self.render_settings_drag_region("settings-content-titlebar", cx)
-                .flex()
-                .items_center()
-                .px(px(32.0))
-                .child(title.w_full().max_w(max_width).mx_auto())
-                .into_any_element()
+            settings_drag_region(
+                div()
+                    .id("settings-content-titlebar")
+                    .h(px(TOOLBAR_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .px(px(32.0))
+                    .child(title.w_full().max_w(max_width).mx_auto()),
+            )
+            .into_any_element()
         };
         let content = content.child(div().relative().flex_none().child(titlebar).when(
             content_scrolled,
@@ -397,14 +577,11 @@ impl Michelle {
     }
 
     pub(super) fn settings_toggle(
-        &self,
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,
         on: bool,
     ) -> Toggle {
-        Toggle::new(id, on)
-            .accessibility_label(label)
-            .occluded(self.settings_ui.modal)
+        Toggle::new(id, on).accessibility_label(label)
     }
 
     fn render_general_settings(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -420,7 +597,7 @@ impl Michelle {
                     FormRow::new(tr!("settings.render_math"))
                         .description(tr!("settings.render_math_description"))
                         .control(
-                            self.settings_toggle(
+                            Self::settings_toggle(
                                 "render-math-toggle",
                                 tr!("settings.render_math"),
                                 self.state.app_settings.render_math,
@@ -585,7 +762,7 @@ impl Michelle {
                         )
                         .description(tr!("daemon.expose_description"))
                         .control(
-                            self.settings_toggle(
+                            Self::settings_toggle(
                                 "daemon-exposure-toggle",
                                 tr!("daemon.expose_title"),
                                 enabled,
@@ -711,7 +888,7 @@ impl Michelle {
         let selected_scheme = self.state.app_settings.theme;
         let selected_language = self.state.app_settings.language;
         let weak = cx.entity().downgrade();
-        let scheme_handle = self.menu_handle("color-scheme-selector", cx);
+        let scheme_handle = self.settings_menu_handle("color-scheme-selector", cx);
         let scheme_selector = Picker::new(
             "color-scheme-selector",
             selected_scheme.label(),
@@ -738,7 +915,7 @@ impl Michelle {
             let selected_file = selected_theme.file.clone();
             let themes = self.settings.themes.clone();
             let weak = cx.entity().downgrade();
-            let handle = self.menu_handle("theme-selector", cx);
+            let handle = self.settings_menu_handle("theme-selector", cx);
             Picker::new(
                 "theme-selector",
                 selected_theme.name.clone(),
@@ -765,7 +942,7 @@ impl Michelle {
 
         let selected_content_font_size = self.state.app_settings.content_font_size;
         let weak = cx.entity().downgrade();
-        let content_font_size_handle = self.menu_handle("content-font-size-selector", cx);
+        let content_font_size_handle = self.settings_menu_handle("content-font-size-selector", cx);
         let content_font_size_selector = Picker::new(
             "content-font-size-selector",
             font_size_label(selected_content_font_size),
@@ -789,7 +966,7 @@ impl Michelle {
 
         let selected_code_font_size = self.state.app_settings.code_font_size;
         let weak = cx.entity().downgrade();
-        let code_font_size_handle = self.menu_handle("code-font-size-selector", cx);
+        let code_font_size_handle = self.settings_menu_handle("code-font-size-selector", cx);
         let code_font_size_selector = Picker::new(
             "code-font-size-selector",
             font_size_label(selected_code_font_size),
@@ -812,7 +989,7 @@ impl Michelle {
         );
 
         let weak = cx.entity().downgrade();
-        let language_handle = self.menu_handle("language-selector", cx);
+        let language_handle = self.settings_menu_handle("language-selector", cx);
         let language_selector = Picker::new(
             "language-selector",
             selected_language.label(),
@@ -954,15 +1131,14 @@ impl Michelle {
             };
 
             let toggle_on = !disabled;
-            let toggle = self
-                .settings_toggle(
-                    SharedString::from(format!("provider-enabled-{}", kind.id())),
-                    kind.display_name(),
-                    toggle_on,
-                )
-                .on_change(cx, move |this, enabled, _, cx| {
-                    this.set_provider_enabled(kind, enabled, cx)
-                });
+            let toggle = Self::settings_toggle(
+                SharedString::from(format!("provider-enabled-{}", kind.id())),
+                kind.display_name(),
+                toggle_on,
+            )
+            .on_change(cx, move |this, enabled, _, cx| {
+                this.set_provider_enabled(kind, enabled, cx)
+            });
 
             let expanded = self.settings_ui.expanded_provider == Some(kind);
             let expand_button = IconButton::new(
@@ -1233,7 +1409,7 @@ impl Michelle {
                 FormRow::new(label.clone())
                     .description(tr!("computer_use.availability"))
                     .control(
-                        self.settings_toggle("computer-use-enabled", label, enabled)
+                        Self::settings_toggle("computer-use-enabled", label, enabled)
                             .on_change(cx, |this, enabled, _, cx| {
                                 this.set_computer_use_enabled(enabled, cx)
                             }),
@@ -1295,43 +1471,6 @@ impl Michelle {
                 )
             })
             .into_any_element()
-    }
-
-    fn render_settings_drag_region(
-        &self,
-        id: &'static str,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let region = div().id(id);
-        region
-            .h(px(TOOLBAR_HEIGHT))
-            .flex_none()
-            .on_click(|event, window, _| {
-                if event.click_count() == 2 {
-                    window.titlebar_double_click();
-                }
-            })
-            .on_mouse_down_out(cx.listener(|this, _, _, _| {
-                this.shell_ui.header_drag_armed = false;
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| {
-                    this.shell_ui.header_drag_armed = true;
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| {
-                    this.shell_ui.header_drag_armed = false;
-                }),
-            )
-            .on_mouse_move(cx.listener(|this, _, window, _| {
-                if this.shell_ui.header_drag_armed {
-                    this.shell_ui.header_drag_armed = false;
-                    crate::platform::start_window_move(window);
-                }
-            }))
     }
 }
 

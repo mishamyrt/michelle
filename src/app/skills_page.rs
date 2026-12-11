@@ -404,7 +404,7 @@ impl Michelle {
             }
         }
         let weak = cx.entity().downgrade();
-        let handle = self.menu_handle("skills-source-filter", cx);
+        let handle = self.settings_menu_handle("skills-source-filter", cx);
         let sources = [
             SkillSource::Shared,
             SkillSource::Provider(ProviderKind::Claude),
@@ -750,9 +750,8 @@ impl Michelle {
         };
         let caption = format!("{} · {}", skill.sources_label(), scope_caption);
 
-        let toggle = self
-            .settings_toggle("skill-enabled", skill.name.clone(), enabled)
-            .on_change(cx, {
+        let toggle =
+            Self::settings_toggle("skill-enabled", skill.name.clone(), enabled).on_change(cx, {
                 let dir = dir.clone();
                 move |this, enabled, _, cx| {
                     this.toggle_skill_enabled(dir.clone(), enabled, cx);
@@ -942,7 +941,7 @@ impl Michelle {
                 self.skills_ui.selection.clone(),
             )
             .with_math_enabled(self.state.app_settings.render_math)
-            .with_math_context_menu(self.menu_handle("skill-detail-math", cx));
+            .with_math_context_menu(self.settings_menu_handle("skill-detail-math", cx));
             div()
                 .mt(px(18.0))
                 .pt(px(14.0))

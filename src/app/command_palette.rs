@@ -532,8 +532,6 @@ impl Michelle {
         // durable surface instead of remembering that soon-detached handle.
         self.command_palette.previous_focus = if open_menus.is_empty() {
             window.focused(cx)
-        } else if self.settings_ui.page.is_some() {
-            Some(self.settings_ui.focus.clone())
         } else {
             Some(self.composer_focus(cx))
         };
@@ -1525,7 +1523,6 @@ impl Michelle {
             .map(|session| session.id)
         {
             self.close_command_palette(window, cx);
-            self.settings_ui.page = None;
             self.select_session(session_id, cx);
             let focus = self.composer_focus(cx);
             window.focus(&focus, cx);
@@ -1571,7 +1568,6 @@ impl Michelle {
         self.state.push_session(session);
 
         self.close_command_palette(window, cx);
-        self.settings_ui.page = None;
         self.select_session(session_id, cx);
         let focus = self.composer_focus(cx);
         window.focus(&focus, cx);
@@ -1599,7 +1595,6 @@ impl Michelle {
             .map(|session| session.id)
         {
             self.close_command_palette(window, cx);
-            self.settings_ui.page = None;
             self.select_session(session_id, cx);
             let focus = self.composer_focus(cx);
             window.focus(&focus, cx);
@@ -1718,11 +1713,9 @@ impl Michelle {
                 self.toggle_right_panel_action(&ToggleRightPanel, window, cx)
             }
             PaletteAction::OpenSettings(page) => {
-                self.open_settings_action(&OpenSettings, window, cx);
-                self.open_settings_page(page, cx);
+                self.show_settings(Some(page), window, cx);
             }
             PaletteAction::SelectTask(session_id) => {
-                self.settings_ui.page = None;
                 self.select_session(session_id, cx);
                 let focus = self.composer_focus(cx);
                 window.focus(&focus, cx);
@@ -1730,10 +1723,6 @@ impl Michelle {
             PaletteAction::ChooseModel
             | PaletteAction::ModelTraits
             | PaletteAction::ToggleUsage => {
-                // These popovers are rendered by the composer. If the command
-                // came from Settings, reveal one normal app frame first so its
-                // persistent menu handle and anchor bounds are current.
-                self.settings_ui.page = None;
                 let focus = self.composer_focus(cx);
                 window.focus(&focus, cx);
                 let weak = cx.entity().downgrade();

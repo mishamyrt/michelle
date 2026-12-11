@@ -167,8 +167,6 @@ impl Toolbar {
         use Control::*;
         for id in [
             Sidebar,
-            SettingsBack,
-            UsageRefresh,
             ShowSidebar,
             NewChat,
             OpenPanel,
@@ -455,29 +453,6 @@ mod tests {
             assert!(toolbar.is_allowed(Control::Editor));
             assert_eq!(toolbar.input.passes_through(), count != 0);
         }
-    }
-
-    #[test]
-    fn settings_controls_replace_workspace_controls_and_respect_modal_input() {
-        let toolbar = Toolbar::with_menu_activity(Rc::default(), false);
-        toolbar.update(false, |control| control == Control::Sidebar);
-        assert!(toolbar.is_allowed(Control::Sidebar));
-        assert!(!toolbar.is_allowed(Control::SettingsBack));
-        assert!(!toolbar.is_allowed(Control::UsageRefresh));
-
-        toolbar.update(true, |control| {
-            matches!(control, Control::SettingsBack | Control::UsageRefresh)
-        });
-        assert!(toolbar.is_allowed(Control::SettingsBack));
-        assert!(toolbar.is_allowed(Control::UsageRefresh));
-        assert!(!toolbar.is_allowed(Control::Sidebar));
-        assert!(toolbar.input.passes_through());
-
-        toolbar.update(false, |control| control == Control::Sidebar);
-        assert!(toolbar.is_allowed(Control::Sidebar));
-        assert!(!toolbar.is_allowed(Control::SettingsBack));
-        assert!(!toolbar.is_allowed(Control::UsageRefresh));
-        assert!(!toolbar.input.passes_through());
     }
 
     #[test]

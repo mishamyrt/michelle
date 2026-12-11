@@ -30,7 +30,7 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings_ui.page.is_some() || !self.usage_meter_available() {
+        if !self.usage_meter_available() {
             return;
         }
         let menus = self.shell_ui.menus.borrow();
