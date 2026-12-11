@@ -1,5 +1,26 @@
 use super::*;
 
+/// Paint after the list on a clear surface, before scrollbars and other overlays.
+/// Destination-out erases everything already painted inside the mask.
+pub fn top_alpha_mask(scroll: ListState, height: Pixels) -> impl IntoElement {
+    canvas(
+        move |mut bounds, _, _| {
+            bounds.size.height = bounds.size.height.min(scroll.scrolled());
+            bounds
+        },
+        |_, bounds, window, _| {
+            if bounds.size.height > px(0.5) {
+                window.paint_quad(gpui_platform_apple::metal_renderer::top_alpha_mask(bounds));
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .w_full()
+    .h(height)
+}
+
 #[derive(Clone, Copy)]
 pub enum FadeEdge {
     Top,
@@ -46,7 +67,7 @@ where
     .absolute()
     .left_0()
     .w_full()
-    .h(px(18.0))
+    .h(px(EDGE_FADE_HEIGHT))
     .when(matches!(side, FadeEdge::Top), |element| element.top_0())
     .when(matches!(side, FadeEdge::Bottom), |element| {
         element.bottom_0()

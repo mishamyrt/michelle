@@ -28,7 +28,9 @@ mod surface;
 #[cfg(test)]
 mod tests;
 
-pub use render::{FadeEdge, edge_fade, vertical};
+pub const EDGE_FADE_HEIGHT: f32 = 18.0;
+
+pub use render::{FadeEdge, edge_fade, top_alpha_mask, vertical};
 pub use state::ScrollbarState;
 pub use surface::Scrollable;
 

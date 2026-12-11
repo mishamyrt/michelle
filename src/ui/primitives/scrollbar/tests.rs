@@ -115,3 +115,43 @@ fn overscrolled_offsets_do_not_push_the_thumb_past_the_track() {
     let geometry = geometry(track, px(400.0), px(1200.0), px(5000.0), px(5.0)).unwrap();
     assert!(geometry.thumb.bottom() <= track.bottom() + px(0.001));
 }
+
+#[test]
+fn metal_mask_fades_premultiplied_color_and_alpha_before_overlays() {
+    use gpui::{ContentMask, DevicePixels, Quad, ScaledPixels, Scene};
+    use gpui_platform_apple::metal_renderer::{MetalRenderer, top_alpha_mask};
+
+    let bounds = Bounds::new(Point::default(), size(ScaledPixels(32.), ScaledPixels(32.)));
+    let red = Quad {
+        bounds,
+        content_mask: ContentMask { bounds },
+        background: gpui::red().into(),
+        ..Default::default()
+    };
+    let mask = top_alpha_mask(Bounds::new(Point::default(), size(px(32.), px(32.))));
+    let mut scene = Scene::default();
+    scene.insert_primitive(red);
+    scene.insert_primitive(Quad {
+        background: mask.background,
+        border_color: mask.border_color,
+        ..red
+    });
+    scene.insert_primitive(Quad {
+        bounds: Bounds::new(Point::default(), size(ScaledPixels(2.), ScaledPixels(32.))),
+        background: gpui::white().opacity(0.5).into(),
+        ..red
+    });
+    scene.finish();
+
+    let mut renderer = MetalRenderer::new_headless(Default::default()).unwrap();
+    renderer.update_transparency(true);
+    let image = renderer
+        .render_scene_to_image(&scene, size(DevicePixels(32), DevicePixels(32)))
+        .unwrap();
+    for y in 0..32 {
+        let [r, g, b, a] = image.get_pixel(16, y).0;
+        assert_eq!([r, g, b], [a, 0, 0]);
+        assert!(a.abs_diff((8 * y + 4) as u8) <= 2);
+    }
+    assert!(image.get_pixel(0, 0).0[3] >= 127);
+}

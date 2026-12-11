@@ -5,6 +5,8 @@ use crate::ui::squircle::SquircleExt;
 use crate::ui::toolbar::ToolbarButton;
 use chrono::{FixedOffset, NaiveDate, TimeZone};
 
+pub(super) const THREAD_TOP_PADDING: f32 = toolbar::SCROLL_OVERLAP + SIDEBAR_FOCUS_RING_WIDTH;
+
 fn format_sidebar_thread_date(
     time: DateTime<FixedOffset>,
     today: NaiveDate,
@@ -402,13 +404,6 @@ impl Michelle {
                 });
             });
         }
-        let scrolled = count > 0
-            && self
-                .sidebar_ui
-                .thread_list
-                .scroll_px_offset_for_scrollbar()
-                .y
-                < px(-0.5);
         let waiting = self.sidebar_model.threads.borrow().waiting;
         let thread_count = if count == 1 {
             tr!("sidebar.one_thread")
@@ -481,18 +476,6 @@ impl Michelle {
                     .gap(px(4.0))
                     .pl(px(12.0))
                     .pr(px(8.0))
-                    .relative()
-                    .when(scrolled, |header| {
-                        header.child(
-                            div()
-                                .absolute()
-                                .bottom_0()
-                                .left_0()
-                                .w_full()
-                                .h(px(0.5))
-                                .bg(theme.border),
-                        )
-                    })
                     .child(
                         div()
                             .flex_1()
@@ -522,13 +505,14 @@ impl Michelle {
                     .flex_1()
                     .min_h_0()
                     .when(count > 0, |body| {
-                        body.child(
+                        body.child(toolbar::scroll_area(
                             list(
                                 self.sidebar_ui.thread_list.clone(),
                                 move |index, window, cx| {
                                     div()
                                         .w_full()
                                         .px(px(8.0))
+                                        .when(index == 0, |row| row.pt(px(THREAD_TOP_PADDING)))
                                         .children(entity.upgrade().map(|entity| {
                                             entity.update(cx, |this, cx| {
                                                 this.sidebar_row(index, &rows, window, cx)
@@ -538,8 +522,10 @@ impl Michelle {
                                 },
                             )
                             .size_full()
-                            .py(px(SIDEBAR_FOCUS_RING_WIDTH)),
-                        )
+                            .pb(px(SIDEBAR_FOCUS_RING_WIDTH)),
+                            self.sidebar_ui.thread_list.clone(),
+                            theme.background,
+                        ))
                         .child(scrollbar::vertical(
                             &self.sidebar_ui.thread_list,
                             &self.sidebar_ui.thread_scrollbar,

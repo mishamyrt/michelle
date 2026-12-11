@@ -18,6 +18,28 @@ use super::right_panel::{file_icon_for_path, reusable_surface_index};
 use super::sidebar::model::sidebar_project_is_projectless;
 use super::*;
 
+pub(super) const SCROLL_OVERLAP: f32 = 4.0;
+
+/// Extend only the scrolling viewport and its fade under the toolbar.
+/// Scrollbars and overlays stay in the original parent.
+pub(super) fn scroll_area(
+    content: impl IntoElement,
+    scroll: impl scrollbar::Scrollable + 'static,
+    surface: Hsla,
+) -> Div {
+    div()
+        .absolute()
+        .top(px(-SCROLL_OVERLAP))
+        .bottom_0()
+        .w_full()
+        .child(content)
+        .child(scrollbar::edge_fade(
+            scroll,
+            scrollbar::FadeEdge::Top,
+            surface,
+        ))
+}
+
 const TAB_SCROLL_FADE_WIDTH: f32 = 24.0;
 const BACKGROUND_SUMMARY_MENU_ID: &str = "background-work-summary";
 pub(super) const ADD_SURFACE_MENU_ID: &str = "add-right-panel-surface";

@@ -84,6 +84,10 @@ impl SidebarGroup {
     }
 }
 
+// Let rows fade into the titlebar without moving the first row at rest.
+const SIDEBAR_TOOLBAR_OVERLAP: f32 = 13.0;
+const SIDEBAR_MASK_HEIGHT: f32 = 34.0;
+
 /// Height of a session item plus the separation reserved beneath it in the
 /// virtualized sidebar list. Keep the gap inside the list row so measured and
 /// estimated heights stay identical for off-screen sessions.
@@ -544,7 +548,7 @@ fn sidebar_navigation_target(rows: &[SidebarRow], current: SidebarRow, key: &str
 
 fn sidebar_row_height(row: SidebarRow) -> Pixels {
     px(match row {
-        SidebarRow::TopSpacer => SIDEBAR_TOP_PADDING,
+        SidebarRow::TopSpacer => SIDEBAR_TOP_PADDING + SIDEBAR_TOOLBAR_OVERLAP,
         SidebarRow::Filter(_) => SIDEBAR_ITEM_HEIGHT,
         SidebarRow::Header(_) | SidebarRow::Collection(SidebarCollection::Group(_)) => {
             SIDEBAR_GROUP_HEADER_HEIGHT + SIDEBAR_ITEM_GAP
@@ -569,10 +573,35 @@ fn sidebar_bottom_aligned_offset(
         item_ix -= 1;
         height += row_height(rows[item_ix]);
     }
+    if item_ix == 0 && rows[0].session_id().is_some() {
+        height += px(threads::THREAD_TOP_PADDING);
+    }
     ListOffset {
         item_ix,
         offset_in_item: (height - viewport_height).max(Pixels::ZERO),
     }
+}
+
+fn sidebar_top_inset(rows: &[SidebarRow]) -> Pixels {
+    if rows.first() == Some(&SidebarRow::TopSpacer) {
+        px(SIDEBAR_MASK_HEIGHT)
+    } else {
+        px(scrollbar::EDGE_FADE_HEIGHT)
+    }
+}
+
+fn sidebar_top_aligned_offset(
+    rows: &[SidebarRow],
+    index: usize,
+    row_height: impl Fn(SidebarRow) -> Pixels,
+) -> ListOffset {
+    // Leave the focused row or rename field fully below the fade.
+    sidebar_bottom_aligned_offset(
+        rows,
+        index,
+        sidebar_top_inset(rows) + row_height(rows[index]),
+        row_height,
+    )
 }
 
 fn reveal_sidebar_list_row(
@@ -586,15 +615,13 @@ fn reveal_sidebar_list_row(
         return;
     }
     if let Some(item) = list.bounds_for_item(index) {
-        if item.top() >= viewport.top() && item.bottom() <= viewport.bottom() {
-            return;
+        if item.top() < viewport.top() + sidebar_top_inset(rows) {
+            list.scroll_to(sidebar_top_aligned_offset(rows, index, row_height));
+        } else if item.bottom() > viewport.bottom() {
+            list.scroll_to_reveal_item(index);
         }
-        list.scroll_to_reveal_item(index);
     } else if index <= list.logical_scroll_top().item_ix {
-        list.scroll_to(ListOffset {
-            item_ix: index,
-            offset_in_item: Pixels::ZERO,
-        });
+        list.scroll_to(sidebar_top_aligned_offset(rows, index, row_height));
     } else {
         // Off-screen rows have not necessarily been measured yet. Their
         // sidebar heights are fixed, so align a lower target to the viewport
@@ -751,19 +778,17 @@ impl Michelle {
             self.sync_sidebar_rows(&rows);
             &self.sidebar_ui.list_state
         };
+        let row_height = |row: SidebarRow| {
+            if row.session_id().is_some() {
+                self.sidebar_ui.scope.thread_list_row_height()
+            } else {
+                sidebar_row_height(row)
+            }
+        };
         if list.viewport_bounds().size.height <= Pixels::ZERO {
-            list.scroll_to(ListOffset {
-                item_ix: index,
-                offset_in_item: Pixels::ZERO,
-            });
+            list.scroll_to(sidebar_top_aligned_offset(&rows, index, row_height));
         } else {
-            reveal_sidebar_list_row(list, &rows, index, |row| {
-                if row.session_id().is_some() {
-                    self.sidebar_ui.scope.thread_list_row_height()
-                } else {
-                    sidebar_row_height(row)
-                }
-            });
+            reveal_sidebar_list_row(list, &rows, index, row_height);
         }
         // Virtualized rows must be painted before their focus joins the dispatch tree.
         window.on_next_frame(move |window, cx| window.focus(&focus, cx));
@@ -874,15 +899,10 @@ impl Michelle {
             }
         }
         self.sync_sidebar_rows(&rows);
-        let history_scrolled = self
-            .sidebar_ui
-            .list_state
-            .scroll_px_offset_for_scrollbar()
-            .y
-            < px(-SIDEBAR_TOP_PADDING - 0.5);
         let entity = cx.entity().downgrade();
         let history = div()
             .id("sidebar-scroll")
+            .mt(px(TOOLBAR_HEIGHT - SIDEBAR_TOOLBAR_OVERLAP))
             .flex_1()
             .min_h_0()
             .relative()
@@ -910,21 +930,16 @@ impl Michelle {
                 )
                 .size_full(),
             )
-            .child(scrollbar::vertical(
-                &self.sidebar_ui.list_state,
-                &self.sidebar_ui.scrollbar,
+            .child(scrollbar::top_alpha_mask(
+                self.sidebar_ui.list_state.clone(),
+                px(SIDEBAR_MASK_HEIGHT),
             ))
-            .when(history_scrolled, |scroll| {
-                scroll.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .w_full()
-                        .h(px(0.5))
-                        .bg(theme.border),
-                )
-            });
+            .child(
+                scrollbar::vertical(&self.sidebar_ui.list_state, &self.sidebar_ui.scrollbar)
+                    .top(px(SIDEBAR_TOOLBAR_OVERLAP))
+                    .bottom_0()
+                    .h_auto(),
+            );
         let menu = self.menu_handle("sidebar-background", cx);
         let keyboard_menu = menu.clone();
         let weak = cx.entity().downgrade();
@@ -953,12 +968,14 @@ impl Michelle {
             .flex()
             .flex_col()
             .bg(transparent_black())
-            .child(self.render_toolbar_sidebar(
-                crate::platform::ToolbarControl::Sidebar,
-                window,
-                cx,
-            ))
-            .child(history);
+            .child(history)
+            .child(
+                self.render_toolbar_sidebar(crate::platform::ToolbarControl::Sidebar, window, cx)
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full(),
+            );
         let navigation = context_menu(sidebar, "sidebar-background-menu", &menu, move |cx| {
             weak.upgrade()
                 .map(|entity| entity.read(cx).sidebar_menu_items(weak.clone()))
@@ -1082,7 +1099,10 @@ impl Michelle {
                 .is_some_and(|preview| preview.row == *row);
         let element = match *row {
             SidebarRow::Filter(scope) => self.render_sidebar_filter(scope, cx).into_any_element(),
-            SidebarRow::TopSpacer => div().w_full().h(px(SIDEBAR_TOP_PADDING)).into_any_element(),
+            SidebarRow::TopSpacer => div()
+                .w_full()
+                .h(sidebar_row_height(*row))
+                .into_any_element(),
             SidebarRow::Collection(id @ SidebarCollection::Group(_)) => div()
                 .w_full()
                 .pb(px(SIDEBAR_ITEM_GAP))
@@ -1865,6 +1885,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sidebar_focus_clears_the_mask_and_home_restores_the_original_inset() {
+        let rows = [
+            SidebarRow::TopSpacer,
+            SidebarScope::Waiting.row(),
+            SidebarScope::Active.row(),
+            SidebarRow::Header(SidebarGroup::Projectless),
+        ];
+        let offsets = sidebar_row_offsets(&rows);
+        let home = sidebar_top_aligned_offset(&rows, 1, sidebar_row_height);
+        assert_eq!(home.item_ix, 0);
+        assert_eq!(home.offset_in_item, Pixels::ZERO);
+        assert_eq!(
+            offsets[1] - px(SIDEBAR_TOOLBAR_OVERLAP),
+            px(SIDEBAR_TOP_PADDING)
+        );
+        let target = sidebar_top_aligned_offset(&rows, 3, sidebar_row_height);
+        assert_eq!(
+            offsets[3] - offsets[target.item_ix] - target.offset_in_item,
+            px(SIDEBAR_MASK_HEIGHT)
+        );
+    }
+
+    #[test]
     fn keyboard_navigation_follows_visible_rows_and_stops_at_edges() {
         let first = SidebarGroup::Project(Uuid::from_u128(1));
         let collapsed = SidebarGroup::Project(Uuid::from_u128(2));
@@ -2578,8 +2621,8 @@ mod tests {
                 .unwrap();
         let old_y = sidebar_row_offsets(&old);
         let new_y = sidebar_row_offsets(&new);
-        assert_eq!(old_y[1], px(6.0));
-        assert_eq!(new_y[1], px(6.0));
+        assert_eq!(old_y[1] - px(SIDEBAR_TOOLBAR_OVERLAP), px(6.0));
+        assert_eq!(new_y[1], old_y[1]);
         for (index, row) in old
             .iter()
             .enumerate()
@@ -2658,6 +2701,21 @@ mod tests {
             SidebarScope::Project(SidebarGroup::Projectless),
         ] {
             let height = scope.thread_list_row_height();
+            let home = sidebar_top_aligned_offset(&rows, 0, |_| height);
+            assert_eq!(home.offset_in_item, Pixels::ZERO);
+            for target in [1, index] {
+                let top = sidebar_top_aligned_offset(&rows, target, |_| height);
+                assert_eq!(top.item_ix, target - 1);
+                let padding = if top.item_ix == 0 {
+                    px(threads::THREAD_TOP_PADDING)
+                } else {
+                    Pixels::ZERO
+                };
+                assert_eq!(
+                    padding + height - top.offset_in_item,
+                    px(scrollbar::EDGE_FADE_HEIGHT)
+                );
+            }
             let offset = sidebar_bottom_aligned_offset(&rows, index, px(400.0), |_| height);
             assert!(offset.offset_in_item > Pixels::ZERO);
             assert!(offset.offset_in_item < height);

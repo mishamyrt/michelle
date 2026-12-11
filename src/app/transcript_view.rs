@@ -343,7 +343,6 @@ impl Michelle {
         }
         let entity = cx.entity().downgrade();
         let scrollbar_handle = transcript_rows.clone();
-        let transcript_scrolled = transcript_rows.scroll_px_offset_for_scrollbar().y < px(-0.5);
         let viewport_bounds = transcript_rows.viewport_bounds();
         let transcript_scrollable = viewport_bounds.size.height > Pixels::ZERO
             && transcript_rows.max_offset_for_scrollbar().y > px(0.5);
@@ -488,7 +487,7 @@ impl Michelle {
             .child(md::render::frame_reset(
                 self.transcript_ui.selection.clone(),
             ))
-            .child(
+            .child(toolbar::scroll_area(
                 list(transcript_rows, move |index, window, cx| {
                     entity
                         .upgrade()
@@ -499,7 +498,9 @@ impl Michelle {
                 })
                 .size_full()
                 .pb(anchor_end_space),
-            )
+                scrollbar_handle.clone(),
+                Theme::current(cx).background,
+            ))
             .child(scrollbar::edge_fade(
                 scrollbar_handle.clone(),
                 scrollbar::FadeEdge::Bottom,
@@ -513,17 +514,6 @@ impl Michelle {
             ))
             .child(self.transcript_selection_input())
             .children(search_bar)
-            .when(transcript_scrolled, |element| {
-                element.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .w_full()
-                        .h(px(0.5))
-                        .bg(Theme::current(cx).border),
-                )
-            })
             .into_any_element()
     }
 
@@ -1425,7 +1415,9 @@ impl Michelle {
                 matches!(kind, TranscriptRowKind::ResponseFooter(_, _)),
                 |element| element.pt(px(0.0)),
             )
-            .when(index == 0, |element| element.pt(px(22.0)))
+            .when(index == 0, |element| {
+                element.pt(px(22.0 + toolbar::SCROLL_OVERLAP))
+            })
             .when(starts_followup_turn, |element| {
                 element.pt(px(FOLLOWUP_TURN_TOP_GAP))
             })

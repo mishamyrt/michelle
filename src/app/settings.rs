@@ -371,10 +371,6 @@ impl Michelle {
                 self.usage_ui.view,
                 UsageViewMode::Monthly | UsageViewMode::Projects
             );
-        // The titlebar strip is transparent; once content slides under it, a
-        // hairline marks the boundary so the clip edge reads as a header
-        // rather than a glitch.
-        let content_scrolled = !fills_viewport && self.settings_ui.scroll.offset().y < px(-1.0);
         let max_width = px(match page {
             SettingsPage::Usage => SETTINGS_USAGE_MAX_WIDTH,
             _ => SETTINGS_CONTENT_MAX_WIDTH,
@@ -433,21 +429,6 @@ impl Michelle {
             )
             .into_any_element()
         };
-        let content = content.child(div().relative().flex_none().child(titlebar).when(
-            content_scrolled,
-            |element| {
-                element.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .h(px(1.0))
-                        .bg(theme.border),
-                )
-            },
-        ));
-
         let inner = div()
             .w_full()
             .max_w(max_width)
@@ -464,33 +445,29 @@ impl Michelle {
                 SettingsPage::Appearance => self.render_appearance_settings(cx),
             });
 
+        let content = content.child(div().flex_none().child(titlebar));
+        let body = div().flex_1().min_h_0().relative();
+        let page = div()
+            .id("settings-content-scroll")
+            .size_full()
+            .px(px(20.0))
+            .child(inner);
+        if fills_viewport {
+            return content.child(body.child(page.min_h_0().flex().flex_col()));
+        }
         content.child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .relative()
-                .child(
-                    div()
-                        .id("settings-content-scroll")
-                        .size_full()
-                        .when(!fills_viewport, |element| {
-                            element
-                                .overflow_y_scroll()
-                                .track_scroll(&self.settings_ui.scroll)
-                                .pb(px(48.0))
-                        })
-                        .when(fills_viewport, |element| {
-                            element.min_h_0().flex().flex_col()
-                        })
-                        .px(px(20.0))
-                        .child(inner),
-                )
-                .when(!fills_viewport, |element| {
-                    element.child(scrollbar::vertical(
-                        &self.settings_ui.scroll,
-                        &self.settings_ui.scrollbar,
-                    ))
-                }),
+            body.child(toolbar::scroll_area(
+                page.overflow_y_scroll()
+                    .track_scroll(&self.settings_ui.scroll)
+                    .pt(px(toolbar::SCROLL_OVERLAP))
+                    .pb(px(48.0)),
+                self.settings_ui.scroll.clone(),
+                theme.background,
+            ))
+            .child(scrollbar::vertical(
+                &self.settings_ui.scroll,
+                &self.settings_ui.scrollbar,
+            )),
         )
     }
 
