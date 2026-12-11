@@ -15,8 +15,14 @@ pub struct SearchField {
 impl SearchField {
     pub fn new(id: impl Into<ElementId>, input: Entity<TextInput>) -> Self {
         Self {
-            field: TextField::new(id, input).icon("magnifyingglass", 13.0),
+            field: TextField::new(id, input),
         }
+        .icon_size(13.0)
+    }
+
+    pub fn icon_size(mut self, size: f32) -> Self {
+        self.field = self.field.icon("magnifyingglass", size);
+        self
     }
 
     pub fn control_size(mut self, size: ControlSize) -> Self {

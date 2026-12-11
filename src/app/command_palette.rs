@@ -911,62 +911,37 @@ impl Michelle {
             ),
         ]);
 
-        for (page, label_key, icon, keywords) in [
-            (
-                SettingsPage::General,
-                "settings.general",
-                "gearshape",
-                "settings preferences general local privacy updates",
-            ),
-            (
-                SettingsPage::Appearance,
-                "settings.appearance",
-                "circle.lefthalf.filled",
-                "settings preferences appearance theme language light dark",
-            ),
-            (
-                SettingsPage::Providers,
-                "settings.providers",
-                "cpu",
-                "settings preferences providers agents models cli",
-            ),
-            (
-                SettingsPage::Skills,
-                "settings.skills",
-                "shippingbox",
-                "settings preferences skills library create disable agent skill",
-            ),
-            (
-                SettingsPage::Usage,
-                "settings.usage",
-                "chart.bar",
-                "settings preferences usage tokens cost history",
-            ),
-            (
-                SettingsPage::Daemon,
-                "settings.daemon",
-                "server.rack",
-                "settings preferences daemon server remote web network origin token port",
-            ),
-            (
-                SettingsPage::ComputerUse,
-                "settings.computer_use",
-                "cursorarrow.rays",
-                "settings preferences computer use accessibility screen recording",
-            ),
-        ] {
-            if !page.is_visible_in_navigation() {
-                continue;
-            }
-            commands.push(CommandPaletteItem::command(
+        for (page, label_key, icon) in super::settings::visible_settings_pages() {
+            let keywords = match page {
+                SettingsPage::General => {
+                    "settings preferences general local privacy updates daemon server remote web network origin token port"
+                }
+                SettingsPage::Appearance => {
+                    "settings preferences appearance theme language light dark"
+                }
+                SettingsPage::Providers => "settings preferences providers agents models cli",
+                SettingsPage::Skills => {
+                    "settings preferences skills library create disable agent skill"
+                }
+                SettingsPage::Usage => "settings preferences usage tokens cost history",
+                SettingsPage::ComputerUse => {
+                    "settings preferences computer use accessibility screen recording"
+                }
+            };
+            let mut item = CommandPaletteItem::command(
                 PaletteSection::Settings,
-                crate::i18n::translate(label_key),
+                tr!(label_key),
                 icon,
                 (page == SettingsPage::General).then_some("⌘,"),
                 PaletteAction::OpenSettings(page),
                 keywords,
                 next(),
-            ));
+            );
+            if page == SettingsPage::General {
+                item.search_text.push(' ');
+                item.search_text.push_str(&tr!("settings.daemon"));
+            }
+            commands.push(item);
         }
         commands
     }

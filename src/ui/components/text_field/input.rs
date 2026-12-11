@@ -280,6 +280,11 @@ impl TextInput {
         }
     }
 
+    pub(crate) fn tab_stop(mut self) -> Self {
+        self.focus_handle = self.focus_handle.tab_index(0).tab_stop(true);
+        self
+    }
+
     pub fn focus(&self) -> FocusHandle {
         self.focus_handle.clone()
     }

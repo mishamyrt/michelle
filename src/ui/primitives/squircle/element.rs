@@ -399,6 +399,46 @@ mod tests {
     }
 
     #[test]
+    fn pill_and_outer_focus_ring_have_concentric_caps() {
+        let field = Bounds::new(point(px(8.0), px(67.0)), size(px(200.0), px(28.0)));
+        let left = field.left().as_f32() + 14.0;
+        let right = field.right().as_f32() - 14.0;
+        let center_y = field.center().y.as_f32();
+        for spread in [0.0, 3.0] {
+            let radius = 14.0 + spread;
+            let bounds = field.dilate(px(spread));
+            let radii = corners(Corners::all(px(radius)));
+            let shape = SquirclePath::new(bounds, &radii, 0.0, 0.6, true).unwrap();
+            let mut builder = PathBuilder::fill();
+            shape.append_to(&mut builder);
+            let curves = path_curves(builder.build().unwrap());
+            assert_path_bounds(&curves, bounds);
+            // Both transitions should start on the long edge before reaching
+            // the cap centers, leaving room for the full smoothing curve.
+            for start in [left + 0.6 * radius, right - 0.6 * radius] {
+                assert!(
+                    curves
+                        .iter()
+                        .flat_map(|curve| [curve.p0, curve.p1])
+                        .any(|point| {
+                            (point.x - start).abs() < 0.25
+                                && (point.y - bounds.top().as_f32()).abs() < 0.25
+                        }),
+                    "missing transition at {start}"
+                );
+            }
+            for curve in curves {
+                for t in [0.0, 0.5, 1.0] {
+                    let x = (curve.a.x * t + curve.b.x) * t + curve.p0.x;
+                    let y = (curve.a.y * t + curve.b.y) * t + curve.p0.y;
+                    let distance = (x - x.clamp(left, right)).hypot(y - center_y);
+                    assert!((distance - radius).abs() <= 0.25, "{distance} vs {radius}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn image_corner_mask_covers_only_the_four_corners() {
         let bounds = Bounds::new(point(px(17.0), px(29.0)), size(px(96.0), px(80.0)));
         let curves = path_curves(corner_mask(bounds, Corners::all(px(9.0))).unwrap());

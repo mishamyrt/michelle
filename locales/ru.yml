@@ -69,6 +69,7 @@ command_palette.resume_failed: "Не удалось продолжить сес�
 language.title: Язык
 language.system: Системный
 language.description: Выберите язык интерфейса Michelle
+settings.search: Поиск настроек
 settings.general: Основные
 settings.appearance: Внешний вид
 settings.providers: Провайдеры
@@ -122,7 +123,7 @@ daemon.restart_failed: "Не удалось перезапустить демо�
 daemon.url_copied: URL WebSocket скопирован
 daemon.token_copied: Токен демона скопирован
 web.connect_title: Подключиться к демону Michelle
-web.connect_description: Введите URL удалённого сервера и токен из раздела «Настройки → Демон» в приложении.
+web.connect_description: Введите URL удалённого сервера и токен из раздела «Настройки → Основные → Демон» в приложении.
 web.token_placeholder: Токен доступа к демону
 web.remember_device: Запомнить на этом устройстве
 web.remember_device_description: Иначе данные для подключения удалятся после завершения сессии браузера.

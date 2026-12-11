@@ -228,6 +228,17 @@ pub fn run() {
                 KeyBinding::new("cmd-alt-p", OpenProjectPicker, Some("Michelle")),
                 KeyBinding::new("cmd-,", OpenSettings, None),
                 KeyBinding::new("escape", CloseWindow, Some("MichelleSettings")),
+                KeyBinding::new("cmd-f", OpenFind, Some("MichelleSettings")),
+                KeyBinding::new(
+                    "down",
+                    ui::menu::SelectNextEntry,
+                    Some("SettingsSearch > TextInput"),
+                ),
+                KeyBinding::new(
+                    "up",
+                    ui::menu::SelectPreviousEntry,
+                    Some("SettingsSearch > TextInput"),
+                ),
                 KeyBinding::new("cmd-b", ToggleSidebar, None),
                 KeyBinding::new("cmd-shift-b", ToggleRightPanel, None),
                 KeyBinding::new("cmd-k", ToggleCommandPalette, None),

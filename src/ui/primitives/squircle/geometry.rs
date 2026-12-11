@@ -60,8 +60,12 @@ impl Corner {
 
 pub(super) struct SquirclePath {
     bounds: Bounds<Pixels>,
-    // Clockwise, starting at the top left.
-    corners: [Corner; 4],
+    shape: Shape,
+}
+
+enum Shape {
+    Pill(Corner),
+    Corners([Corner; 4]),
 }
 
 impl SquirclePath {
@@ -86,18 +90,25 @@ impl SquirclePath {
         .map(|radius| (f32::from(radius.unwrap_or_default()) + radius_offset).max(0.0));
         let (radii, budgets) = normalize(width, height, radii);
         let smoothing = smoothing.clamp(0.0, 1.0);
-        Some(Self {
-            bounds,
-            corners: std::array::from_fn(|i| {
+        // A pill has no vertical edges. Give the smoothing curves room along
+        // the long edges and join them with one uninterrupted arc at each end.
+        let shape = if width > height && radii == [height / 2.0; 4] {
+            Shape::Pill(Corner::new(height / 2.0, smoothing, false, width / 2.0))
+        } else {
+            Shape::Corners(std::array::from_fn(|i| {
                 Corner::new(radii[i], smoothing, preserve, budgets[i])
-            }),
-        })
+            }))
+        };
+        Some(Self { bounds, shape })
     }
 
     pub(super) fn append_to(&self, builder: &mut PathBuilder) {
         let width = f32::from(self.bounds.size.width);
         let height = f32::from(self.bounds.size.height);
-        let [tl, tr, br, bl] = self.corners;
+        let [tl, tr, br, bl] = match self.shape {
+            Shape::Pill(cap) => return self.append_pill(builder, cap),
+            Shape::Corners(corners) => corners,
+        };
         let starts = [
             (width - tr.p, 0.0),
             (width, height - br.p),
@@ -144,6 +155,46 @@ impl SquirclePath {
                 at(first_x + arc + d, d + arc + c),
                 at(first_x + arc + d, d + arc + b + c),
             );
+        }
+        builder.close();
+    }
+
+    fn append_pill(&self, builder: &mut PathBuilder, cap: Corner) {
+        let Corner {
+            a,
+            b,
+            c,
+            d,
+            p,
+            radius,
+            ..
+        } = cap;
+        let width = self.bounds.size.width.as_f32();
+        let height = self.bounds.size.height.as_f32();
+        let join = a + b + c;
+        for right in [true, false] {
+            let at = |x: f32, y: f32| {
+                let (x, y) = if right {
+                    (width - p + x, y)
+                } else {
+                    (p - x, height - y)
+                };
+                self.bounds.origin + point(px(x), px(y))
+            };
+            if right {
+                builder.move_to(at(0.0, 0.0));
+            } else {
+                builder.line_to(at(0.0, 0.0));
+            }
+            builder.cubic_bezier_to(at(join, d), at(a, 0.0), at(a + b, 0.0));
+            builder.arc_to(
+                point(px(radius), px(radius)),
+                px(0.0),
+                false,
+                true,
+                at(join, height - d),
+            );
+            builder.cubic_bezier_to(at(0.0, height), at(a + b, height), at(a, height));
         }
         builder.close();
     }

@@ -5,9 +5,6 @@ use gpui::{
 
 use super::*;
 use crate::ui::primitives::navigation::next_picker_highlight;
-use crate::ui::sidebar::{
-    SIDEBAR_HORIZONTAL_PADDING, SIDEBAR_ITEM_GAP, SIDEBAR_TOP_PADDING, SidebarDisclosure,
-};
 use crate::ui::{
     ActivationExt, Badge, Button, Divider, FormRow, IconButton, InfoRow, Label, Picker, Section,
     StatusTone, Surface, Toggle, v_stack,
@@ -17,6 +14,7 @@ pub(super) mod model;
 pub(super) mod permissions;
 pub(super) mod plan_usage;
 pub(super) mod providers;
+mod sidebar;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SettingsPage {
@@ -24,7 +22,6 @@ pub(super) enum SettingsPage {
     Providers,
     Skills,
     Usage,
-    Daemon,
     ComputerUse,
     Appearance,
 }
@@ -45,18 +42,16 @@ pub(super) struct SettingsUi {
     pub(in crate::app) daemon_origins_input: Entity<TextInput>,
     pub(in crate::app) daemon_token_revealed: bool,
     pub(in crate::app) focus: FocusHandle,
-    pub(in crate::app) sidebar_focuses: RefCell<HashMap<SharedString, FocusHandle>>,
     pub(in crate::app) expanded_provider: Option<ProviderKind>,
     pub(in crate::app) provider_path_input: Entity<TextInput>,
     pub(in crate::app) scroll: ScrollHandle,
     pub(in crate::app) scrollbar: Rc<ScrollbarState>,
 }
 
-use crate::ui::SidebarItem;
-
 struct SettingsWindow {
     michelle: WeakEntity<Michelle>,
     workspace: AnyWindowHandle,
+    sidebar: sidebar::SettingsSidebar,
 }
 
 impl SettingsWindow {
@@ -66,8 +61,16 @@ impl SettingsWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(michelle, |_, michelle, cx| {
-            if !michelle.read(cx).panels_sliding() {
+        let sidebar = sidebar::SettingsSidebar::new(window, cx);
+        let mut language = michelle.read(cx).state.app_settings.language;
+        cx.observe(michelle, move |this, michelle, cx| {
+            let model = michelle.read(cx);
+            let sliding = model.panels_sliding();
+            if language != model.state.app_settings.language {
+                language = model.state.app_settings.language;
+                this.sidebar.refresh_language(cx);
+            }
+            if !sliding {
                 cx.notify();
             }
         })
@@ -111,6 +114,7 @@ impl SettingsWindow {
         })
         .detach();
         Self {
+            sidebar,
             michelle: michelle.downgrade(),
             workspace,
         }
@@ -125,16 +129,19 @@ impl SettingsWindow {
 }
 
 impl Render for SettingsWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = self
-            .michelle
-            .upgrade()
-            .map(|michelle| michelle.update(cx, |michelle, cx| michelle.render_settings(cx)));
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.michelle.upgrade().map(|michelle| {
+            let sidebar = self.render_sidebar(michelle.read(cx).settings_ui.page, window, cx);
+            michelle.update(cx, |michelle, cx| michelle.render_settings(sidebar, cx))
+        });
         div()
             .key_context("MichelleSettings")
             .relative()
             .size_full()
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .on_action(cx.listener(|this, _: &OpenFind, window, cx| {
+                this.sidebar.focus_search(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &NewSession, _, cx| {
                 this.dispatch_to_workspace(NewSession, cx);
             }))
@@ -154,25 +161,25 @@ const SETTINGS_CONTENT_MAX_WIDTH: f32 = 760.0;
 /// two-column layout and needs the extra room for the chart.
 const SETTINGS_USAGE_MAX_WIDTH: f32 = 1024.0;
 
-const SETTINGS_PAGES: [(SettingsPage, &str, &str); 7] = [
-    (SettingsPage::General, "settings.general", "gearshape"),
+const SETTINGS_PAGES: [(SettingsPage, &str, &str); 6] = [
+    (SettingsPage::General, "settings.general", "gear"),
     (
         SettingsPage::Appearance,
         "settings.appearance",
-        "circle.lefthalf.filled",
+        "paintpalette.fill",
     ),
-    (SettingsPage::Providers, "settings.providers", "cpu"),
-    (SettingsPage::Skills, "settings.skills", "shippingbox"),
-    (SettingsPage::Usage, "settings.usage", "chart.bar"),
-    (SettingsPage::Daemon, "settings.daemon", "server.rack"),
+    (SettingsPage::Providers, "settings.providers", "globe"),
+    (SettingsPage::Skills, "settings.skills", "shippingbox.fill"),
+    (SettingsPage::Usage, "settings.usage", "chart.bar.fill"),
     (
         SettingsPage::ComputerUse,
-        "settings.computer_use_sidebar",
-        "cursorarrow.rays",
+        "settings.computer_use",
+        "interface.window.and.pointer.arrow",
     ),
 ];
 
-fn visible_settings_pages() -> impl Iterator<Item = (SettingsPage, &'static str, &'static str)> {
+pub(super) fn visible_settings_pages()
+-> impl Iterator<Item = (SettingsPage, &'static str, &'static str)> {
     SETTINGS_PAGES
         .into_iter()
         .filter(|(page, ..)| page.is_visible_in_navigation())
@@ -222,7 +229,12 @@ impl Michelle {
             if let Some(page) = page {
                 self.open_settings_page(page, cx);
             }
-            let _ = settings.update(cx, |_, window, _| window.activate_window());
+            let _ = settings.update(cx, |settings, window, cx| {
+                if page.is_some() {
+                    settings.sidebar.clear_search(cx);
+                }
+                window.activate_window();
+            });
             return;
         }
 
@@ -297,7 +309,7 @@ impl Michelle {
     /// is where the user is heading.
     fn open_settings_page(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
         // Secrets are revealed only for the current visit to the page. This
-        // also masks the token again when the Daemon row is reselected.
+        // also masks the token again when General is reselected.
         self.settings_ui.daemon_token_revealed = false;
         self.settings_ui.page = page;
         // Each page starts at its own top; a scroll position carried over
@@ -312,9 +324,8 @@ impl Michelle {
         cx.notify();
     }
 
-    fn render_settings(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_settings(&mut self, sidebar: Div, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::current(cx);
-        let sidebar = self.render_settings_sidebar(cx);
         let content = self.render_settings_content(cx);
         let toast = self.render_active_toast(cx);
         div()
@@ -329,74 +340,6 @@ impl Michelle {
             .child(content)
             .children(toast)
             .into_any_element()
-    }
-
-    fn render_settings_sidebar(&self, cx: &mut Context<Self>) -> Div {
-        let current_page = self.settings_ui.page;
-        let mut navigation = div().flex().flex_col().gap(px(SIDEBAR_ITEM_GAP));
-        let focus_for = |id: SharedString, cx: &mut App| {
-            self.settings_ui
-                .sidebar_focuses
-                .borrow_mut()
-                .entry(id)
-                .or_insert_with(|| cx.focus_handle())
-                .clone()
-        };
-        for (page, label_key, icon_path) in visible_settings_pages() {
-            let selected = current_page == page;
-            let id = SharedString::from(format!("settings-tab-{page:?}"));
-            let focus = focus_for(id.clone(), cx);
-            navigation = navigation.child(
-                SidebarItem::new(id, icon_path, crate::i18n::translate(label_key))
-                    .selected(selected)
-                    .icon_tile()
-                    .disclosure(SidebarDisclosure::Reserved)
-                    .track_focus(&focus)
-                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                        if event.keystroke.modifiers.modified() {
-                            return;
-                        }
-                        let pages = visible_settings_pages()
-                            .map(|(page, ..)| page)
-                            .collect::<Vec<_>>();
-                        let Some(next) =
-                            settings_navigation_target(&pages, page, &event.keystroke.key)
-                        else {
-                            return;
-                        };
-                        this.open_settings_page(next, cx);
-                        let id = SharedString::from(format!("settings-tab-{next:?}"));
-                        let focus = this.settings_ui.sidebar_focuses.borrow().get(&id).cloned();
-                        if let Some(focus) = focus {
-                            window.focus(&focus, cx);
-                        }
-                        cx.stop_propagation();
-                    }))
-                    .on_activation(cx, move |this, _, cx| {
-                        this.open_settings_page(page, cx);
-                    }),
-            );
-        }
-
-        div()
-            .w(px(SETTINGS_SIDEBAR_WIDTH))
-            .h_full()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .child(settings_drag_region(
-                div()
-                    .id("settings-sidebar-titlebar")
-                    .h(px(TOOLBAR_HEIGHT))
-                    .flex_none(),
-            ))
-            .child(
-                div()
-                    .px(px(SIDEBAR_HORIZONTAL_PADDING))
-                    .pt(px(SIDEBAR_TOP_PADDING))
-                    .tab_group()
-                    .child(navigation),
-            )
     }
 
     fn render_settings_content(&self, cx: &mut Context<Self>) -> Div {
@@ -441,7 +384,6 @@ impl Michelle {
             SettingsPage::Providers => tr!("settings.providers"),
             SettingsPage::Skills => unreachable!("skills has its own split view"),
             SettingsPage::Usage => tr!("settings.usage"),
-            SettingsPage::Daemon => tr!("settings.daemon"),
             SettingsPage::ComputerUse => tr!("settings.computer_use"),
             SettingsPage::Appearance => tr!("settings.appearance"),
         };
@@ -518,7 +460,6 @@ impl Michelle {
                 SettingsPage::Providers => self.render_providers_settings(cx),
                 SettingsPage::Skills => unreachable!("skills has its own split view"),
                 SettingsPage::Usage => self.render_usage_settings(cx),
-                SettingsPage::Daemon => self.render_daemon_settings(cx),
                 SettingsPage::ComputerUse => self.render_computer_use_settings(cx),
                 SettingsPage::Appearance => self.render_appearance_settings(cx),
             });
@@ -585,6 +526,13 @@ impl Michelle {
                         ),
                 ),
             )
+            .child(
+                Label::new(tr!("settings.daemon"))
+                    .text_style(TextStyle::HEADLINE)
+                    .mt(px(20.0))
+                    .mb(px(6.0)),
+            )
+            .child(self.render_daemon_settings(cx))
             .into_any_element()
     }
 
@@ -594,7 +542,7 @@ impl Michelle {
             return Surface::new()
                 .mt(px(4.0))
                 .px(px(10.0))
-                // .py(px(10.0))
+                .py(px(10.0))
                 .child(
                     Section::new(tr!("daemon.external_title"))
                         .description(tr!("daemon.external_description")),
@@ -603,6 +551,54 @@ impl Michelle {
         }
         let enabled = self.state.app_settings.daemon_exposure.enabled;
         let pending = self.settings.daemon_reconfigure_pending;
+        let column = v_stack().mt(px(4.0)).w_full().gap(px(12.0)).child(
+            Surface::new().child(
+                FormRow::new(tr!("daemon.expose_title"))
+                    .label_content(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.0))
+                            .child(
+                                Label::new(tr!("daemon.expose_title")).text_style(TextStyle::BODY),
+                            )
+                            .child(
+                                Badge::new(if pending {
+                                    tr!("daemon.status_restarting")
+                                } else if enabled {
+                                    tr!("daemon.status_exposed")
+                                } else {
+                                    tr!("daemon.status_local")
+                                })
+                                .tone(if enabled {
+                                    StatusTone::Success
+                                } else {
+                                    StatusTone::Neutral
+                                })
+                                .text_style(TextStyle::SUBHEADLINE)
+                                .px(px(5.0))
+                                .py(px(1.0))
+                                .when(!enabled, |badge| badge.text_color(theme.text.opacity(0.8))),
+                            ),
+                    )
+                    .description(tr!("daemon.expose_description"))
+                    .control(
+                        Self::settings_toggle(
+                            "daemon-exposure-toggle",
+                            tr!("daemon.expose_title"),
+                            enabled,
+                        )
+                        .disabled(pending)
+                        .on_change(cx, |this, enabled, _, cx| {
+                            this.set_daemon_exposure_enabled(enabled, cx)
+                        }),
+                    ),
+            ),
+        );
+        if !enabled {
+            return column.into_any_element();
+        }
+
         let fields_dirty = self.daemon_exposure_fields_dirty(cx);
         let port = self.state.app_settings.daemon_exposure.port;
         let websocket_url = format!("ws://{}:{port}", self.settings.daemon_hostname);
@@ -700,164 +696,110 @@ impl Michelle {
                 .text_color(theme.text)
                 .child(SharedString::from(value))
         };
-        v_stack()
-            .mt(px(4.0))
-            .w_full()
-            .gap(px(12.0))
+        column
             .child(
-                Surface::new().child(
-                    FormRow::new(tr!("daemon.expose_title"))
-                        .label_content(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(7.0))
-                                .child(
-                                    Label::new(tr!("daemon.expose_title"))
-                                        .text_style(TextStyle::BODY),
-                                )
-                                .child(
-                                    Badge::new(if pending {
-                                        tr!("daemon.status_restarting")
-                                    } else if enabled {
-                                        tr!("daemon.status_exposed")
-                                    } else {
-                                        tr!("daemon.status_local")
-                                    })
-                                    .tone(if enabled {
-                                        StatusTone::Success
-                                    } else {
-                                        StatusTone::Neutral
-                                    })
-                                    .text_style(TextStyle::SUBHEADLINE)
-                                    .px(px(5.0))
-                                    .py(px(1.0))
-                                    .when(!enabled, |badge| {
-                                        badge.text_color(theme.text.opacity(0.8))
-                                    }),
+                Surface::new()
+                    .px(px(20.0))
+                    .py(px(15.0))
+                    .child(
+                        Section::new(tr!("daemon.connection_title"))
+                            .description(tr!("daemon.connection_description"))
+                            .gap(px(4.0)),
+                    )
+                    .child(
+                        FormRow::new(tr!("daemon.port"))
+                            .description(tr!("daemon.port_description"))
+                            .mt(px(14.0))
+                            .min_h(px(0.0))
+                            .p(px(0.0))
+                            .items_start()
+                            .control(
+                                div().flex_1().min_w_0().flex().justify_end().child(
+                                    TextField::new(
+                                        "daemon-port-field",
+                                        self.settings_ui.daemon_port_input.clone(),
+                                    )
+                                    .w(px(150.0)),
                                 ),
-                        )
-                        .description(tr!("daemon.expose_description"))
-                        .control(
-                            Self::settings_toggle(
-                                "daemon-exposure-toggle",
-                                tr!("daemon.expose_title"),
-                                enabled,
-                            )
-                            .disabled(pending)
-                            .on_change(cx, |this, enabled, _, cx| {
-                                this.set_daemon_exposure_enabled(enabled, cx)
-                            }),
-                        ),
-                ),
+                            ),
+                    )
+                    .child(
+                        FormRow::new(tr!("daemon.allowed_origins"))
+                            .description(tr!("daemon.allowed_origins_description"))
+                            .mt(px(14.0))
+                            .min_h(px(0.0))
+                            .p(px(0.0))
+                            .items_start()
+                            .control(
+                                div().flex_1().min_w_0().flex().justify_end().child(
+                                    TextField::new(
+                                        "daemon-origins-field",
+                                        self.settings_ui.daemon_origins_input.clone(),
+                                    )
+                                    .w_full()
+                                    .max_w(px(360.0)),
+                                ),
+                            ),
+                    )
+                    .child(div().mt(px(13.0)).flex().justify_end().child(apply_button)),
             )
-            .when(enabled, |column| {
-                column.child(
-                    Surface::new()
-                        .px(px(20.0))
-                        .py(px(15.0))
-                        .child(
-                            Section::new(tr!("daemon.connection_title"))
-                                .description(tr!("daemon.connection_description"))
-                                .gap(px(4.0)),
-                        )
-                        .child(
-                            FormRow::new(tr!("daemon.port"))
-                                .description(tr!("daemon.port_description"))
-                                .mt(px(14.0))
-                                .min_h(px(0.0))
-                                .p(px(0.0))
-                                .items_start()
-                                .control(
-                                    div().flex_1().min_w_0().flex().justify_end().child(
-                                        TextField::new(
-                                            "daemon-port-field",
-                                            self.settings_ui.daemon_port_input.clone(),
-                                        )
-                                        .w(px(150.0)),
-                                    ),
-                                ),
-                        )
-                        .child(
-                            FormRow::new(tr!("daemon.allowed_origins"))
-                                .description(tr!("daemon.allowed_origins_description"))
-                                .mt(px(14.0))
-                                .min_h(px(0.0))
-                                .p(px(0.0))
-                                .items_start()
-                                .control(
-                                    div().flex_1().min_w_0().flex().justify_end().child(
-                                        TextField::new(
-                                            "daemon-origins-field",
-                                            self.settings_ui.daemon_origins_input.clone(),
-                                        )
-                                        .w_full()
-                                        .max_w(px(360.0)),
-                                    ),
-                                ),
-                        )
-                        .child(div().mt(px(13.0)).flex().justify_end().child(apply_button)),
-                )
-            })
-            .when(enabled, |column| {
-                column.child(
-                    Surface::new()
-                        .px(px(20.0))
-                        .py(px(15.0))
-                        .child(
-                            Section::new(tr!("daemon.credentials_title"))
-                                .description(tr!("daemon.credentials_description"))
-                                .gap(px(4.0)),
-                        )
-                        .child(
-                            InfoRow::new(tr!("daemon.websocket_url"), mono_value(websocket_url))
-                                .label_width(px(80.0))
-                                .mt(px(13.0))
-                                .items_center()
-                                .gap(px(10.0))
-                                .child(copy_url_button),
-                        )
-                        .child(
-                            InfoRow::new(
-                                tr!("daemon.token"),
-                                mono_value(if token_revealed {
-                                    token
-                                } else {
-                                    "••••••••••••••••••••••••••••••••".to_owned()
-                                }),
-                            )
+            .child(
+                Surface::new()
+                    .px(px(20.0))
+                    .py(px(15.0))
+                    .child(
+                        Section::new(tr!("daemon.credentials_title"))
+                            .description(tr!("daemon.credentials_description"))
+                            .gap(px(4.0)),
+                    )
+                    .child(
+                        InfoRow::new(tr!("daemon.websocket_url"), mono_value(websocket_url))
                             .label_width(px(80.0))
-                            .border_t_1()
-                            .border_color(theme.border)
+                            .mt(px(13.0))
                             .items_center()
                             .gap(px(10.0))
-                            .child(reveal_token_button)
-                            .child(copy_token_button)
-                            .child(regenerate_button),
+                            .child(copy_url_button),
+                    )
+                    .child(
+                        InfoRow::new(
+                            tr!("daemon.token"),
+                            mono_value(if token_revealed {
+                                token
+                            } else {
+                                "••••••••••••••••••••••••••••••••".to_owned()
+                            }),
                         )
-                        .child(
-                            div()
-                                .mt(px(7.0))
-                                .px(px(10.0))
-                                .py(px(8.0))
-                                .rounded(px(8.0))
-                                .bg(theme.background_inset)
-                                .w_full()
-                                .min_w_0()
-                                .flex()
-                                .gap(px(8.0))
-                                .child(icon("exclamationmark.triangle", 13.0, theme.warning))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .text_size(px(12.5))
-                                        .line_height(px(16.0))
-                                        .text_color(theme.text_secondary)
-                                        .child(tr!("daemon.security_warning")),
-                                ),
-                        ),
-                )
-            })
+                        .label_width(px(80.0))
+                        .border_t_1()
+                        .border_color(theme.border)
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(reveal_token_button)
+                        .child(copy_token_button)
+                        .child(regenerate_button),
+                    )
+                    .child(
+                        div()
+                            .mt(px(7.0))
+                            .px(px(10.0))
+                            .py(px(8.0))
+                            .rounded(px(8.0))
+                            .bg(theme.background_inset)
+                            .w_full()
+                            .min_w_0()
+                            .flex()
+                            .gap(px(8.0))
+                            .child(icon("exclamationmark.triangle", 13.0, theme.warning))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(12.5))
+                                    .line_height(px(16.0))
+                                    .text_color(theme.text_secondary)
+                                    .child(tr!("daemon.security_warning")),
+                            ),
+                    ),
+            )
             .into_any_element()
     }
 
@@ -1523,22 +1465,14 @@ mod tests {
 
     #[test]
     fn navigation_wraps_and_supports_home_end() {
-        use SettingsPage::{Appearance, ComputerUse, Daemon, General, Providers, Skills, Usage};
+        use SettingsPage::{Appearance, ComputerUse, General, Providers, Skills, Usage};
 
         let pages = visible_settings_pages()
             .map(|(page, ..)| page)
             .collect::<Vec<_>>();
         assert_eq!(
             pages,
-            [
-                General,
-                Appearance,
-                Providers,
-                Skills,
-                Usage,
-                Daemon,
-                ComputerUse
-            ]
+            [General, Appearance, Providers, Skills, Usage, ComputerUse]
         );
         for (current, key, expected) in [
             (General, "down", Some(Appearance)),

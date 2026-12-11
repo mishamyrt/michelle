@@ -948,7 +948,6 @@ impl Michelle {
                     daemon_origins_input,
                     daemon_token_revealed: false,
                     focus: settings_focus,
-                    sidebar_focuses: RefCell::new(HashMap::new()),
                     expanded_provider: None,
                     provider_path_input,
                     scroll: ScrollHandle::new(),

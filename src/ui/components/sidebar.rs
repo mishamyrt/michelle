@@ -44,7 +44,7 @@ pub struct SidebarItemProps {
     pub disclosure: SidebarDisclosure,
     pub icon_size: IconSize,
     pub icon_weight: SfSymbolWeight,
-    pub icon_tile: bool,
+    pub icon_tile: Option<[u32; 2]>,
 }
 
 #[derive(IntoElement)]
@@ -82,8 +82,9 @@ impl SidebarItem {
         self
     }
 
-    pub fn icon_tile(mut self) -> Self {
-        self.props.icon_tile = true;
+    /// Place the SF Symbol on a fixed top-to-bottom RGB gradient.
+    pub fn icon_tile(mut self, colors: [u32; 2]) -> Self {
+        self.props.icon_tile = Some(colors);
         self
     }
 
@@ -149,6 +150,31 @@ pub fn sidebar_item(
     build_sidebar_item(div().squircle().id(id), icon, content, props, theme)
 }
 
+fn symbol_tile(name: &'static str, [top, bottom]: [u32; 2]) -> impl IntoElement {
+    use gpui::{black, linear_color_stop, linear_gradient, rgb, white};
+
+    div()
+        .squircle()
+        .size(px(20.0))
+        .flex_none()
+        .relative()
+        .rounded(px(5.0))
+        .bg(linear_gradient(
+            180.0,
+            linear_color_stop(rgb(top), 0.0),
+            linear_color_stop(rgb(bottom), 1.0),
+        ))
+        .border_1()
+        .border_color(white().opacity(0.18))
+        // Offset the same mask so the shadow follows the symbol's contours.
+        .child(
+            crate::ui::icon(name, 18.0, black().opacity(0.22))
+                .absolute()
+                .top(px(1.0)),
+        )
+        .child(crate::ui::icon(name, 18.0, white()))
+}
+
 fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + IntoElement>(
     base: E,
     icon: &'static str,
@@ -156,35 +182,10 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
     props: SidebarItemProps,
     theme: &Theme,
 ) -> E {
-    let tiled_selection = props.selected && props.icon_tile;
-    let text_color = if tiled_selection {
-        theme.menu_selection.foreground
+    let icon = if let Some(colors) = props.icon_tile {
+        symbol_tile(icon, colors).into_any_element()
     } else {
-        theme.text
-    };
-    let icon_color = if tiled_selection {
-        theme.menu_selection.foreground
-    } else {
-        theme.accent
-    };
-    let icon = if props.icon_tile {
-        div()
-            .squircle()
-            .size(px(20.0))
-            .relative()
-            .left(px(-6.0))
-            .rounded(px(5.0))
-            .bg(text_color.opacity(0.10))
-            .shadow(vec![
-                BoxShadow::new(px(0.0), px(1.0), theme.shadow.opacity(0.15)).blur_radius(px(1.0)),
-            ])
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(sf_icon(icon, 13.0, icon_color).weight(SfSymbolWeight::Semibold))
-            .into_any_element()
-    } else {
-        sf_icon(icon, props.icon_size.font_size(), icon_color)
+        sf_icon(icon, props.icon_size.font_size(), theme.accent)
             .weight(props.icon_weight)
             .into_any_element()
     };
@@ -225,7 +226,9 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
                 .child(icon),
         );
 
-    let left_padding = if props.disclosure != SidebarDisclosure::None {
+    let left_padding = if props.icon_tile.is_some() {
+        5.0
+    } else if props.disclosure != SidebarDisclosure::None {
         props.depth as f32 * INDENT_STEP
     } else {
         ITEM_PADDING + props.depth as f32 * INDENT_STEP + props.icon_size.max_width()
@@ -241,18 +244,15 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
         .rounded(px(7.0))
         .flex()
         .items_center()
-        .gap(px(4.0))
+        .gap(px(if props.icon_tile.is_some() { 7.0 } else { 4.0 }))
         .cursor_default()
-        .text_color(text_color)
+        .text_color(theme.text)
         .text_style(if props.selected {
             TextStyle::BODY.bold()
         } else {
             TextStyle::BODY
         })
-        .when(tiled_selection, |item| {
-            item.bg(theme.menu_selection.background)
-        })
-        .when(props.selected && !tiled_selection, |item| {
+        .when(props.selected, |item| {
             item.child(
                 squircle()
                     .rounded(px(7.5))
@@ -260,13 +260,7 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
                     .absolute_expand(),
             )
         })
-        .focus_visible(|style| {
-            style.shadow(vec![sidebar_focus_ring(if tiled_selection {
-                theme.menu_selection.foreground
-            } else {
-                theme.accent
-            })])
-        })
+        .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
         .child(leading)
         .child(div().flex_1().min_w_0().truncate().child(content))
 }

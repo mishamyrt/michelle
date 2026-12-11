@@ -137,6 +137,8 @@ language.system:
 language.description:
   en: Choose the language used throughout Michelle
 
+settings.search:
+  en: Search Settings
 settings.general:
   en: General
 settings.appearance:
@@ -244,7 +246,7 @@ daemon.token_copied:
 web.connect_title:
   en: Connect to Michelle daemon
 web.connect_description:
-  en: Enter the remote listener URL and token from Desktop Settings → Daemon.
+  en: Enter the remote listener URL and token from Desktop Settings → General → Daemon.
 web.token_placeholder:
   en: Daemon access token
 web.remember_device:
