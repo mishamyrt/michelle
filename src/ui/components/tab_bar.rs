@@ -2,7 +2,7 @@ use super::control::with_defaults;
 use crate::ui::primitives::activation::{ActivationHandler, activation_listener, with_activation};
 use crate::ui::primitives::navigation::horizontal_navigation_target;
 use crate::ui::squircle::SquircleExt;
-use crate::ui::{ActivationExt, StyledTypography, TextStyle, UiColors};
+use crate::ui::{ActivationExt, StyledTypography, TextStyle, Theme};
 use gpui::{
     AnyElement, App, Context, Div, ElementId, FocusHandle, KeyDownEvent, MouseButton, RenderOnce,
     ScrollHandle, SharedString, Stateful, StyleRefinement, Window, div, prelude::*, px,
@@ -74,7 +74,7 @@ impl ActivationExt for TabItem {
 
 impl RenderOnce for TabItem {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         let base = with_defaults(self.base, |base| {
             base.h(px(28.0))
                 .min_w(px(100.0))

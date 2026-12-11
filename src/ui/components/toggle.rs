@@ -2,7 +2,7 @@ use super::control::{ControlState, control_style_methods, with_defaults};
 use crate::ui::primitives::activation::activation_listener;
 use crate::ui::primitives::timing::TOOLTIP_SHOW_DELAY_MS;
 use crate::ui::squircle::SquircleExt;
-use crate::ui::{ActivationExt, Tooltip, UiColors};
+use crate::ui::{ActivationExt, Theme, Tooltip};
 use gpui::{
     App, Context, Div, ElementId, FocusHandle, InteractiveElement, Interactivity, RenderOnce,
     SharedString, Stateful, StyleRefinement, Styled, Window, div, prelude::*, px,
@@ -96,7 +96,7 @@ impl ActivationExt for Toggle {
 
 impl RenderOnce for Toggle {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = UiColors::current(cx);
+        let theme = Theme::current(cx);
         let base = {
             let native =
                 window.use_keyed_state(self.id, cx, |window, cx| NativeSwitch::new(window, cx));
@@ -147,7 +147,7 @@ impl RenderOnce for Toggle {
     }
 }
 
-fn toggle_control(base: Stateful<Div>, on: bool, theme: UiColors) -> Stateful<Div> {
+fn toggle_control(base: Stateful<Div>, on: bool, theme: Theme) -> Stateful<Div> {
     with_defaults(base, |base| {
         base.w(px(36.0))
             .h(px(20.0))
@@ -155,7 +155,11 @@ fn toggle_control(base: Stateful<Div>, on: bool, theme: UiColors) -> Stateful<Di
             .flex_none()
             .rounded_full()
             .cursor_default()
-            .bg(if on { theme.inverse } else { theme.inset })
+            .bg(if on {
+                theme.inverse
+            } else {
+                theme.background_inset
+            })
             .border_1()
             .border_color(if on {
                 theme.inverse

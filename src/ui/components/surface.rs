@@ -2,7 +2,7 @@ use crate::ui::squircle::SquircleExt;
 use gpui::{AnyElement, App, Div, RenderOnce, StyleRefinement, Window, prelude::*, px};
 
 use super::control::with_defaults;
-use crate::ui::UiColors;
+use crate::ui::Theme;
 
 /// A raised card. Grouped rows own their padding; other content can set it here.
 /// Rounded corners do not clip child paint: edge children need their own radii.
@@ -37,16 +37,16 @@ impl ParentElement for Surface {
 
 impl RenderOnce for Surface {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        surface_defaults(self.base, UiColors::current(cx)).squircle()
+        surface_defaults(self.base, Theme::current(cx)).squircle()
     }
 }
 
-pub(super) fn surface_defaults<E: Styled>(base: E, colors: UiColors) -> E {
+pub(super) fn surface_defaults<E: Styled>(base: E, colors: Theme) -> E {
     with_defaults(base, |base| {
         base.w_full()
             .flex()
             .flex_col()
             .rounded(px(13.0))
-            .bg(colors.raised)
+            .bg(colors.background_raised)
     })
 }

@@ -1,7 +1,7 @@
 use gpui::{ClipboardItem, Context, Entity, Render, TestAppContext, Window, prelude::*, px, rgb};
 
 use crate::ui::{
-    Button, Divider, FormRow, SearchField, Section, Surface, TextArea, TextInput, UiColors, v_stack,
+    Button, Divider, FormRow, SearchField, Section, Surface, TextArea, TextInput, Theme, v_stack,
 };
 
 struct FormHarness {
@@ -50,14 +50,14 @@ fn narrow_forms_wrap_descriptions_keep_controls_and_ignore_content_size(cx: &mut
             assert_eq!(control.size.height.0, 30.0 * scale);
             assert!(control.right().0 <= row.right().0 - 10.0 * scale);
             assert!(control.left().0 >= row.left().0 + 10.0 * scale);
-            find(UiColors::current(cx).raised);
+            find(Theme::current(cx).background_raised);
             (row, control)
         })
     };
     let narrow = bounds(cx);
-    for colors in [UiColors::light(), UiColors::dark()] {
+    for colors in [Theme::light(), Theme::dark()] {
         cx.update(|window, cx| {
-            crate::ui::appearance::set_colors(colors, cx);
+            crate::theme::set_theme(colors, cx);
             view.update(cx, |view, cx| {
                 view.content_size = 28.0;
                 cx.notify();

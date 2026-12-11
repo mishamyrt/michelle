@@ -15,7 +15,7 @@ use gpui::{
     MouseUpEvent, NavigationDirection, ObjectFit, PathPromptOptions, Pixels, Render, ScrollHandle,
     SharedString, Stateful, StyleRefinement, TextRun, WeakEntity, Window, WindowBounds, canvas,
     div, ease_out_quint, fill, font, img, linear_color_stop, linear_gradient, list, point,
-    prelude::*, pulsating_between, px, rgb,
+    prelude::*, pulsating_between, px,
 };
 use uuid::Uuid;
 
@@ -54,8 +54,8 @@ use crate::ui::scrollbar::{self, ScrollbarState};
 use crate::ui::tooltip::Tooltip;
 
 use self::presentation::{
-    ProjectNameSelector, activity_icon, activity_noun, localized_session_title, provider_color,
-    provider_mark, status_color,
+    ProjectNameSelector, activity_icon, activity_noun, localized_session_title, provider_mark,
+    status_color,
 };
 use crate::persistence::{
     ComposerDraftStore, ComposerDrafts, DEFAULT_RIGHT_PANEL_WIDTH, PersistedState,

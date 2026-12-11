@@ -94,9 +94,58 @@ struct Token {
 #[derive(Debug)]
 struct Fragment {
     token: Token,
+    selected: RefCell<Option<SelectedText>>,
     origin: Point<Pixels>,
     row_top: f32,
     row_height: f32,
+}
+
+#[derive(Debug)]
+struct SelectedText {
+    range: Range<usize>,
+    color: Hsla,
+    line: Rc<ShapedLine>,
+}
+
+impl Fragment {
+    // Cache the intersection so extending a drag only reshapes changed fragments.
+    fn selected_line(
+        &self,
+        selection: &Range<usize>,
+        color: Hsla,
+        slice: &mut impl FnMut(Range<usize>) -> Vec<TextRun>,
+        window: &Window,
+    ) -> Option<Rc<ShapedLine>> {
+        let Content::Text(line) = &self.token.content else {
+            return None;
+        };
+        let token = &self.token.range;
+        let range = selection.start.max(token.start)..selection.end.min(token.end);
+        if range.is_empty() {
+            return None;
+        }
+        let mut cached = self.selected.borrow_mut();
+        if let Some(selected) = cached.as_ref()
+            && selected.range == range
+            && selected.color == color
+        {
+            return Some(selected.line.clone());
+        }
+        let local = range.start - token.start..range.end - token.start;
+        let runs = recolor_selection(slice(token.clone()), &local, color);
+        let line = Rc::new(window.text_system().shape_line(
+            line.text.clone(),
+            line.font_size,
+            &runs,
+            None,
+        ));
+        *cached = Some(SelectedText {
+            range,
+            color,
+            line: line.clone(),
+        });
+        Some(line)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -337,11 +386,13 @@ pub(super) fn element(flat: Rc<FlatText>, key: TextKey, ctx: &Ctx) -> AnyElement
             window.prevent_default();
         });
     }
+    let selected_range = ctx.selection.selection.borrow().wash_range(&key);
     let body = MathText {
         flat,
         key: key.clone(),
         geometry,
         selection: ctx.selection.clone(),
+        selected_range,
         search: ctx.search.clone(),
         palette: *ctx.palette,
         block_break: ctx.take_block_break(),
@@ -381,13 +432,37 @@ struct MathText {
     key: TextKey,
     geometry: Geometry,
     selection: TranscriptSelection,
+    selected_range: Option<Range<usize>>,
     search: Option<SearchHighlights>,
     palette: Palette,
     block_break: bool,
 }
 
+struct FormulaImages {
+    images: Vec<Option<Arc<math::Rendered>>>,
+    // Sorted by span index, only populated while the selection ink is pending.
+    pending: Vec<usize>,
+}
+
+impl FormulaImages {
+    fn backing(&self, index: usize, palette: &Palette) -> Option<Hsla> {
+        self.pending
+            .binary_search(&index)
+            .ok()
+            .map(|_| palette.background)
+    }
+
+    fn select(&mut self, index: usize, selected: Option<Arc<math::Rendered>>) {
+        if selected.is_some() {
+            self.images[index] = selected;
+        } else if self.images[index].is_some() {
+            self.pending.push(index);
+        }
+    }
+}
+
 impl Element for MathText {
-    type RequestLayoutState = Vec<Option<Arc<math::Rendered>>>;
+    type RequestLayoutState = FormulaImages;
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -452,6 +527,39 @@ impl Element for MathText {
             cache.intrinsic_flow = None;
         }
         drop(cache);
+        let mut images = FormulaImages {
+            images,
+            pending: Vec::new(),
+        };
+        if let Some(range) = &self.selected_range
+            && self.palette.selection.foreground != self.palette.text
+        {
+            let first = data
+                .spans
+                .partition_point(|span| span.range.end <= range.start);
+            let end = data
+                .spans
+                .partition_point(|span| span.range.start < range.end);
+            if first < end {
+                let keys = data.spans[first..end]
+                    .iter()
+                    .map(|span| {
+                        math::Key::new(
+                            span.latex.clone(),
+                            span.display,
+                            font_size,
+                            scale,
+                            self.palette.selection.foreground,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                for (index, selected) in
+                    (first..end).zip(math::request(&keys, window.current_view(), cx))
+                {
+                    images.select(index, selected);
+                }
+            }
+        }
         let flat = self.flat.clone();
         let geometry = self.geometry.clone();
         let alignment = if data.spans.len() == 1 && data.spans[0].display {
@@ -537,9 +645,9 @@ impl Element for MathText {
                 }
             }
         }
-        if let Some(range) = self.selection.selection.borrow().wash_range(&self.key) {
-            for rect in self.geometry.range_rects(&range) {
-                wash(rect, self.palette.selection, 0.0, window);
+        if let Some(range) = &self.selected_range {
+            for rect in self.geometry.range_rects(range) {
+                wash(rect, self.palette.selection.background, 0.0, window);
             }
         }
         if let Some(index) = self.flat.math.as_ref().unwrap().active_link.get()
@@ -557,10 +665,20 @@ impl Element for MathText {
             }
         }
         if let Some((_, flow)) = self.geometry.0.borrow().as_ref() {
+            let mut slice = run_slicer(&self.flat.runs);
             for fragment in &flow.fragments {
                 let origin = bounds.origin + fragment.origin;
                 match &fragment.token.content {
                     Content::Text(line) => {
+                        let selected = self.selected_range.as_ref().and_then(|range| {
+                            fragment.selected_line(
+                                range,
+                                self.palette.selection.foreground,
+                                &mut slice,
+                                window,
+                            )
+                        });
+                        let line = selected.as_ref().unwrap_or(line);
                         let _ = line.paint(
                             origin,
                             px(fragment.token.ascent + fragment.token.descent),
@@ -571,7 +689,7 @@ impl Element for MathText {
                         );
                     }
                     Content::Formula(index) => {
-                        if let Some(image) = &images[*index] {
+                        if let Some(image) = &images.images[*index] {
                             let image_bounds = Bounds::new(
                                 origin,
                                 size(
@@ -579,6 +697,11 @@ impl Element for MathText {
                                     px(fragment.token.ascent + fragment.token.descent),
                                 ),
                             );
+                            // Keep the original ink on its own surface until its
+                            // selected raster is ready. The selection still surrounds it.
+                            if let Some(background) = images.backing(*index, &self.palette) {
+                                wash(image_bounds, background, 0.0, window);
+                            }
                             let _ = window.paint_image(
                                 bounds,
                                 image_bounds,
@@ -602,16 +725,26 @@ impl Element for MathText {
     }
 }
 
-fn slice_runs(runs: &[TextRun], range: Range<usize>) -> Vec<TextRun> {
+/// Layout and paint visit disjoint fragments in source order. Skip runs
+/// already consumed, including gaps for formulas and cached fragments.
+fn run_slicer(mut runs: &[TextRun]) -> impl FnMut(Range<usize>) -> Vec<TextRun> + '_ {
     let mut start = 0;
-    runs.iter()
-        .filter_map(|run| {
+    move |range| {
+        let mut result = Vec::new();
+        while let Some(run) = runs.first() {
             let end = start + run.len;
             let len = end.min(range.end).saturating_sub(start.max(range.start));
+            if len > 0 {
+                result.push(TextRun { len, ..run.clone() });
+            }
+            if end > range.end {
+                break;
+            }
             start = end;
-            (len > 0).then(|| TextRun { len, ..run.clone() })
-        })
-        .collect()
+            runs = &runs[1..];
+        }
+        result
+    }
 }
 
 fn tokens(
@@ -623,11 +756,13 @@ fn tokens(
     window: &mut Window,
 ) -> Vec<Token> {
     let mut tokens = Vec::new();
+    let mut slice = run_slicer(&flat.runs);
     let mut offset = 0;
     for (index, span) in spans.iter().enumerate() {
         text_tokens(
             &mut tokens,
             flat,
+            &mut slice,
             offset..span.range.start,
             font_size,
             line_height,
@@ -645,6 +780,7 @@ fn tokens(
             text_tokens(
                 &mut tokens,
                 flat,
+                &mut slice,
                 span.range.clone(),
                 font_size,
                 line_height,
@@ -656,6 +792,7 @@ fn tokens(
     text_tokens(
         &mut tokens,
         flat,
+        &mut slice,
         offset..flat.text.len(),
         font_size,
         line_height,
@@ -667,6 +804,7 @@ fn tokens(
 fn text_tokens(
     tokens: &mut Vec<Token>,
     flat: &FlatText,
+    slice: &mut impl FnMut(Range<usize>) -> Vec<TextRun>,
     range: Range<usize>,
     font_size: f32,
     line_height: f32,
@@ -681,7 +819,7 @@ fn text_tokens(
             let text = part.trim_end_matches('\n');
             if !text.is_empty() {
                 let end = start + text.len();
-                let runs = slice_runs(&flat.runs, start..end);
+                let runs = slice(start..end);
                 let line = window.text_system().shape_line(
                     SharedString::from(text.to_owned()),
                     px(font_size),
@@ -792,6 +930,7 @@ fn arrange(tokens: &[Token], width: f32, line_height: f32, align: TextAlign) -> 
             let token_width = token.width;
             flow.fragments.push(Fragment {
                 token,
+                selected: RefCell::default(),
                 origin: point(px(x), px(y)),
                 row_top: y,
                 row_height: 0.0,
@@ -1087,6 +1226,40 @@ mod tests {
     }
 
     #[gpui::test]
+    fn selected_formula_keeps_its_backing_until_the_new_ink_arrives(cx: &mut gpui::TestAppContext) {
+        let mut palette = Palette::from_theme(&Theme::dark());
+        palette.selection = SelectionColors {
+            background: palette.text,
+            foreground: palette.background,
+        };
+        let view = cx.new(|_| ());
+        let request = |color, cx: &mut App| {
+            let key = math::Key::new(Arc::from("x^2"), false, 14.0, 1.0, color);
+            math::request(&[key], view.entity_id(), cx).pop().unwrap()
+        };
+        cx.update(|cx| {
+            request(palette.text, cx);
+        });
+        cx.run_until_parked();
+        let original = cx.update(|cx| request(palette.text, cx)).unwrap();
+        let frame = |cx: &mut App| {
+            let mut images = FormulaImages {
+                images: vec![Some(original.clone())],
+                pending: Vec::new(),
+            };
+            images.select(0, request(palette.selection.foreground, cx));
+            images
+        };
+        let pending = cx.update(frame);
+        assert!(Arc::ptr_eq(&original, pending.images[0].as_ref().unwrap()));
+        assert_eq!(pending.backing(0, &palette), Some(palette.background));
+        cx.run_until_parked();
+        let ready = cx.update(frame);
+        assert!(!Arc::ptr_eq(&original, ready.images[0].as_ref().unwrap()));
+        assert_eq!(ready.backing(0, &palette), None);
+    }
+
+    #[gpui::test]
     fn mixed_text_preserves_styles_unicode_and_source_offsets(cx: &mut gpui::TestAppContext) {
         struct TestWindow;
         impl gpui::Render for TestWindow {
@@ -1123,6 +1296,26 @@ mod tests {
                 flat.text.is_char_boundary(fragment.token.range.start)
                     && flat.text.is_char_boundary(fragment.token.range.end)
             }));
+
+            let first = &flow.fragments[0];
+            let color = palette.selection.foreground;
+            let mut slice = run_slicer(&flat.runs);
+            let selected = first
+                .selected_line(&(0..flat.text.len()), color, &mut slice, window)
+                .unwrap();
+            let reused = first
+                .selected_line(
+                    &first.token.range,
+                    color,
+                    &mut |_| panic!("cache miss"),
+                    window,
+                )
+                .unwrap();
+            assert!(Rc::ptr_eq(&selected, &reused));
+            let partial = first
+                .selected_line(&(1..3), color, &mut run_slicer(&flat.runs), window)
+                .unwrap();
+            assert!(!Rc::ptr_eq(&selected, &partial));
         });
     }
 

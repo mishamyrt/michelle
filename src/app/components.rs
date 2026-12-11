@@ -404,7 +404,7 @@ fn render_sent_message_attachments(
             .overflow_hidden()
             .border_1()
             .border_color(theme.border)
-            .bg(theme.transcript_background)
+            .bg(theme.fill_subtle)
             .track_focus(menu.trigger_focus_handle())
             .tab_index(0)
             .focus_visible(|style| style.border_color(theme.accent))
@@ -440,7 +440,7 @@ fn render_sent_message_attachments(
                             squircle_image(
                                 attachment_image.image(),
                                 px(5.0),
-                                theme.surface.blend(theme.transcript_background),
+                                theme.background.blend(theme.fill_subtle),
                             )
                             .size_full()
                             .object_fit(ObjectFit::Cover),
@@ -471,7 +471,7 @@ fn render_sent_message_attachments(
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon("photo", 18.0, theme.text_ghost)),
+                            .child(icon("photo", 18.0, theme.text_faint)),
                     )
                     .on_key_down(move |event: &KeyDownEvent, window, cx| {
                         if event.keystroke.key == "f10" && event.keystroke.modifiers.shift {
@@ -649,7 +649,7 @@ pub(super) fn render_message(
                         .max_w(px(540.0))
                         .rounded(px(16.0))
                         .squircle()
-                        .bg(theme.message_bubble_background)
+                        .bg(theme.fill_strong)
                         .pt(px(9.0))
                         .pb(px(8.0))
                         .child(edit_input)
@@ -706,7 +706,7 @@ pub(super) fn render_message(
                                         .text_color(if can_submit {
                                             theme.on_inverse
                                         } else {
-                                            theme.text_ghost
+                                            theme.text_faint
                                         })
                                         .when(can_submit, |element| {
                                             element
@@ -738,7 +738,7 @@ pub(super) fn render_message(
                             .relative()
                             .overflow_hidden()
                             .rounded(px(16.0))
-                            .bg(theme.message_bubble_background)
+                            .bg(theme.fill_strong)
                             .squircle()
                             .px(px(16.0))
                             .py(px(8.0))
@@ -771,7 +771,7 @@ pub(super) fn render_message(
                                     // square fade quads cannot paint over its rounded corners.
                                     .when_some(user_message_viewport, |body, viewport| {
                                         let bubble_surface =
-                                            theme.surface.blend(theme.message_bubble_background);
+                                            theme.background.blend(theme.fill_strong);
                                         body.child(scrollbar::edge_fade(
                                             viewport.scroll_handle.clone(),
                                             scrollbar::FadeEdge::Top,

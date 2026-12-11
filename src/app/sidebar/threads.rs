@@ -315,7 +315,7 @@ impl Michelle {
                 disclosure: SidebarDisclosure::Reserved,
                 ..Default::default()
             },
-            &crate::ui::UiColors::from(theme),
+            &theme,
         )
         .children(
             self.sidebar_header_task_counts(scope.row(), scope == SidebarScope::Active)
@@ -469,9 +469,9 @@ impl Michelle {
             .min_w_0()
             .flex()
             .flex_col()
-            .bg(theme.surface)
+            .bg(theme.background)
             .border_l(px(0.5))
-            .border_color(theme.sidebar_border)
+            .border_color(theme.separator)
             .child(
                 div()
                     .h(px(TOOLBAR_HEIGHT))
@@ -518,9 +518,6 @@ impl Michelle {
             .child(
                 div()
                     .id("sidebar-thread-list")
-                    .track_focus(&self.sidebar_ui.thread_list_focus)
-                    .tab_index(0)
-                    .tab_stop(false)
                     .relative()
                     .flex_1()
                     .min_h_0()
@@ -561,7 +558,6 @@ impl Michelle {
         sidebar_row: SidebarRow,
         interactive: bool,
         show_separator: bool,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let row_padding = px(6.0);
@@ -608,22 +604,6 @@ impl Michelle {
         let rename_input = (interactive && self.sidebar_ui.rename_row == Some(sidebar_row))
             .then(|| self.sidebar_ui.rename_input.clone());
         let renaming = rename_input.is_some();
-        let active_selection = selected
-            && window.is_window_active()
-            && self
-                .sidebar_ui
-                .thread_list_focus
-                .contains_focused(window, cx);
-        let title_color = if active_selection {
-            gpui::white()
-        } else {
-            theme.text
-        };
-        let detail_color = if active_selection {
-            gpui::white().opacity(0.9)
-        } else {
-            theme.text_secondary
-        };
         let title = if let Some(rename_input) = rename_input {
             div()
                 .id(SharedString::from(format!("rename-field-{session_key}")))
@@ -639,7 +619,7 @@ impl Michelle {
                 .border_1()
                 .border_color(transparent_black())
                 .shadow(vec![sidebar_focus_ring(theme.accent)])
-                .bg(theme.inset)
+                .bg(theme.background_inset)
                 .flex()
                 .items_center()
                 .text_style(TextStyle::BODY)
@@ -653,18 +633,14 @@ impl Michelle {
                 .truncate()
                 .line_clamp(1)
                 .text_style(TextStyle::BODY)
-                .text_color(title_color)
+                .text_color(theme.text)
                 .child(SharedString::from(localized_session_title(session)))
                 .into_any_element()
         };
         let michelle = cx.entity().downgrade();
         let keyboard_menu = menu.clone();
         let unseen = self.notifications.unseen_completions.contains(&session_id);
-        let status_color = if active_selection {
-            title_color
-        } else {
-            status_color(&theme, session.status)
-        };
+        let status_color = status_color(&theme, session.status);
         let status = div()
             .id("thread-status")
             .absolute()
@@ -682,7 +658,7 @@ impl Michelle {
             .when(unseen && !working, |slot| {
                 slot.tooltip(Tooltip::text(tr!("sidebar.status_unseen")))
                     .child(div().size(px(8.0)).rounded_full().bg(if selected {
-                        title_color
+                        theme.text
                     } else {
                         theme.accent
                     }))
@@ -720,7 +696,7 @@ impl Michelle {
             .px(row_padding)
             .rounded(px(8.0))
             .squircle()
-            .when(selected, |row| row.bg(theme.sidebar_thread_selection(active_selection)))
+            .when(selected, |row| row.bg(theme.selection_neutral))
             .child(
                 div()
                     .flex_1()
@@ -743,7 +719,7 @@ impl Michelle {
                                     .text_style(TextStyle::SUBHEADLINE)
                                     // GPUI aligns the text boxes at their bottom edges.
                                     .line_height(px(14.5))
-                                    .text_color(detail_color)
+                                    .text_color(theme.text_secondary)
                                     .child(date),
                             ),
                     )
@@ -752,7 +728,7 @@ impl Michelle {
                             .truncate()
                             .line_height(px(15.0))
                             .text_style(TextStyle::SUBHEADLINE)
-                            .text_color(detail_color)
+                            .text_color(theme.text_secondary)
                             .child(name)
                     })),
             )
@@ -762,11 +738,7 @@ impl Michelle {
                     .tab_index(0)
                     .tab_stop(true)
                     .focus_visible(|style| {
-                        style.shadow(vec![sidebar_focus_ring(if active_selection {
-                            title_color
-                        } else {
-                            theme.accent
-                        })])
+                        style.shadow(vec![sidebar_focus_ring(theme.accent)])
                     })
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                         if this.sidebar_navigation_key_down(sidebar_row, event, window, cx) {

@@ -2,7 +2,7 @@ use crate::ui::squircle::SquircleExt;
 use gpui::{App, Div, RenderOnce, SharedString, StyleRefinement, Window, div, prelude::*, px};
 
 use super::control::with_defaults;
-use crate::ui::{StyledTypography, TextStyle, UiColors};
+use crate::ui::{StyledTypography, TextStyle, Theme};
 
 #[derive(IntoElement)]
 pub struct KeyHint {
@@ -27,7 +27,7 @@ impl Styled for KeyHint {
 
 impl RenderOnce for KeyHint {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         with_defaults(self.base, |base| {
             base.h(px(22.0))
                 .min_w(px(34.0))

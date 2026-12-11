@@ -3,9 +3,7 @@ use crate::ui::ActivationExt;
 use crate::ui::icons::sf_symbols::font_icon;
 use crate::ui::primitives::activation::activation_listener;
 use crate::ui::squircle::SquircleExt;
-use crate::ui::{
-    ControlSize, IconSize, SfSymbolWeight, StyledTypography, TextStyle, UiColors, icon,
-};
+use crate::ui::{ControlSize, IconSize, SfSymbolWeight, StyledTypography, TextStyle, Theme, icon};
 use gpui::{
     AnyElement, App, Context, Div, ElementId, Hsla, InteractiveElement, Interactivity,
     ParentElement, Pixels, RenderOnce, SharedString, Stateful, StyleRefinement, Styled, Svg,
@@ -141,7 +139,7 @@ impl ParentElement for MenuChip {
 
 impl RenderOnce for MenuChip {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = UiColors::current(cx);
+        let theme = Theme::current(cx);
         let base = with_defaults(self.base, |base| {
             base.text_style(TextStyle::BODY)
                 .text_color(theme.text_secondary)
@@ -158,7 +156,7 @@ impl RenderOnce for MenuChip {
                     element
                         .border_1()
                         .border_color(theme.border_strong)
-                        .bg(self.background.unwrap_or(theme.raised))
+                        .bg(self.background.unwrap_or(theme.background_raised))
                 })
                 .when(self.selected, |element| element.bg(theme.overlay))
         });
@@ -174,7 +172,7 @@ impl RenderOnce for MenuChip {
             })
             .child(div().min_w_0().truncate().child(self.label))
             .when(self.caret, |element| {
-                element.child(icon("chevron.down", 10.5, theme.text_ghost))
+                element.child(icon("chevron.down", 10.5, theme.text_faint))
             })
             .squircle()
     }

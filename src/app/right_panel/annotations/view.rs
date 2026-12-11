@@ -217,13 +217,22 @@ impl Michelle {
                 .rounded(px(3.0))
                 .cursor_pointer()
                 .when(selected, |button| {
-                    button.bg(theme.selection).font_weight(FontWeight::SEMIBOLD)
+                    button
+                        .bg(theme.selection.background)
+                        .text_color(theme.selection.foreground)
+                        .font_weight(FontWeight::SEMIBOLD)
                 })
-                .hover(|style| style.bg(theme.overlay_strong))
+                .when(!selected, |button| {
+                    button.hover(|style| style.bg(theme.overlay_strong))
+                })
                 .focus_visible(|style| {
-                    style
-                        .bg(theme.overlay_strong)
-                        .shadow(vec![sidebar_focus_ring(theme.accent).inset()])
+                    if selected {
+                        style.shadow(vec![sidebar_focus_ring(theme.selection.foreground).inset()])
+                    } else {
+                        style
+                            .bg(theme.overlay_strong)
+                            .shadow(vec![sidebar_focus_ring(theme.accent).inset()])
+                    }
                 })
                 .tooltip(Tooltip::text(tr!("review.select_line", line = number)))
                 .child(number.to_string())
@@ -423,7 +432,7 @@ impl Michelle {
             .rounded(px(6.0))
             .border_1()
             .border_color(theme.border)
-            .bg(theme.surface)
+            .bg(theme.background)
             .flex()
             .flex_col()
             .gap(px(4.0))

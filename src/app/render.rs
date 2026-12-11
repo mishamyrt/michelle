@@ -360,9 +360,9 @@ impl Render for Michelle {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .bg(theme.surface)
+                    .bg(theme.background)
                     .when(panels.sidebar > 0.0, |element| {
-                        element.border_l(px(0.5)).border_color(theme.sidebar_border)
+                        element.border_l(px(0.5)).border_color(theme.separator)
                     })
                     .child(self.render_toolbar_main(window, cx))
                     .child(if empty {

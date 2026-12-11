@@ -245,12 +245,12 @@ impl Michelle {
         } else {
             EmptyState::new(tr!("skills.select_placeholder"))
                 .title_style(TextStyle::BODY)
-                .text_color(theme.text_ghost)
+                .text_color(theme.text_faint)
                 .p(px(0.0))
                 .gap(px(8.0))
                 .flex_1()
                 .min_h_0()
-                .icon(icon("shippingbox", 22.0, theme.text_ghost))
+                .icon(icon("shippingbox", 22.0, theme.text_faint))
                 .into_any_element()
         };
 
@@ -374,7 +374,7 @@ impl Michelle {
                     .items_center()
                     .justify_center()
                     .text_size(sp(12.5))
-                    .text_color(theme.text_ghost)
+                    .text_color(theme.text_faint)
                     .child(SharedString::from(footer)),
             )
     }
@@ -423,11 +423,11 @@ impl Michelle {
                         None => "shippingbox",
                         Some(source) => skill_source_icon(source),
                     },
-                    theme.text_tertiary,
+                    theme.text_secondary,
                 )
                 .label(chip_label)
                 .outlined()
-                .background(theme.raised)
+                .background(theme.background_raised)
                 .height(px(26.0))
                 .selected(handle.is_open())
                 .w_full()
@@ -606,7 +606,7 @@ impl Michelle {
                     .child(
                         div()
                             .text_size(sp(12.5))
-                            .text_color(theme.text_ghost)
+                            .text_color(theme.text_faint)
                             .child(SharedString::from(count.to_string())),
                     )
                     .into_any_element()
@@ -638,6 +638,11 @@ impl Michelle {
     ) -> AnyElement {
         let dir = skill.primary().dir.clone();
         let enabled = skill.enabled;
+        let text_color = if enabled {
+            theme.text
+        } else {
+            theme.text_secondary
+        };
         div()
             .w_full()
             .pb(px(1.0))
@@ -651,9 +656,7 @@ impl Michelle {
                     .py(px(7.0))
                     .rounded(px(8.0))
                     .cursor_default()
-                    .when(selected, |element| {
-                        element.bg(theme.sidebar_item_background)
-                    })
+                    .when(selected, |element| element.bg(theme.selection_neutral))
                     .when(!selected, |element| {
                         element.hover(|element| element.bg(theme.overlay))
                     })
@@ -670,13 +673,7 @@ impl Michelle {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon(
-                                skill_icon(skill),
-                                13.0,
-                                theme
-                                    .text_secondary
-                                    .opacity(if enabled { 1.0 } else { 0.45 }),
-                            )),
+                            .child(icon(skill_icon(skill), 13.0, text_color)),
                     )
                     .child(
                         div()
@@ -694,11 +691,7 @@ impl Michelle {
                                             .truncate()
                                             .text_size(sp(12.5))
                                             .font_weight(FontWeight::MEDIUM)
-                                            .text_color(if enabled {
-                                                theme.text
-                                            } else {
-                                                theme.text_secondary
-                                            })
+                                            .text_color(text_color)
                                             .child(SharedString::from(skill.name.clone())),
                                     )
                                     .when(!enabled, |element| {
@@ -951,7 +944,7 @@ impl Michelle {
                     div()
                         .font_family(crate::md::render::MONO_FAMILY)
                         .text_size(sp(12.5))
-                        .text_color(theme.text_ghost)
+                        .text_color(theme.text_faint)
                         .child("SKILL.md"),
                 )
                 .child(

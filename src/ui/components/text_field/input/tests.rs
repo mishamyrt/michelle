@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crate::theme::{SelectionColors, Theme};
 use gpui::{
     ClipboardEntry, ClipboardItem, Context, Entity, EntityInputHandler, ExternalPaths, Image,
     ImageFormat, Pixels, Render, TestAppContext, TextRun, Window, div, font, hsla, prelude::*, px,
@@ -548,14 +549,17 @@ fn context_menu_keeps_cursor_visible_while_it_owns_focus() {
     assert!(!cursor_should_be_visible(false, false, true, true));
 }
 
-/// Syntax colours and the selection wash are independent layers over the
-/// same text, so their boundaries have to interleave without either losing
-/// coverage — the runs must still tile the content exactly.
+/// Styles outside the selection keep their colours. Selected runs use both
+/// selection colours, including where their boundaries cross syntax tokens.
 #[test]
 fn syntax_colours_and_selection_split_into_tiling_runs() {
     let selection = 4..12;
     let keyword = hsla(0.8, 0.5, 0.6, 1.0);
     let plain = hsla(0.0, 0.0, 1.0, 1.0);
+    let colors = SelectionColors {
+        background: hsla(0.5, 0.6, 0.5, 1.0),
+        foreground: hsla(0.0, 0.0, 0.0, 1.0),
+    };
     // "let" at 0..3 and "true" at 8..12, with a selection cutting across.
     let highlight = vec![(0..3, TokenClass::Keyword), (8..12, TokenClass::Literal)];
     let runs = input_text_runs(
@@ -570,7 +574,7 @@ fn syntax_colours_and_selection_split_into_tiling_runs() {
         },
         Some(&selection),
         None,
-        hsla(0.0, 0.0, 1.0, 0.18),
+        colors,
         &highlight,
         |class| match class {
             TokenClass::Keyword => keyword,
@@ -588,11 +592,14 @@ fn syntax_colours_and_selection_split_into_tiling_runs() {
     assert_eq!(runs[0].len, 3);
     assert_eq!(runs[0].color, keyword);
     assert!(runs[0].background_color.is_none());
-    // Everything inside the selection carries the wash.
     let selected_len: usize = runs
         .iter()
         .filter(|run| run.background_color.is_some())
-        .map(|run| run.len)
+        .map(|run| {
+            assert_eq!(run.background_color, Some(colors.background));
+            assert_eq!(run.color, colors.foreground);
+            run.len
+        })
         .sum();
     assert_eq!(selected_len, selection.len());
 }
@@ -613,7 +620,7 @@ fn selection_and_ime_styles_survive_wrapped_text_run_splitting() {
         },
         Some(&selection),
         Some(&marked),
-        hsla(0.0, 0.0, 1.0, 0.18),
+        Theme::dark().selection,
         &[],
         |_| hsla(0.0, 0.0, 1.0, 1.0),
         SearchPaint::none(),
@@ -644,7 +651,10 @@ fn selection_and_ime_styles_survive_wrapped_text_run_splitting() {
 #[test]
 fn search_match_washes_layer_under_selection_except_the_active_one() {
     let plain = hsla(0.0, 0.0, 1.0, 1.0);
-    let selection_color = hsla(0.6, 1.0, 0.5, 0.4);
+    let selection_colors = SelectionColors {
+        background: hsla(0.6, 1.0, 0.5, 1.0),
+        foreground: hsla(0.0, 0.0, 0.0, 1.0),
+    };
     let match_color = hsla(0.1, 1.0, 0.5, 0.2);
     let active_color = hsla(0.1, 1.0, 0.5, 0.5);
     let matches = vec![2..4, 8..10, 14..16];
@@ -663,7 +673,7 @@ fn search_match_washes_layer_under_selection_except_the_active_one() {
         },
         Some(&selection),
         None,
-        selection_color,
+        selection_colors,
         &[],
         |_| plain,
         SearchPaint {

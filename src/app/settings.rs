@@ -154,48 +154,25 @@ const SETTINGS_CONTENT_MAX_WIDTH: f32 = 760.0;
 /// two-column layout and needs the extra room for the chart.
 const SETTINGS_USAGE_MAX_WIDTH: f32 = 1024.0;
 
-const SETTINGS_PAGES: [(SettingsPage, &str, &str, u32); 7] = [
-    (
-        SettingsPage::General,
-        "settings.general",
-        "gearshape",
-        0x626B79,
-    ),
+const SETTINGS_PAGES: [(SettingsPage, &str, &str); 7] = [
+    (SettingsPage::General, "settings.general", "gearshape"),
     (
         SettingsPage::Appearance,
         "settings.appearance",
         "circle.lefthalf.filled",
-        0x814DCC,
     ),
-    (
-        SettingsPage::Providers,
-        "settings.providers",
-        "cpu",
-        0x166BCA,
-    ),
-    (
-        SettingsPage::Skills,
-        "settings.skills",
-        "shippingbox",
-        0xB45413,
-    ),
-    (SettingsPage::Usage, "settings.usage", "chart.bar", 0x217B4B),
-    (
-        SettingsPage::Daemon,
-        "settings.daemon",
-        "server.rack",
-        0xBC3D61,
-    ),
+    (SettingsPage::Providers, "settings.providers", "cpu"),
+    (SettingsPage::Skills, "settings.skills", "shippingbox"),
+    (SettingsPage::Usage, "settings.usage", "chart.bar"),
+    (SettingsPage::Daemon, "settings.daemon", "server.rack"),
     (
         SettingsPage::ComputerUse,
         "settings.computer_use_sidebar",
         "cursorarrow.rays",
-        0x157578,
     ),
 ];
 
-fn visible_settings_pages() -> impl Iterator<Item = (SettingsPage, &'static str, &'static str, u32)>
-{
+fn visible_settings_pages() -> impl Iterator<Item = (SettingsPage, &'static str, &'static str)> {
     SETTINGS_PAGES
         .into_iter()
         .filter(|(page, ..)| page.is_visible_in_navigation())
@@ -284,7 +261,11 @@ impl Michelle {
                 let theme = Theme::current(cx);
                 crate::platform::set_window_appearance(window, Some(theme.is_dark));
                 crate::platform::limit_window_width(window, f64::from(SETTINGS_MAX_WIDTH));
-                crate::platform::configure_sidebar_material(window, theme.is_dark, theme.sidebar);
+                crate::platform::configure_sidebar_material(
+                    window,
+                    theme.is_dark,
+                    theme.material_tint,
+                );
                 crate::platform::set_sidebar_material_width(window, SETTINGS_SIDEBAR_WIDTH);
                 crate::platform::configure_touch_scrolling(window, cx);
                 cx.new(|cx| SettingsWindow::new(&michelle, workspace, window, cx))
@@ -361,14 +342,14 @@ impl Michelle {
                 .or_insert_with(|| cx.focus_handle())
                 .clone()
         };
-        for (page, label_key, icon_path, icon_color) in visible_settings_pages() {
+        for (page, label_key, icon_path) in visible_settings_pages() {
             let selected = current_page == page;
             let id = SharedString::from(format!("settings-tab-{page:?}"));
             let focus = focus_for(id.clone(), cx);
             navigation = navigation.child(
                 SidebarItem::new(id, icon_path, crate::i18n::translate(label_key))
                     .selected(selected)
-                    .icon_tile(rgb(icon_color).into())
+                    .icon_tile()
                     .disclosure(SidebarDisclosure::Reserved)
                     .track_focus(&focus)
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
@@ -428,12 +409,8 @@ impl Michelle {
             .flex()
             .flex_col()
             .border_l(px(0.5))
-            .border_color(theme.sidebar_border)
-            .bg(if page == SettingsPage::Usage {
-                theme.canvas
-            } else {
-                theme.surface
-            });
+            .border_color(theme.separator)
+            .bg(theme.background);
         // Skills fills the content column with its own split view.
         if page == SettingsPage::Skills {
             return content.child(
@@ -864,7 +841,7 @@ impl Michelle {
                                 .px(px(10.0))
                                 .py(px(8.0))
                                 .rounded(px(8.0))
-                                .bg(theme.inset)
+                                .bg(theme.background_inset)
                                 .w_full()
                                 .min_w_0()
                                 .flex()
@@ -1094,7 +1071,7 @@ impl Michelle {
             let disabled = self.state.disabled_providers.contains(&kind);
 
             let dot_color = if !installed {
-                theme.text_ghost
+                theme.text_faint
             } else if disabled {
                 theme.warning
             } else {
@@ -1157,6 +1134,11 @@ impl Michelle {
                 this.toggle_provider_expanded(kind, window, cx)
             });
 
+            let text_color = if installed {
+                theme.text
+            } else {
+                theme.text_secondary
+            };
             let header = FormRow::new(kind.display_name())
                 .label_content(
                     div()
@@ -1166,11 +1148,7 @@ impl Michelle {
                         .child(
                             div()
                                 .text_style(TextStyle::BODY)
-                                .text_color(if installed {
-                                    theme.text
-                                } else {
-                                    theme.text_secondary
-                                })
+                                .text_color(text_color)
                                 .child(kind.display_name()),
                         )
                         .when_some(version, |element, version| {
@@ -1199,11 +1177,7 @@ impl Michelle {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(provider_mark(
-                            kind,
-                            16.0,
-                            provider_color(&theme, kind).opacity(if installed { 1.0 } else { 0.5 }),
-                        ))
+                        .child(provider_mark(kind, 16.0, text_color))
                         .child(
                             div()
                                 .absolute()
@@ -1213,7 +1187,7 @@ impl Michelle {
                                 .h(px(10.0))
                                 .rounded_full()
                                 .border_2()
-                                .border_color(theme.raised)
+                                .border_color(theme.background_raised)
                                 .bg(dot_color),
                         ),
                 )
@@ -1265,7 +1239,7 @@ impl Michelle {
                             .gap(px(6.0))
                             .child(refresh)
                             .when_some(checked_label, |element, label| {
-                                element.child(Label::new(label).text_color(theme.text_ghost))
+                                element.child(Label::new(label).text_color(theme.text_faint))
                             }),
                     ),
             )
@@ -1333,7 +1307,7 @@ impl Michelle {
             .child(
                 div()
                     .text_size(sp(12.5))
-                    .text_color(theme.text_ghost)
+                    .text_color(theme.text_faint)
                     .child(SharedString::from(caption)),
             )
     }

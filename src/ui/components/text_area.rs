@@ -4,7 +4,7 @@ use gpui::{
 };
 
 use super::{TextInput, control::with_defaults};
-use crate::ui::{StyledTypography, TextStyle, UiColors};
+use crate::ui::{StyledTypography, TextStyle, Theme};
 
 /// Multi-line chrome; input mode, content, editing and scroll state stay with the input.
 #[derive(IntoElement)]
@@ -38,7 +38,7 @@ impl RenderOnce for TextArea {
                 .px(px(16.0))
                 .py(px(10.0))
                 .text_style(TextStyle::BODY)
-                .text_color(UiColors::current(cx).text)
+                .text_color(Theme::current(cx).text)
         })
         .child(self.input)
     }

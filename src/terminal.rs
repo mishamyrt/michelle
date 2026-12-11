@@ -31,7 +31,7 @@ use gpui::{
 use parking_lot::Mutex;
 
 use crate::persistence::DEFAULT_RIGHT_PANEL_WIDTH;
-use crate::theme::{TerminalColors, Theme, rgb_to_hsla, sp, terminal_rgb};
+use crate::theme::{TerminalColors, TerminalTheme, Theme, rgb_to_hsla, sp};
 use crate::ui::TOOLBAR_HEIGHT;
 use crate::ui::scrollbar::{self, ScrollbarState};
 
@@ -91,20 +91,10 @@ enum TerminalUiEvent {
 #[derive(Clone)]
 struct TerminalEventProxy {
     dirty: Arc<AtomicBool>,
-    sender: Arc<OnceLock<EventLoopSender>>,
+    reply: Arc<dyn Fn(String) + Send + Sync>,
+    theme: TerminalTheme,
     ui_events: Sender<TerminalUiEvent>,
     window_size: Arc<Mutex<WindowSize>>,
-    /// Palette OSC replies run on the PTY thread; `snapshot` refreshes this
-    /// so they track the active theme.
-    dark_theme: Arc<AtomicBool>,
-}
-
-impl TerminalEventProxy {
-    fn write_pty(&self, bytes: impl Into<Cow<'static, [u8]>>) {
-        if let Some(sender) = self.sender.get() {
-            let _ = sender.send(Msg::Input(bytes.into()));
-        }
-    }
 }
 
 impl EventListener for TerminalEventProxy {
@@ -127,13 +117,13 @@ impl EventListener for TerminalEventProxy {
                     .ui_events
                     .send(TerminalUiEvent::ClipboardLoad(formatter));
             }
-            Event::PtyWrite(text) => self.write_pty(text.into_bytes()),
+            Event::PtyWrite(text) => (self.reply)(text),
             Event::ColorRequest(index, formatter) => {
-                let is_dark = self.dark_theme.load(Ordering::Acquire);
-                self.write_pty(formatter(terminal_rgb(index, is_dark)).into_bytes());
+                // Keep color replies in parser order with device and size reports.
+                (self.reply)(formatter(self.theme.load().rgb(index)));
             }
             Event::TextAreaSizeRequest(formatter) => {
-                self.write_pty(formatter(*self.window_size.lock()).into_bytes());
+                (self.reply)(formatter(*self.window_size.lock()));
             }
             Event::Bell => {}
             Event::Exit | Event::ChildExit(_) => {
@@ -170,12 +160,16 @@ struct TerminalSession {
     ui_events: Receiver<TerminalUiEvent>,
     window_size: Arc<Mutex<WindowSize>>,
     grid_size: (usize, usize),
-    dark_theme: Arc<AtomicBool>,
     url_regex: RegexSearch,
 }
 
 impl TerminalSession {
-    fn new(working_directory: &Path, columns: usize, rows: usize) -> Result<Self> {
+    fn new(
+        working_directory: &Path,
+        columns: usize,
+        rows: usize,
+        theme: TerminalTheme,
+    ) -> Result<Self> {
         let columns = columns.max(TERMINAL_MIN_COLUMNS);
         let rows = rows.max(TERMINAL_MIN_ROWS);
         let window_size = WindowSize {
@@ -186,17 +180,21 @@ impl TerminalSession {
         };
         let shared_window_size = Arc::new(Mutex::new(window_size));
         let dirty = Arc::new(AtomicBool::new(true));
-        let sender_slot = Arc::new(OnceLock::new());
-        let dark_theme = Arc::new(AtomicBool::new(true));
+        let sender_slot = Arc::new(OnceLock::<EventLoopSender>::new());
+        let reply_sender = sender_slot.clone();
         let (ui_event_tx, ui_events) = unbounded();
         let url_regex = RegexSearch::new(TERMINAL_LINK_REGEX)
             .map_err(|error| anyhow::anyhow!("compile terminal link regex: {error}"))?;
         let proxy = TerminalEventProxy {
             dirty: dirty.clone(),
-            sender: sender_slot.clone(),
+            theme,
+            reply: Arc::new(move |text| {
+                if let Some(sender) = reply_sender.get() {
+                    let _ = sender.send(Msg::Input(text.into_bytes().into()));
+                }
+            }),
             ui_events: ui_event_tx,
             window_size: shared_window_size.clone(),
-            dark_theme: dark_theme.clone(),
         };
 
         let config = Config {
@@ -250,7 +248,6 @@ impl TerminalSession {
             ui_events,
             window_size: shared_window_size,
             grid_size: (columns, rows),
-            dark_theme,
             url_regex,
         })
     }
@@ -315,7 +312,6 @@ impl TerminalSession {
         cursor_style: TerminalCursorStyle,
         hovered_link: Option<&Match>,
     ) -> TerminalSnapshot {
-        self.dark_theme.store(theme.is_dark, Ordering::Release);
         let term = self.term.lock();
         let content = term.renderable_content();
         let columns = self.grid_size.0;
@@ -331,10 +327,11 @@ impl TerminalSession {
         } else {
             cursor_style
         };
+        let (cursor_color, cursor_text) = cursor_colors(content.colors, &theme);
         let outline_cursor = (cursor_style == TerminalCursorStyle::Outline
             && (0..rows as i32).contains(&cursor_row)
             && cursor_column < columns)
-            .then_some((cursor_row as usize, cursor_column));
+            .then_some((cursor_row as usize, cursor_column, cursor_color));
         let mut cells = vec![TerminalCell::blank(theme); columns * rows];
 
         for indexed in content.display_iter {
@@ -356,8 +353,8 @@ impl TerminalSession {
                 text.extend(zerowidth);
             }
 
-            let mut foreground = resolve_color(cell.fg, content.colors, theme);
-            let mut background = resolve_color(cell.bg, content.colors, theme);
+            let mut foreground = resolve_color(cell.fg, content.colors, &theme);
+            let mut background = resolve_color(cell.bg, content.colors, &theme);
             if cell.flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut foreground, &mut background);
             }
@@ -365,22 +362,18 @@ impl TerminalSession {
             // individual bits, so testing them with `intersects` would also
             // match plain bold or italic cells.
             if cell.flags.contains(Flags::DIM) {
-                if theme.is_dark {
-                    foreground.l *= 0.7;
-                } else {
-                    foreground.l = 1.0 - (1.0 - foreground.l) * 0.7;
-                }
+                foreground = foreground.blend(background.opacity(0.30));
             }
             if selection.is_some_and(|selection| selection.contains(indexed.point)) {
-                background = theme.selection;
-                foreground = theme.foreground;
+                background = theme.selection.background;
+                foreground = theme.selection.foreground;
             }
             if cursor_style == TerminalCursorStyle::Solid
                 && row == cursor_row
                 && column == cursor_column
             {
-                background = theme.cursor;
-                foreground = theme.background;
+                background = cursor_color;
+                foreground = cursor_text;
             }
 
             cells[row as usize * columns + column] = TerminalCell {
@@ -487,7 +480,7 @@ impl TerminalCell {
     fn blank(theme: TerminalColors) -> Self {
         Self {
             text: " ".into(),
-            foreground: theme.foreground,
+            foreground: theme.palette.foreground,
             background: theme.background,
             bold: false,
             italic: false,
@@ -519,7 +512,7 @@ struct TerminalRow {
 
 struct TerminalSnapshot {
     rows: Vec<TerminalRow>,
-    outline_cursor: Option<(usize, usize)>,
+    outline_cursor: Option<(usize, usize, Hsla)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -647,10 +640,11 @@ pub struct TerminalView {
 impl TerminalView {
     pub fn new(working_directory: PathBuf, cx: &mut Context<Self>) -> Self {
         let terminal_cwd = working_directory.clone();
+        let theme = Theme::terminal(cx);
         cx.spawn(async move |this, cx| {
             let started = cx
                 .background_executor()
-                .spawn(async move { TerminalSession::new(&terminal_cwd, 52, 36) })
+                .spawn(async move { TerminalSession::new(&terminal_cwd, 52, 36, theme) })
                 .await;
             if this
                 .update(cx, |this, cx| {
@@ -728,7 +722,6 @@ impl TerminalView {
         };
         let mut changed = session.take_dirty();
         while let Ok(event) = session.ui_events.try_recv() {
-            changed = true;
             match event {
                 TerminalUiEvent::Title(title) => self.title = title,
                 TerminalUiEvent::ResetTitle => self.title = tr!("right_panel.terminal"),
@@ -744,6 +737,7 @@ impl TerminalView {
                 }
                 TerminalUiEvent::Exited => self.exited = true,
             }
+            changed = true;
         }
         changed
     }
@@ -1177,7 +1171,7 @@ impl Render for TerminalView {
                         .child(StyledText::new(row.text).with_runs(runs)),
                 );
             }
-            if let Some((row, column)) = outline_cursor {
+            if let Some((row, column, color)) = outline_cursor {
                 screen = screen.child(
                     div()
                         .absolute()
@@ -1186,7 +1180,7 @@ impl Render for TerminalView {
                         .w(px(cell_width))
                         .h(px(TERMINAL_CELL_HEIGHT))
                         .border_1()
-                        .border_color(terminal_colors.cursor),
+                        .border_color(color),
                 );
             }
         } else {
@@ -1276,7 +1270,7 @@ impl Render for TerminalView {
             .min_w_0()
             .px(px(TERMINAL_PADDING_X))
             .py(px(TERMINAL_PADDING_Y))
-            .bg(theme.terminal)
+            .bg(theme.background)
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -1293,7 +1287,7 @@ impl Render for TerminalView {
             .min_w_0()
             .flex()
             .flex_col()
-            .bg(theme.terminal)
+            .bg(theme.background)
             .child(
                 div()
                     .h(px(TERMINAL_TOOLBAR_HEIGHT))
@@ -1304,7 +1298,7 @@ impl Render for TerminalView {
                     .gap(px(7.0))
                     .border_b_1()
                     .border_color(theme.border)
-                    .bg(theme.surface)
+                    .bg(theme.background)
                     .child(
                         div()
                             .w(px(6.0))
@@ -1673,25 +1667,44 @@ fn tilde_sequence(number: u8, modifier: u8) -> String {
     }
 }
 
+fn cursor_colors(
+    colors: &alacritty_terminal::term::color::Colors,
+    theme: &TerminalColors,
+) -> (Hsla, Hsla) {
+    let text = theme.palette.cursor_text;
+    let Some(color) = colors[NamedColor::Cursor] else {
+        return (theme.palette.cursor, text);
+    };
+    let fill = rgb_to_hsla(color);
+    let text = if crate::theme::contrast_ratio(fill, text) >= 4.5 {
+        text
+    } else {
+        crate::theme::contrast_text(fill, gpui::black(), gpui::white())
+    };
+    (fill, text)
+}
+
 fn resolve_color(
     color: Color,
     colors: &alacritty_terminal::term::color::Colors,
-    theme: TerminalColors,
+    theme: &TerminalColors,
 ) -> Hsla {
-    let rgb =
-        match color {
-            Color::Spec(color) => color,
-            Color::Indexed(index) => colors[index as usize]
-                .unwrap_or_else(|| terminal_rgb(index as usize, theme.is_dark)),
-            Color::Named(NamedColor::Foreground | NamedColor::BrightForeground) => {
-                return theme.foreground;
-            }
-            Color::Named(NamedColor::Background) => return theme.background,
-            Color::Named(NamedColor::Cursor) => return theme.cursor,
-            Color::Named(named) => colors[named as usize]
-                .unwrap_or_else(|| terminal_rgb(named as usize, theme.is_dark)),
-        };
-    rgb_to_hsla(rgb)
+    let index = match color {
+        Color::Spec(color) => return rgb_to_hsla(color),
+        Color::Indexed(index) => index as usize,
+        Color::Named(named) => named as usize,
+    };
+    if let Some(color) = colors[index] {
+        return rgb_to_hsla(color);
+    }
+    match color {
+        Color::Named(NamedColor::Foreground | NamedColor::BrightForeground) => {
+            theme.palette.foreground
+        }
+        Color::Named(NamedColor::Background) => theme.background,
+        Color::Named(NamedColor::Cursor) => theme.palette.cursor,
+        _ => rgb_to_hsla(theme.rgb(index)),
+    }
 }
 
 #[cfg(test)]
@@ -1731,6 +1744,62 @@ mod tests {
     }
 
     #[test]
+    fn cursor_override_keeps_text_visible_and_reset_restores_theme() {
+        let theme = TerminalColors::new(Theme::light());
+        let term = parse_terminal(b"\x1b]12;#ffffff\x07");
+        assert_eq!(
+            cursor_colors(term.renderable_content().colors, &theme),
+            (gpui::white(), gpui::black())
+        );
+        let term = parse_terminal(b"\x1b]12;#ffffff\x07\x1b]112\x07");
+        assert_eq!(
+            cursor_colors(term.renderable_content().colors, &theme),
+            (theme.palette.cursor, theme.palette.cursor_text)
+        );
+    }
+
+    #[test]
+    fn color_queries_capture_overrides_and_keep_device_reply_order() {
+        let dimensions = TerminalDimensions {
+            columns: 40,
+            rows: 3,
+        };
+        let (ui_events, _) = unbounded();
+        let (tx, replies) = unbounded();
+        let proxy = TerminalEventProxy {
+            dirty: Arc::new(AtomicBool::new(false)),
+            reply: Arc::new(move |text| tx.send(text).unwrap()),
+            theme: Arc::new(arc_swap::ArcSwap::from_pointee(TerminalColors::new(
+                Theme::light(),
+            ))),
+            ui_events,
+            window_size: Arc::new(Mutex::new(WindowSize {
+                num_lines: 3,
+                num_cols: 40,
+                cell_width: 8,
+                cell_height: 16,
+            })),
+        };
+        let mut term = Term::new(Config::default(), &dimensions, proxy);
+        let mut processor: Processor = Processor::new();
+        processor.advance(
+            &mut term,
+            b"\x1b]4;1;?\x07\x1b]4;1;#123456\x07\x1b]4;1;?\x07\x1b]4;1;#654321\x07\x1b]4;1;?\x07\x1b[c",
+        );
+
+        let replies: Vec<_> = replies.try_iter().collect();
+        assert_eq!(
+            replies,
+            [
+                "\x1b]4;1;rgb:cbcb/2424/3131\x07",
+                "\x1b]4;1;rgb:1212/3434/5656\x07",
+                "\x1b]4;1;rgb:6565/4343/2121\x07",
+                "\x1b[?6c",
+            ],
+        );
+    }
+
+    #[test]
     fn terminal_defaults_match_color_queries_in_both_schemes() {
         let term = parse_terminal(b"plain\x1b[31mred\x1b[0m");
         let content = term.renderable_content();
@@ -1742,18 +1811,18 @@ mod tests {
                 NamedColor::Cursor,
             ] {
                 assert_eq!(
-                    resolve_color(Color::Named(named), content.colors, terminal),
-                    rgb_to_hsla(terminal_rgb(named as usize, theme.is_dark)),
+                    resolve_color(Color::Named(named), content.colors, &terminal),
+                    rgb_to_hsla(terminal.rgb(named as usize)),
                 );
             }
             assert_eq!(
                 TerminalCell::blank(terminal).foreground,
-                terminal.foreground
+                terminal.palette.foreground
             );
-            assert_eq!(TerminalCell::blank(terminal).background, theme.terminal);
+            assert_eq!(TerminalCell::blank(terminal).background, theme.background);
             assert_eq!(
-                resolve_color(Color::Named(NamedColor::Red), content.colors, terminal),
-                rgb_to_hsla(terminal_rgb(1, theme.is_dark)),
+                resolve_color(Color::Named(NamedColor::Red), content.colors, &terminal),
+                rgb_to_hsla(terminal.rgb(1)),
             );
         }
     }
@@ -1765,11 +1834,11 @@ mod tests {
         let content = term.renderable_content();
         let cell = content.display_iter.into_iter().next().unwrap().cell;
         for mut theme in [Theme::light(), Theme::dark()] {
-            theme.terminal = rgb(0x182028).into();
+            theme.background = rgb(0x182028).into();
             let terminal = TerminalColors::new(theme);
             for color in [cell.fg, Color::Indexed(1), Color::Named(NamedColor::Red)] {
                 assert_eq!(
-                    resolve_color(color, content.colors, terminal),
+                    resolve_color(color, content.colors, &terminal),
                     rgb(0x123456).into()
                 );
             }
@@ -1777,9 +1846,9 @@ mod tests {
                 resolve_color(
                     Color::Named(NamedColor::Background),
                     content.colors,
-                    terminal
+                    &terminal
                 ),
-                theme.terminal,
+                theme.background,
             );
         }
     }

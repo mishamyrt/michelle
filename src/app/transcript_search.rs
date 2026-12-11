@@ -510,7 +510,7 @@ impl Michelle {
                 .squircle()
                 .border_1()
                 .border_color(theme.border_strong)
-                .bg(theme.raised)
+                .bg(theme.background_raised)
                 .shadow_xs()
                 .px(px(6.0))
                 .py(px(6.0))

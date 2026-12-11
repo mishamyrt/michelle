@@ -216,7 +216,7 @@ impl Michelle {
                     .squircle()
                     .border_1()
                     .border_color(theme.border_strong)
-                    .bg(theme.transcript_background)
+                    .bg(theme.fill_subtle)
                     .shadow_md()
                     .child(
                         div()
@@ -241,7 +241,7 @@ impl Michelle {
                             .p(px(8.0))
                             .rounded(px(7.0))
                             .squircle()
-                            .bg(theme.transcript_header_background)
+                            .bg(theme.fill_soft)
                             .font_family(crate::md::render::MONO_FAMILY)
                             .text_size(sp(12.5))
                             .line_height(sp(16.0))
@@ -412,7 +412,7 @@ impl Michelle {
             .text_color(if can_continue {
                 theme.on_inverse
             } else {
-                theme.text_ghost
+                theme.text_faint
             })
             .when(can_continue, |button| {
                 button
@@ -465,7 +465,7 @@ impl Michelle {
                 .squircle()
                 .border_1()
                 .border_color(theme.border)
-                .bg(theme.transcript_background)
+                .bg(theme.fill_subtle)
                 .tab_index(0)
                 .tab_group()
                 .tab_stop(false)
@@ -527,7 +527,7 @@ impl Michelle {
                             if has_custom {
                                 theme.accent
                             } else {
-                                theme.text_ghost
+                                theme.text_faint
                             },
                         ))
                         .child(self.session_ui.user_input_answer.clone()),
@@ -606,7 +606,7 @@ impl Michelle {
                 .squircle()
                 .border_1()
                 .border_color(theme.warning.opacity(0.5))
-                .bg(theme.transcript_background)
+                .bg(theme.fill_subtle)
                 .shadow_md()
                 .child(
                     div()
@@ -636,7 +636,7 @@ impl Michelle {
                         .p(px(9.0))
                         .rounded(px(8.0))
                         .squircle()
-                        .bg(theme.transcript_header_background)
+                        .bg(theme.fill_soft)
                         .child(
                             div()
                                 .text_size(sp(12.5))
@@ -774,12 +774,14 @@ impl Michelle {
                         } else {
                             theme.border
                         })
-                        .bg(theme.surface.blend(theme.transcript_header_background))
+                        .bg(theme.background.blend(theme.fill_soft))
                         .shadow(vec![
                             gpui::BoxShadow::new(
                                 px(0.0),
                                 px(4.0),
-                                gpui::black().opacity(if theme.is_dark { 0.32 } else { 0.16 }),
+                                theme
+                                    .shadow
+                                    .opacity(if theme.is_dark { 0.32 } else { 0.16 }),
                             )
                             .blur_radius(px(16.0)),
                         ])
@@ -832,13 +834,13 @@ impl Michelle {
                                 .rounded(px(COMPUTER_USE_PREVIEW_INNER_RADIUS))
                                 .squircle()
                                 .overflow_hidden()
-                                .bg(theme.surface.blend(theme.transcript_header_background))
+                                .bg(theme.background.blend(theme.fill_soft))
                                 .when_some(screenshot, |element, screenshot| {
                                     element.child(
                                         squircle_image(
                                             screenshot,
                                             px(COMPUTER_USE_PREVIEW_INNER_RADIUS),
-                                            theme.surface.blend(theme.transcript_header_background),
+                                            theme.background.blend(theme.fill_soft),
                                         )
                                         .size_full()
                                         .object_fit(ObjectFit::Contain),
@@ -877,7 +879,7 @@ impl Michelle {
                                 .group_hover(group_name, |style| style.opacity(1.0))
                                 .bg(linear_gradient(
                                     180.0,
-                                    linear_color_stop(gpui::black().opacity(0.65), 0.5),
+                                    linear_color_stop(theme.shadow.opacity(0.65), 0.5),
                                     linear_color_stop(gpui::transparent_black(), 1.0),
                                 ))
                                 .child(
@@ -894,15 +896,15 @@ impl Michelle {
                                         .rounded_full()
                                         .border_1()
                                         .border_color(gpui::transparent_black())
-                                        .focus_visible(|style| style.border_color(gpui::white()))
+                                        .focus_visible(|style| style.border_color(theme.highlight))
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .cursor_default()
-                                        .hover(|style| style.bg(gpui::white().opacity(0.16)))
-                                        .active(|style| style.bg(gpui::white().opacity(0.24)))
+                                        .hover(|style| style.bg(theme.highlight.opacity(0.16)))
+                                        .active(|style| style.bg(theme.highlight.opacity(0.24)))
                                         .tooltip(Tooltip::text(tr!("common.close")))
-                                        .child(icon("xmark", 11.0, gpui::white()))
+                                        .child(icon("xmark", 11.0, theme.highlight))
                                         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                                             window.focus(&close_focus, cx);
                                             cx.stop_propagation();
@@ -921,7 +923,7 @@ impl Michelle {
                                         .text_size(sp(12.0))
                                         .line_height(sp(16.0))
                                         .font_weight(FontWeight::MEDIUM)
-                                        .text_color(gpui::white())
+                                        .text_color(theme.highlight)
                                         .truncate()
                                         .child(SharedString::from(app_name)),
                                 ),
@@ -1107,7 +1109,7 @@ impl Michelle {
                 .overflow_hidden()
                 .border_1()
                 .border_color(theme.border)
-                .bg(theme.transcript_background)
+                .bg(theme.fill_subtle)
                 .track_focus(menu.trigger_focus_handle())
                 .tab_index(0)
                 .focus_visible(|style| style.border_color(theme.accent))
@@ -1153,7 +1155,7 @@ impl Michelle {
                                 squircle_image(
                                     attachment_image.image(),
                                     px(4.0),
-                                    theme.composer.blend(theme.transcript_background),
+                                    theme.background_raised_strong.blend(theme.fill_subtle),
                                 )
                                 .size_full()
                                 .object_fit(ObjectFit::Cover),
@@ -1166,7 +1168,7 @@ impl Michelle {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon("photo", 16.0, theme.text_ghost)),
+                            .child(icon("photo", 16.0, theme.text_faint)),
                     );
                 }
             } else {
@@ -1226,9 +1228,11 @@ impl Michelle {
                     .items_center()
                     .justify_center()
                     .cursor_default()
-                    .bg(theme.composer.blend(theme.transcript_header_background))
+                    .bg(theme.background_raised_strong.blend(theme.fill_soft))
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
-                    .hover(|element| element.bg(theme.composer.blend(theme.overlay_strong)))
+                    .hover(|element| {
+                        element.bg(theme.background_raised_strong.blend(theme.overlay_strong))
+                    })
                     .active(|element| element.opacity(0.8))
                     .child(icon("xmark", 9.0, theme.text_secondary))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -1479,7 +1483,7 @@ impl Michelle {
                             .border_l_1()
                             .border_r_1()
                             .border_color(theme.border)
-                            .bg(theme.transcript_background)
+                            .bg(theme.fill_subtle)
                             .overflow_hidden()
                             .child(list),
                     ),
@@ -1541,7 +1545,7 @@ impl Michelle {
         let queue_focus = self.transcript_control_focus("queue-follow-up", cx);
         // Files dragged in from the OS light the card up as a drop target.
         // The wash uses the same squircle outline as the resting background.
-        let drop_wash = theme.composer.blend(theme.overlay_strong);
+        let drop_wash = theme.background_raised_strong.blend(theme.overlay_strong);
         let drop_ring = theme.accent.opacity(0.7);
         div().flex_none().px(px(16.0)).child(
             div()
@@ -1553,7 +1557,7 @@ impl Michelle {
                 .child(
                     squircle()
                         .rounded(px(15.0))
-                        .bg(theme.composer)
+                        .bg(theme.background_raised_strong)
                         .border(px(0.5))
                         .border_color(theme.border)
                         .border_inside()
@@ -1714,7 +1718,7 @@ impl Michelle {
                                     if can_send {
                                         theme.on_inverse
                                     } else {
-                                        theme.text_ghost
+                                        theme.text_faint
                                     },
                                 ),
                             )

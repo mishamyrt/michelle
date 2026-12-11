@@ -419,7 +419,7 @@ fn model_picker_empty_state(
         .child(
             squircle()
                 .rounded(px(18.0))
-                .bg(theme.raised)
+                .bg(theme.background_raised)
                 .border(px(0.5))
                 .border_color(theme.border_strong)
                 .border_inside()

@@ -396,7 +396,7 @@ fn render_diff_code_row_with_gutter(
         &flat,
         crate::md::selection::TextKey::new(diff_row_selection_key(key_prefix, line, index), 0),
         selection.clone(),
-        theme.code_wash,
+        theme.fill_medium,
         theme.selection,
         false,
     );
@@ -471,7 +471,7 @@ fn render_diff_code_row_with_gutter(
 
 fn review_diff_flat_text(line: &crate::review_diff::Line, theme: &Theme) -> md::render::FlatText {
     let text = line.content.clone();
-    let syntax = crate::ui::syntax::SyntaxColors::from(crate::ui::UiColors::from(*theme));
+    let syntax = crate::ui::syntax::SyntaxColors::from(theme);
     let code_font = font(md::render::MONO_FAMILY);
     let mut runs = Vec::with_capacity(line.tokens.len() * 2 + 1);
     let mut offset = 0;
@@ -1570,7 +1570,7 @@ impl Michelle {
             .min_w_0()
             .border_l_1()
             .border_color(theme.border_strong)
-            .bg(theme.surface)
+            .bg(theme.background)
             .relative()
             .child(self.render_toolbar_right_panel(window, cx))
             .child(body)
@@ -1666,13 +1666,17 @@ impl Michelle {
             .rounded(px(8.0))
             .border_1()
             .border_color(theme.border_strong)
-            .bg(theme.composer)
+            .bg(theme.background_raised_strong)
             .flex()
             .flex_col()
             .items_start()
             .cursor_default()
             .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
-            .hover(|element| element.bg(theme.raised).border_color(theme.text_ghost))
+            .hover(|element| {
+                element
+                    .bg(theme.background_raised)
+                    .border_color(theme.text_faint)
+            })
             .active(|element| element.bg(theme.overlay_strong))
             .child(icon(icon_path, 18.0, theme.text_secondary))
             .child(
@@ -1769,7 +1773,7 @@ impl Michelle {
                             "chevron.right"
                         },
                         10.0,
-                        theme.text_ghost,
+                        theme.text_faint,
                     )
                     .into_any_element()
                 } else {
@@ -2005,7 +2009,7 @@ impl Michelle {
         };
 
         let viewport = self.right_panel_ui.editor_scroll_handle.clone();
-        let number_color = theme.text_ghost;
+        let number_color = theme.text_faint;
         let gutter = canvas(
             |_, _, _| (),
             move |bounds: gpui::Bounds<Pixels>, _, window: &mut Window, cx: &mut App| {
@@ -2059,7 +2063,7 @@ impl Michelle {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(theme.surface)
+            .bg(theme.background)
             .font_family(md::render::MONO_FAMILY)
             .text_size(px(text_size))
             .line_height(px(line_height))
@@ -2157,7 +2161,7 @@ impl Michelle {
             .flex_1()
             .min_h_0()
             .relative()
-            .bg(theme.surface)
+            .bg(theme.background)
             .child(
                 div()
                     .id(SharedString::from(format!("file-preview-{relative_path}")))
@@ -2285,7 +2289,7 @@ impl Michelle {
             MenuChip::new("right-panel-diff-source")
                 .label(source_label)
                 .height(px(28.0))
-                .background(theme.surface)
+                .background(theme.background)
                 .selected(handle.is_open()),
             "right-panel-diff-source-menu",
             &handle,
@@ -2557,7 +2561,7 @@ impl Michelle {
             .gap(px(8.0))
             .border_b_1()
             .border_color(theme.border)
-            .bg(theme.surface)
+            .bg(theme.background)
             .when(sticky, |header| header.block_mouse_except_scroll())
             .child(file_icon(
                 file_icon_for_path(&file.path),
@@ -2993,7 +2997,7 @@ impl Michelle {
                                 "chevron.right"
                             },
                             10.0,
-                            theme.text_ghost,
+                            theme.text_faint,
                         ))
                         .child(icon("folder", 13.0, theme.text_tertiary))
                         .child(

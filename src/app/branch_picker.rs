@@ -28,18 +28,22 @@ fn styled_branch_picker_row(
         .checkmark_at_start()
         .font_weight(FontWeight::MEDIUM)
         .bg(if highlighted && !disabled {
-            theme.accent
+            theme.menu_selection.background
         } else {
             gpui::transparent_black()
         })
         .text_color(if disabled {
-            theme.text_ghost
+            theme.text_faint
         } else if highlighted {
-            gpui::white()
+            theme.menu_selection.foreground
         } else {
             theme.text
         })
-        .hover(|style| style.bg(theme.accent).text_color(gpui::white()))
+        .hover(|style| {
+            style
+                .bg(theme.menu_selection.background)
+                .text_color(theme.menu_selection.foreground)
+        })
         .active(|style| style.opacity(1.0))
 }
 
@@ -251,7 +255,7 @@ impl Michelle {
                             .rounded(px(9.0))
                             .border(px(0.5))
                             .border_color(theme.border_strong)
-                            .bg(theme.raised)
+                            .bg(theme.background_raised)
                             .shadow(if focused {
                                 vec![
                                     BoxShadow::new(px(0.0), px(0.0), theme.accent)
@@ -311,7 +315,7 @@ impl Michelle {
                             .items_center()
                             .justify_center()
                             .text_size(sp(12.5))
-                            .text_color(theme.text_ghost)
+                            .text_color(theme.text_faint)
                             .child(tr!("branches.none_found"))
                             .into_any_element()
                     } else {
@@ -449,7 +453,7 @@ impl Michelle {
                     .child(
                         squircle()
                             .rounded(px(12.0))
-                            .bg(theme.raised)
+                            .bg(theme.background_raised)
                             .border(px(0.5))
                             .border_color(theme.border_strong)
                             .border_inside()

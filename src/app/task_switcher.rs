@@ -479,6 +479,11 @@ impl Michelle {
         let time = super::sidebar::format_time_ago(unix_time().saturating_sub(timestamp));
         let status_icon = task_switcher_status_icon(session.status);
         let provider = session.provider;
+        let text_color = if highlighted {
+            theme.text
+        } else {
+            theme.text_secondary
+        };
         let model = session
             .model
             .as_deref()
@@ -493,7 +498,7 @@ impl Michelle {
             .rounded(px(12.0))
             .border_1()
             .border_color(theme.border_strong)
-            .bg(theme.inset)
+            .bg(theme.background_inset)
             .flex()
             .flex_col()
             .child(
@@ -503,11 +508,7 @@ impl Michelle {
                     .flex()
                     .items_center()
                     .gap(px(7.0))
-                    .child(provider_mark(
-                        provider,
-                        14.0,
-                        provider_color(&theme, provider),
-                    ))
+                    .child(provider_mark(provider, 14.0, theme.text_secondary))
                     .child(
                         div()
                             .flex_1()
@@ -579,7 +580,7 @@ impl Michelle {
                         div()
                             .flex_none()
                             .text_size(sp(12.5))
-                            .text_color(theme.text_ghost)
+                            .text_color(theme.text_faint)
                             .child(time),
                     ),
             );
@@ -628,15 +629,7 @@ impl Michelle {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(provider_mark(
-                        provider,
-                        16.0,
-                        if highlighted {
-                            provider_color(&theme, provider)
-                        } else {
-                            theme.text_secondary
-                        },
-                    ))
+                    .child(provider_mark(provider, 16.0, text_color))
                     .child(
                         div()
                             .min_w_0()
@@ -644,11 +637,7 @@ impl Michelle {
                             .truncate()
                             .text_size(sp(14.0))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(if highlighted {
-                                theme.text
-                            } else {
-                                theme.text_secondary
-                            })
+                            .text_color(text_color)
                             .child(task_switcher_title(session)),
                     ),
             )
@@ -701,7 +690,7 @@ impl Michelle {
             .rounded(px(CONTAINER_RADIUS))
             .border_1()
             .border_color(theme.border_strong)
-            .bg(theme.raised)
+            .bg(theme.background_raised)
             .shadow_xl()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(task_list);

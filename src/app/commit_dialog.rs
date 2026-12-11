@@ -190,7 +190,7 @@ impl Michelle {
             KeyHint::new("⌘↩")
                 .bg(gpui::transparent_black())
                 .text_color(if can_commit {
-                    gpui::white()
+                    theme.on_accent
                 } else {
                     theme.text_secondary
                 }),
@@ -289,15 +289,7 @@ impl Michelle {
                     .child(push),
             );
 
-        Some(
-            card.scrim(gpui::hsla(
-                0.0,
-                0.0,
-                0.0,
-                if theme.is_dark { 0.34 } else { 0.16 },
-            ))
-            .into_any_element(),
-        )
+        Some(card.into_any_element())
     }
 }
 

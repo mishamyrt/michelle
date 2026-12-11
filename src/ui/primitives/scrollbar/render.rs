@@ -66,7 +66,7 @@ where
     canvas(
         |_, _, _| (),
         move |track: Bounds<Pixels>, _, window: &mut Window, cx: &mut App| {
-            let theme = UiColors::current(cx);
+            let theme = Theme::current(cx);
             let viewport_height = list.viewport_height();
             let max_offset = Scrollable::max_offset(&list);
             let offset = list.scrolled();
@@ -104,7 +104,7 @@ where
                     if active {
                         theme.text_tertiary
                     } else {
-                        theme.text_ghost.opacity(0.55)
+                        theme.text_faint.opacity(0.55)
                     }
                     .opacity(opacity)
                     .into(),

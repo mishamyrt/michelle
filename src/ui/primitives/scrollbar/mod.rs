@@ -19,7 +19,7 @@ use gpui::{
     linear_gradient, point, prelude::*, px, size,
 };
 
-use crate::ui::UiColors;
+use crate::ui::Theme;
 
 mod geometry;
 mod render;

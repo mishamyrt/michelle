@@ -6,12 +6,11 @@ use crate::ui::primitives::timing::TOOLTIP_SHOW_DELAY_MS;
 use crate::ui::squircle::SquircleExt;
 use crate::ui::tokens::metrics::{radius, spacing};
 use crate::ui::{
-    ActivationExt, ControlSize, StyledTypography, TextStyle, Tooltip, UiColors, colors, icon,
-    motion,
+    ActivationExt, ControlSize, StyledTypography, TextStyle, Theme, Tooltip, icon, motion,
 };
 use gpui::{
     AnyElement, App, Context, Div, ElementId, FocusHandle, Hsla, InteractiveElement, Interactivity,
-    RenderOnce, SharedString, Stateful, StyleRefinement, Styled, Window, div, prelude::*, px, rgb,
+    RenderOnce, SharedString, Stateful, StyleRefinement, Styled, Window, div, prelude::*, px,
     transparent_black,
 };
 
@@ -30,20 +29,22 @@ pub enum ButtonRole {
     Destructive,
 }
 
-fn button_colors(style: ButtonStyle, role: ButtonRole, palette: UiColors) -> (Hsla, Hsla, Hsla) {
+fn button_colors(style: ButtonStyle, role: ButtonRole, palette: Theme) -> (Hsla, Hsla, Hsla) {
     match (style, role) {
         (ButtonStyle::Secondary, ButtonRole::Destructive) => {
             (palette.danger_soft, palette.danger, palette.danger_soft)
         }
         (ButtonStyle::Primary, ButtonRole::Destructive) => {
-            (palette.danger, rgb(0xFFFFFF).into(), palette.danger)
+            (palette.danger, palette.on_danger, palette.danger)
         }
         (ButtonStyle::Primary, ButtonRole::Normal) => {
             (palette.inverse, palette.on_inverse, palette.inverse)
         }
-        (ButtonStyle::Secondary, ButtonRole::Normal) => {
-            (palette.raised, palette.text, palette.border_strong)
-        }
+        (ButtonStyle::Secondary, ButtonRole::Normal) => (
+            palette.background_raised,
+            palette.text,
+            palette.border_strong,
+        ),
         (ButtonStyle::Ghost, role) => (
             transparent_black(),
             if role == ButtonRole::Destructive {
@@ -87,7 +88,7 @@ impl Button {
     }
 
     pub(crate) fn form(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Self {
-        let fill = colors(cx).overlay_strong;
+        let fill = Theme::current(cx).overlay_strong;
         Self::new(id, label)
             .button_style(ButtonStyle::Ghost)
             .h(px(24.0))
@@ -166,7 +167,7 @@ impl InteractiveElement for Button {
 
 impl RenderOnce for Button {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = colors(cx);
+        let palette = Theme::current(cx);
         let (background, foreground, border) = button_colors(self.appearance, self.role, palette);
         let mut button = with_defaults(self.base, |base| {
             base.h(self.size.height())
@@ -285,7 +286,7 @@ impl ActivationExt for IconButton {
 
 impl RenderOnce for IconButton {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = colors(cx);
+        let theme = Theme::current(cx);
         let mut button = with_defaults(self.base, |base| {
             base.size(self.size.height())
                 .rounded(px(radius::CONTROL))
@@ -326,7 +327,7 @@ mod tests;
 pub fn icon_button(
     id: impl Into<ElementId>,
     name: &'static str,
-    theme: UiColors,
+    theme: Theme,
 ) -> crate::ui::squircle::SquircleElement<Stateful<Div>> {
     div()
         .id(id)

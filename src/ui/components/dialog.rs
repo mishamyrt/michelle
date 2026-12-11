@@ -1,13 +1,13 @@
 use gpui::{
-    AnyElement, App, BoxShadow, Context, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
-    Interactivity, MouseButton, RenderOnce, Stateful, StyleRefinement, Window, black, deferred,
-    div, hsla, prelude::*, px, white,
+    AnyElement, App, BoxShadow, Context, Div, ElementId, FocusHandle, InteractiveElement,
+    Interactivity, MouseButton, RenderOnce, Stateful, StyleRefinement, Window, deferred, div,
+    prelude::*, px,
 };
 
 use super::{control::with_defaults, surface::surface_defaults};
 use crate::ui::primitives::activation::{ActivationHandler, activation_listener};
 use crate::ui::squircle::SquircleExt;
-use crate::ui::{StyledTypography, TextStyle, UiColors};
+use crate::ui::{StyledTypography, TextStyle, Theme};
 
 /// A deferred modal surface. Drafts, operations, actions and focus ownership remain outside it.
 #[derive(IntoElement)]
@@ -17,7 +17,6 @@ pub struct Dialog {
     header: Option<AnyElement>,
     children: Vec<AnyElement>,
     actions: Option<AnyElement>,
-    scrim: Hsla,
     dismiss: Option<ActivationHandler>,
 }
 
@@ -29,7 +28,6 @@ impl Dialog {
             header: None,
             children: Vec::new(),
             actions: None,
-            scrim: hsla(0.0, 0.0, 0.0, 0.34),
             dismiss: None,
         }
     }
@@ -39,10 +37,6 @@ impl Dialog {
     }
     pub fn actions(mut self, actions: impl IntoElement) -> Self {
         self.actions = Some(actions.into_any_element());
-        self
-    }
-    pub fn scrim(mut self, color: Hsla) -> Self {
-        self.scrim = color;
         self
     }
     pub fn on_dismiss<E: 'static>(
@@ -73,19 +67,24 @@ impl ParentElement for Dialog {
 
 impl RenderOnce for Dialog {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
-        let highlight = if colors.raised.l < 0.5 { 0.16 } else { 0.85 };
+        let colors = Theme::current(cx);
+        let highlight = if colors.background_raised.l < 0.5 {
+            0.16
+        } else {
+            0.85
+        };
         let card = with_defaults(self.card, |base| {
             surface_defaults(base, colors)
                 .max_w(px(420.0))
                 .overflow_hidden()
                 .rounded(px(22.0))
-                .bg(colors.raised.blend(colors.overlay_strong))
+                .bg(colors.background_raised.blend(colors.overlay_strong))
                 .border(px(0.5))
-                .border_color(black().opacity(0.34))
+                .border_color(colors.shadow.opacity(0.34))
                 .shadow(vec![
-                    BoxShadow::new(px(0.0), px(12.0), black().opacity(0.25)).blur_radius(px(30.0)),
-                    BoxShadow::new(px(0.0), px(0.0), white().opacity(highlight))
+                    BoxShadow::new(px(0.0), px(12.0), colors.shadow.opacity(0.25))
+                        .blur_radius(px(30.0)),
+                    BoxShadow::new(px(0.0), px(0.0), colors.highlight.opacity(highlight))
                         .spread_radius(px(1.0))
                         .inset(),
                 ])
@@ -105,7 +104,9 @@ impl RenderOnce for Dialog {
             .absolute()
             .inset_0()
             .occlude()
-            .bg(self.scrim)
+            .bg(colors
+                .shadow
+                .opacity(if colors.is_dark { 0.34 } else { 0.16 }))
             .p(px(24.0))
             .flex()
             .items_center()

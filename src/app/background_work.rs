@@ -766,7 +766,7 @@ impl Michelle {
                         .flex_col()
                         .items_center()
                         .gap(px(7.0))
-                        .child(icon(work_kind_icon(key.kind), 22.0, theme.text_ghost))
+                        .child(icon(work_kind_icon(key.kind), 22.0, theme.text_faint))
                         .child(
                             div()
                                 .text_size(sp(12.5))
@@ -850,7 +850,7 @@ impl Michelle {
             .border_1()
             .border_color(theme.border)
             .overflow_hidden()
-            .bg(theme.surface)
+            .bg(theme.background)
             .child(
                 div()
                     .min_h(px(54.0))
@@ -924,7 +924,7 @@ impl Michelle {
         cx: &mut Context<Self>,
     ) -> Div {
         let theme = Theme::current(cx);
-        let mut detail = div().w_full().flex().flex_col().bg(theme.surface);
+        let mut detail = div().w_full().flex().flex_col().bg(theme.background);
         let mut metadata = Vec::new();
         // A subagent's "command" is the prompt it was launched with.
         let command_label = match item.key.kind {
@@ -987,7 +987,7 @@ impl Michelle {
                 0,
             ),
             selection.clone(),
-            theme.code_wash,
+            theme.fill_medium,
             theme.selection,
             false,
         );
@@ -1018,7 +1018,7 @@ impl Michelle {
                         .max_h(px(320.0))
                         .rounded(px(6.0))
                         .overflow_hidden()
-                        .bg(theme.terminal)
+                        .bg(theme.background)
                         .child(md::render::frame_reset(selection.clone()))
                         .child(
                             div()

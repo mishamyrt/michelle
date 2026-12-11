@@ -76,10 +76,8 @@
 - Reusable tokens, colors, SF Symbols, controls, and drawing primitives belong
   to `src/ui`. See [src/ui/README.md](src/ui/README.md); new screens can import
   `crate::ui::prelude::*`.
-- `ui::Palette` contains abstract color families, label shades, fills, and
-  separators. Keep application roles and the TOML schema in `src/theme`, where
-  themes compose these tokens and publish a `UiColors` snapshot for controls.
-  UI components read that snapshot from memory. Provider/session presentation
+- Keep application color roles and the TOML schema in `src/theme`. UI
+  components read the active `Theme` from memory. Provider/session presentation
   belongs to `src/app/presentation`, and reusable controls accept labels, icons,
   and handlers.
 - Keep module facades small. Split growing components by responsibility, and

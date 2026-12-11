@@ -117,11 +117,6 @@ impl Michelle {
         });
 
         let percent = context.and_then(context_percent);
-        let fill = match percent {
-            Some(percent) if percent >= 95.0 => theme.danger,
-            Some(percent) if percent >= 80.0 => theme.warning,
-            _ => theme.gauge,
-        };
         let tooltip = match (&error, percent) {
             (Some(error), _) => SharedString::from(tr!("usage.refresh_failed", error = error)),
             (None, Some(percent)) => SharedString::from(tr!(
@@ -150,7 +145,7 @@ impl Michelle {
             .child(
                 ProgressRing::new(percent.map(|percent| percent / 100.0))
                     .track_color(theme.border_strong)
-                    .fill_color(fill)
+                    .fill_color(meter_fill(&theme, percent))
                     .minimum_fill(0.05),
             )
             .child(SharedString::from(context_usage_label(context)));
@@ -215,7 +210,7 @@ fn usage_panel(
         .child(
             squircle()
                 .rounded(px(12.0))
-                .bg(theme.raised)
+                .bg(theme.background_raised)
                 .border(px(0.5))
                 .border_color(theme.border_strong)
                 .border_inside()
@@ -404,16 +399,18 @@ fn plan_skeleton(theme: &Theme) -> AnyElement {
     .into_any_element()
 }
 
-/// Quota thresholds and the minimum visible sliver remain presentation policy.
-fn meter_bar(theme: &Theme, percent: Option<f64>) -> ProgressBar {
-    let fill = match percent {
+fn meter_fill(theme: &Theme, percent: Option<f64>) -> Hsla {
+    match percent {
         Some(percent) if percent >= 95.0 => theme.danger,
         Some(percent) if percent >= 80.0 => theme.warning,
-        _ => theme.gauge,
-    };
+        _ => theme.accent,
+    }
+}
+
+fn meter_bar(theme: &Theme, percent: Option<f64>) -> ProgressBar {
     ProgressBar::new(percent.map(|percent| percent / 100.0))
         .track_color(theme.overlay_strong)
-        .fill_color(fill)
+        .fill_color(meter_fill(theme, percent))
         .minimum_fill(if percent.is_some_and(|percent| percent > 0.0) {
             0.015
         } else {
@@ -443,8 +440,8 @@ mod tests {
         let theme = Theme::dark();
         let (view, cx) = cx.add_window_view(|_, _| Harness { percent: None });
         for (percent, color, width) in [
-            (Some(0.1), theme.gauge, 1.5),
-            (Some(79.0), theme.gauge, 79.0),
+            (Some(0.1), theme.accent, 1.5),
+            (Some(79.0), theme.accent, 79.0),
             (Some(80.0), theme.warning, 80.0),
             (Some(95.0), theme.danger, 95.0),
             (Some(120.0), theme.danger, 100.0),
@@ -479,7 +476,7 @@ mod tests {
                         .any(|quad| {
                             quad.bounds.size.width.0 > 0.0
                                 && quad.background.as_solid().is_some_and(|color| {
-                                    [theme.gauge, theme.warning, theme.danger].contains(&color)
+                                    [theme.accent, theme.warning, theme.danger].contains(&color)
                                 })
                         })
                 )

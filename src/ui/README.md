@@ -34,7 +34,7 @@ ToolbarButton::new("info", "info.circle")
 SfSymbol::new("gearshape")
     .size(IconSize::Regular)
     .weight(SymbolWeight::Semibold)
-    .color(colors(cx).text_secondary);
+    .color(Theme::current(cx).text_secondary);
 
 div().text_style(TextStyle::Caption).child("Last updated today");
 ```
@@ -66,35 +66,23 @@ field consumers. `MenuItem`, `ContextMenuHandle` and menu helpers live under
 
 | Module | Owns |
 | --- | --- |
-| `tokens/colors` | Abstract `Palette`: label shades, neutral fills, separators and color families |
 | `tokens/typography` | Text size, line height and weight by role |
 | `tokens/metrics` | Fixed UI rem base and shared control sizes, spacing and radii |
-| `UiColors`, `appearance` | Resolved control colors, their in-memory snapshot and cache generation |
+| `Theme` | Active application colors and cache generation |
 | `icons` | SF Symbol catalog, weights, preparation, proportions and SVG wrappers |
 | `components` | Labels, buttons, fields, toggles, menus, sidebar rows and tooltips |
 | `layout`, form components | Ordinary GPUI stacks, cards, dividers, section headings and form rows |
 | `primitives` | Squircle painting, scrolling and the shared motion clock |
 
-`Palette` is source material for themes: `Palette::light().labels.secondary`,
-`Palette::dark().colors.blue`, `palette.fills.tertiary`. It has no active state,
-application surfaces or theme-file schema. Each color group is independently
-replaceable when composing a palette.
-
-`src/theme/{light,dark}.rs` compose these tokens into Michelle's `Theme`.
-Application roles such as canvas, sidebar, composer, terminal and usage meters
-belong there. `src/theme.rs` loads and selects themes; `UiColors::from(theme)` maps
-the selected theme into `UiColors` and publishes it through `ui::appearance`.
-Components read `ui::colors(cx)` or `UiColors::current(cx)` and never depend on
-the application theme. Explicit helper arguments accept `UiColors::from(theme)`.
-The complete TOML theme schema and `theme::{Theme, sp}` imports are preserved.
-
-```rust,ignore
-let palette = Palette::light();
-let mut theme = crate::theme::Theme::light();
-theme.text = palette.labels.primary;
-theme.accent = palette.colors.blue;
-theme.success = palette.colors.green;
-```
+`src/theme` resolves Ghostty-style palettes into application color roles.
+Components read the active colors through `Theme::current(cx)` and pass the
+resolved `Theme` to helpers that need explicit colors. Sidebar icons use the
+accent from `cursor-color`. Highlighted menu, picker and settings rows use
+`menu_selection` for both the background and white labels. The theme resolves
+this pair once in OKLCH. Provider marks use the color of their label. Syntax and chart
+renderers can use `Theme::palette_color` to resolve ANSI slots and assign local
+roles.
+See [Themes](../../docs/themes.md) for the TOML format.
 
 Provider branding, session statuses, activity labels and the project selector
 belong to `src/app/presentation`. Pass ready-to-render labels, icon names and
@@ -234,8 +222,8 @@ to the shared menu assembly, gating both mouse and keyboard opening. A TextField
 shell does not pretend to disable input by changing opacity.
 
 Keep keyboard conventions, focus visibility and reduce-motion when extending
-controls. Theme changes publish the complete in-memory `UiColors` snapshot
-before refreshing and increment its generation. Add status colors together
+controls. Theme changes publish the active `Theme` with its next generation
+before refreshing. Add status colors together
 with their first consumer; the existing TOML schema remains unchanged.
 
 Remove a compatibility API only after searching source, tests and documentation.
@@ -436,16 +424,16 @@ the shared Headline/Body labels and 420px description limit.
 
 Badge and InlineNotice accept ready labels/content, optional icons and a
 StatusTone (Neutral, Success, Warning or Danger). InlineNotice also accepts an
-independent action element. Tone resolves the foreground from the in-memory
-UiColors snapshot; explicit GPUI styles override defaults. `success` and
-`warning` project the theme's existing roles without changing its TOML schema.
+independent action element. Tone reads the foreground from the active theme.
+Explicit GPUI styles override defaults. The theme supplies the `success`
+and `warning` roles.
 Daemon's status is the first Badge consumer; Usage notices retain their wording,
 visibility and local foreground refinements. Labels use fixed Body metrics.
 
 ```rust,ignore
 Badge::new("Online").tone(StatusTone::Success);
 InlineNotice::new("Some records could not be loaded").tone(StatusTone::Warning);
-ProgressBar::new(Some(0.5)).fill_color(colors(cx).accent);
+ProgressBar::new(Some(0.5)).fill_color(Theme::current(cx).accent);
 ProgressRing::new(None).size(px(13.0));
 ```
 

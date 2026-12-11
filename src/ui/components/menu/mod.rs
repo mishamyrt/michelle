@@ -60,7 +60,7 @@ const TRIGGER_GAP: f32 = 4.0;
 /// consumes the keystroke before any `on_key_down` listener above it ever runs.
 const PANEL_FIELD_CONTEXT: &str = "MichelleMenu > TextInput";
 
-use crate::ui::{TextStyle, UiColors};
+use crate::ui::{TextStyle, Theme};
 
 mod item;
 mod native;

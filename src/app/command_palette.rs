@@ -277,18 +277,18 @@ fn palette_content_match_text(
     highlighted: bool,
 ) -> StyledText {
     let (source_label, source_color) = match matched.source {
-        MessageRole::User => (tr!("command_palette.you"), theme.gauge),
+        MessageRole::User => (tr!("command_palette.you"), theme.palette_color(4)),
         MessageRole::Assistant | MessageRole::System => {
             (tr!("command_palette.agent"), theme.success)
         }
     };
     let secondary_color = if highlighted {
-        gpui::white()
+        theme.menu_selection.foreground
     } else {
         theme.text_secondary
     };
     let tertiary_color = if highlighted {
-        gpui::white().opacity(0.8)
+        theme.menu_selection.foreground
     } else {
         theme.text_tertiary
     };
@@ -1850,9 +1850,9 @@ impl Michelle {
                     .items_center()
                     .justify_center()
                     .child(if spinning {
-                        motion::spinner(18.0, theme.text_ghost)
+                        motion::spinner(18.0, theme.text_faint)
                     } else {
-                        icon(icon_path, 18.0, theme.text_ghost).into_any_element()
+                        icon(icon_path, 18.0, theme.text_faint).into_any_element()
                     })
                     .child(
                         div()
@@ -1880,11 +1880,7 @@ impl Michelle {
                                 .flex()
                                 .items_center()
                                 .gap(px(7.0))
-                                .child(provider_mark(
-                                    provider,
-                                    13.0,
-                                    provider_color(&theme, provider),
-                                ))
+                                .child(provider_mark(provider, 13.0, theme.text_secondary))
                                 .child(
                                     div()
                                         .text_size(px(12.5))
@@ -1916,11 +1912,7 @@ impl Michelle {
                                         .border_inside()
                                         .absolute_expand(),
                                 )
-                                .child(provider_mark(
-                                    provider,
-                                    13.0,
-                                    provider_color(&theme, provider),
-                                ))
+                                .child(provider_mark(provider, 13.0, theme.text_secondary))
                                 .child(
                                     div()
                                         .text_size(px(12.5))
@@ -1958,19 +1950,20 @@ impl Michelle {
                 }
 
                 let highlighted = index == selected;
-                let mark_color = match item.icon {
-                    PaletteIcon::Asset(_) => theme.accent,
-                    PaletteIcon::Provider(provider) => provider_color(&theme, provider),
-                };
-                let icon_color = if highlighted {
-                    gpui::white()
+                let text_color = if highlighted {
+                    theme.menu_selection.foreground
                 } else {
-                    mark_color
+                    theme.text
+                };
+                let detail_color = if highlighted {
+                    text_color
+                } else {
+                    theme.text_tertiary
                 };
                 let row_mark = match item.icon {
-                    PaletteIcon::Asset(path) => icon(path, 18.0, icon_color).into_any_element(),
+                    PaletteIcon::Asset(path) => icon(path, 18.0, text_color).into_any_element(),
                     PaletteIcon::Provider(provider) => {
-                        provider_mark(provider, 18.0, icon_color).into_any_element()
+                        provider_mark(provider, 18.0, text_color).into_any_element()
                     }
                 };
                 let importing = match &item.action {
@@ -2006,11 +1999,11 @@ impl Michelle {
                             row.child(
                                 squircle()
                                     .rounded(px(10.0))
-                                    .bg(theme.accent)
+                                    .bg(theme.menu_selection.background)
                                     .absolute_expand(),
                             )
                         })
-                        .active(|row| row.opacity(0.82))
+                        .when(!highlighted, |row| row.active(|row| row.opacity(0.82)))
                         .on_hover(cx.listener(move |this, hovering: &bool, _, cx| {
                             if *hovering {
                                 this.set_command_palette_selection(index, cx);
@@ -2031,15 +2024,15 @@ impl Michelle {
                                 .child(
                                     squircle()
                                         .rounded(px(10.0))
-                                        .bg(if highlighted {
-                                            gpui::white().opacity(0.18)
+                                        .bg(text_color.opacity(if highlighted {
+                                            0.18
                                         } else {
-                                            mark_color.opacity(0.16)
-                                        })
+                                            0.16
+                                        }))
                                         .absolute_expand(),
                                 )
                                 .child(if importing {
-                                    motion::spinner(16.0, icon_color)
+                                    motion::spinner(16.0, text_color)
                                 } else {
                                     row_mark
                                 }),
@@ -2063,11 +2056,7 @@ impl Michelle {
                                                 .min_w_0()
                                                 .truncate()
                                                 .text_style(TextStyle::BODY)
-                                                .text_color(if highlighted {
-                                                    gpui::white()
-                                                } else {
-                                                    theme.text
-                                                })
+                                                .text_color(text_color)
                                                 .child(item.label.clone()),
                                         )
                                         .when_some(detail, |row, detail| {
@@ -2076,11 +2065,7 @@ impl Michelle {
                                                     .min_w_0()
                                                     .truncate()
                                                     .text_style(TextStyle::BODY)
-                                                    .text_color(if highlighted {
-                                                        gpui::white().opacity(0.8)
-                                                    } else {
-                                                        theme.text_tertiary
-                                                    })
+                                                    .text_color(detail_color)
                                                     .child(detail),
                                             )
                                         }),
@@ -2110,11 +2095,7 @@ impl Michelle {
                                     .ml(px(12.0))
                                     .mr(px(9.0))
                                     .text_style(TextStyle::BODY)
-                                    .text_color(if highlighted {
-                                        gpui::white().opacity(0.85)
-                                    } else {
-                                        theme.text_tertiary
-                                    })
+                                    .text_color(detail_color)
                                     .child(shortcut),
                             )
                         }),
@@ -2166,14 +2147,14 @@ impl Michelle {
                 .shadow(if theme.is_dark {
                     // shortcut: A tighter blur hides long 8-bit bands until GPUI dithers shadows.
                     vec![
-                        gpui::BoxShadow::new(px(0.0), px(10.0), gpui::black().opacity(0.4))
+                        gpui::BoxShadow::new(px(0.0), px(10.0), theme.shadow.opacity(0.4))
                             .blur_radius(px(12.0)),
                     ]
                 } else {
                     vec![
-                        gpui::BoxShadow::new(px(0.0), px(36.0), gpui::black().opacity(0.24))
+                        gpui::BoxShadow::new(px(0.0), px(36.0), theme.shadow.opacity(0.24))
                             .blur_radius(px(100.0)),
-                        gpui::BoxShadow::new(px(0.0), px(4.0), gpui::black().opacity(0.08))
+                        gpui::BoxShadow::new(px(0.0), px(4.0), theme.shadow.opacity(0.08))
                             .blur_radius(px(12.0)),
                     ]
                 })
@@ -2184,7 +2165,7 @@ impl Michelle {
                 .child(
                     squircle()
                         .rounded(px(16.0))
-                        .bg(theme.raised)
+                        .bg(theme.background_raised)
                         .border(px(1.0))
                         .border_color(theme.border_strong)
                         .border_inside()

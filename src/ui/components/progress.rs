@@ -5,7 +5,7 @@ use gpui::{
 };
 
 use super::control::with_defaults;
-use crate::ui::UiColors;
+use crate::ui::Theme;
 
 fn normalized_fraction(fraction: Option<f64>) -> Option<f32> {
     fraction
@@ -61,7 +61,7 @@ impl Styled for ProgressBar {
 
 impl RenderOnce for ProgressBar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         let segmented = self.segments.is_some();
         let mut segments = self
             .segments
@@ -161,7 +161,7 @@ impl Styled for ProgressRing {
 
 impl RenderOnce for ProgressRing {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         let fill = self.fill.unwrap_or(colors.accent);
         let track = self.track.unwrap_or(colors.border_strong);
         let minimum = normalized_fraction(Some(self.minimum)).unwrap_or(0.0);

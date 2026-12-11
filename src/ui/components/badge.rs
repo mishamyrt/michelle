@@ -1,6 +1,6 @@
 use super::{StatusTone, control::with_defaults};
 use crate::ui::squircle::SquircleExt;
-use crate::ui::{StyledTypography, TextStyle, UiColors};
+use crate::ui::{StyledTypography, TextStyle, Theme};
 use gpui::{
     AnyElement, App, Div, RenderOnce, SharedString, StyleRefinement, Window, div, prelude::*, px,
 };
@@ -40,7 +40,7 @@ impl Styled for Badge {
 
 impl RenderOnce for Badge {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         with_defaults(self.base, |base| {
             base.flex_none()
                 .flex()

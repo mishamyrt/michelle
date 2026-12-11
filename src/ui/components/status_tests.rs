@@ -7,7 +7,7 @@ use crate::md::{
 };
 use crate::ui::{
     ActivationExt, Badge, ControlSize, IconButton, InlineNotice, ProgressBar, ProgressRing,
-    StatusTone, TextStyle, Toast, UiColors,
+    StatusTone, TextStyle, Theme, Toast,
 };
 use gpui::{
     ClipboardItem, Context, FocusHandle, FontWeight, KeyDownEvent, Modifiers, Render,
@@ -108,9 +108,9 @@ fn progress_clamps_before_layout_and_status_geometry_ignores_content_size(cx: &m
         })
     };
     let original = bounds(cx);
-    for colors in [UiColors::light(), UiColors::dark()] {
+    for colors in [Theme::light(), Theme::dark()] {
         cx.update(|window, cx| {
-            crate::ui::appearance::set_colors(colors, cx);
+            crate::theme::set_theme(colors, cx);
             view.update(cx, |view, cx| {
                 view.content_size = 32.0;
                 cx.notify();
@@ -178,7 +178,7 @@ struct ToastHarness {
 impl Render for ToastHarness {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::ui::squircle::test_support::clear(window, cx);
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         let theme = crate::theme::Theme::dark();
         let palette = MarkdownPalette::from_theme(&theme);
         let text_ctx = MarkdownCtx::new(

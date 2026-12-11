@@ -5,7 +5,7 @@ use gpui::{
 };
 
 mod input;
-use crate::ui::{StyledTypography, TextStyle, UiColors};
+use crate::ui::{StyledTypography, TextStyle, Theme};
 pub use input::{
     Copy, Cut, FieldMode, InputEvent, MediaPaste, Paste, Redo, SelectAll, SubmitSteer, TextInput,
     Undo, init_keys,
@@ -74,7 +74,7 @@ impl ParentElement for TextField {
 
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = UiColors::current(cx);
+        let theme = Theme::current(cx);
         let focused = self.input.read(cx).is_visually_focused(window);
         with_defaults(self.base, |base| {
             base.h(self.size.height())
@@ -82,7 +82,7 @@ impl RenderOnce for TextField {
                 .rounded(px(radius::CONTROL))
                 .border_1()
                 .border_color(theme.border_strong)
-                .bg(theme.inset)
+                .bg(theme.background_inset)
                 .flex()
                 .items_center()
                 .gap(px(spacing::SM))

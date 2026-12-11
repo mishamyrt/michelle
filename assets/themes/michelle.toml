@@ -1,0 +1,25 @@
+name = "Michelle"
+
+[light]
+background = "#F6F5F6"
+foreground = "#242424"
+cursor-color = "#2563EB"
+cursor-text = "#FFFFFF"
+selection-background = "#D2E3F8"
+selection-foreground = "#242424"
+ansi = [
+    "#24292E", "#CB2431", "#2F8F52", "#A66B20", "#005CC5", "#5A32A3", "#1B7C83", "#6A737D",
+    "#959DA5", "#B31D28", "#22863A", "#886200", "#044289", "#4C2889", "#197689", "#D1D5DA",
+]
+
+[dark]
+background = "#1E1E1E"
+foreground = "#E2E2E2"
+cursor-color = "#2F81F7"
+cursor-text = "#181818"
+selection-background = "#18304B"
+selection-foreground = "#E2E2E2"
+ansi = [
+    "#626262", "#DD6975", "#62C987", "#E0B36A", "#6DA5E3", "#9F83D5", "#38B1B9", "#C0C0C0",
+    "#8B8B8B", "#E29DA4", "#7AD18E", "#E6D375", "#B4CBE5", "#BAA5E4", "#51BEC6", "#E3E3E3",
+]

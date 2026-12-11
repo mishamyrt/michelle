@@ -3,7 +3,7 @@ use gpui::{
 };
 
 use super::{Label, control::with_defaults};
-use crate::ui::{TextStyle, UiColors};
+use crate::ui::{TextStyle, Theme};
 
 /// A heading and description above the section's content, without a card.
 #[derive(IntoElement)]
@@ -44,7 +44,7 @@ impl ParentElement for Section {
 
 impl RenderOnce for Section {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         with_defaults(self.base, |base| base.flex().flex_col().gap(px(3.0)))
             .child(
                 Label::new(self.title)

@@ -9,7 +9,7 @@ use super::control::{
     ControlState, background_color, control_style_methods, overlay_color, with_defaults,
 };
 use super::tooltip::Tooltip;
-use crate::ui::UiColors;
+use crate::ui::Theme;
 use crate::ui::primitives::activation::activation_listener;
 use crate::ui::primitives::timing::TOOLTIP_SHOW_DELAY_MS;
 use crate::ui::tokens::metrics::radius;
@@ -107,7 +107,7 @@ impl StatefulInteractiveElement for ToolbarButton {}
 
 impl RenderOnce for ToolbarButton {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = UiColors::current(cx);
+        let theme = Theme::current(cx);
         let mut button = with_defaults(self.base, |base| {
             base.size(self.size.height())
                 .rounded(if self.circular {
@@ -161,7 +161,7 @@ impl RenderOnce for ToolbarButton {
 pub fn toolbar_split_button(
     primary: impl IntoElement,
     secondary: impl IntoElement,
-    theme: UiColors,
+    theme: Theme,
 ) -> crate::ui::squircle::SquircleElement<Div> {
     div()
         .border(px(0.5))
@@ -179,7 +179,7 @@ pub fn toolbar_split_button(
 
 pub fn toolbar_button_segment(
     id: impl Into<ElementId>,
-    theme: UiColors,
+    theme: Theme,
 ) -> crate::ui::squircle::SquircleElement<Stateful<Div>> {
     toolbar_control(div().id(id), theme)
         .w(ControlSize::Large.height())
@@ -189,7 +189,7 @@ pub fn toolbar_button_segment(
         .squircle()
 }
 
-fn toolbar_control(button: Stateful<Div>, theme: UiColors) -> Stateful<Div> {
+fn toolbar_control(button: Stateful<Div>, theme: Theme) -> Stateful<Div> {
     button
         .tab_index(0)
         .flex_none()

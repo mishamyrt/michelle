@@ -7,7 +7,7 @@ use gpui::{
 
 use crate::ui::{
     ActivationExt, IconButton, Segment, SegmentedControl, SelectableRow, SidebarItem, TabBar,
-    TabItem, UiColors,
+    TabItem, Theme,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -206,7 +206,7 @@ fn row_highlight_is_independent_of_selection_and_sidebar_activates_by_keyboard(
     let (view, cx) = cx.add_window_view(|_, cx| harness(Kind::Rows, cx));
     let highlight_bounds = |cx: &mut gpui::VisualTestContext| {
         cx.update(|window, cx| {
-            let color = UiColors::current(cx).overlay_strong;
+            let color = Theme::current(cx).overlay_strong;
             crate::ui::squircle::test_support::painted_surfaces(window, cx)
                 .into_iter()
                 .find(|quad| quad.background.as_solid() == Some(color))

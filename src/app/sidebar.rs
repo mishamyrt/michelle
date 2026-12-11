@@ -20,7 +20,6 @@ mod threads;
 pub(super) struct SidebarUi {
     pub(in crate::app) scope: SidebarScope,
     pub(in crate::app) thread_list: ListState,
-    pub(in crate::app) thread_list_focus: FocusHandle,
     pub(in crate::app) thread_scrollbar: Rc<ScrollbarState>,
     pub(in crate::app) thread_row_cache: RefCell<Vec<SidebarRow>>,
     pub(in crate::app) onboarding_add_project_focus: FocusHandle,
@@ -487,7 +486,7 @@ impl Render for SidebarDrag {
             SidebarRow::Session(_) => self
                 .michelle
                 .update(cx, |this, cx| {
-                    this.render_sidebar_session_item(self.row, false, false, window, cx)
+                    this.render_sidebar_session_item(self.row, false, false, cx)
                 })
                 .unwrap_or_else(|_| div().into_any_element()),
             SidebarRow::Collection(id) => self
@@ -508,7 +507,7 @@ impl Render for SidebarDrag {
                     },
                     ..Default::default()
                 },
-                &crate::ui::UiColors::from(theme),
+                &theme,
             )
             .children(
                 preview
@@ -1110,7 +1109,7 @@ impl Michelle {
                         .get(index + 1)
                         .and_then(|next| next.session_id())
                         .is_some_and(|next| !is_selected(next));
-                self.render_sidebar_session_item(*row, true, show_separator, window, cx)
+                self.render_sidebar_session_item(*row, true, show_separator, cx)
             }
             SidebarRow::GroupSpacer => div()
                 .w_full()
@@ -1207,7 +1206,7 @@ impl Michelle {
                 disclosure: SidebarDisclosure::Reserved,
                 ..Default::default()
             },
-            &crate::ui::UiColors::from(theme),
+            &theme,
         );
         if renaming {
             return div()
@@ -1338,32 +1337,31 @@ impl Michelle {
         if collection == SidebarCollection::Projects {
             let menu = self.menu_handle(format!("project-collection-{collection:?}"), cx);
             let keyboard_menu = menu.clone();
-            let heading =
-                sidebar_section_header(tr!("sidebar.projects"), &crate::ui::UiColors::from(theme))
-                    .id("sidebar-projects-heading")
-                    .h(px(SIDEBAR_PROJECTS_HEADER_HEIGHT))
-                    .pl(px(4.0))
-                    .track_focus(menu.trigger_focus_handle())
-                    .tab_index(0)
-                    .tab_stop(true)
-                    .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
-                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                        if this.sidebar_navigation_key_down(
-                            SidebarRow::Collection(SidebarCollection::Projects),
-                            event,
-                            window,
-                            cx,
-                        ) {
-                            return;
-                        }
-                        let stroke = &event.keystroke;
-                        if (stroke.key == "f10" && stroke.modifiers.shift)
-                            || (stroke.key == "enter" && stroke.modifiers.control)
-                        {
-                            keyboard_menu.open_context_menu(window, cx);
-                            cx.stop_propagation();
-                        }
-                    }));
+            let heading = sidebar_section_header(tr!("sidebar.projects"), &theme)
+                .id("sidebar-projects-heading")
+                .h(px(SIDEBAR_PROJECTS_HEADER_HEIGHT))
+                .pl(px(4.0))
+                .track_focus(menu.trigger_focus_handle())
+                .tab_index(0)
+                .tab_stop(true)
+                .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                    if this.sidebar_navigation_key_down(
+                        SidebarRow::Collection(SidebarCollection::Projects),
+                        event,
+                        window,
+                        cx,
+                    ) {
+                        return;
+                    }
+                    let stroke = &event.keystroke;
+                    if (stroke.key == "f10" && stroke.modifiers.shift)
+                        || (stroke.key == "enter" && stroke.modifiers.control)
+                    {
+                        keyboard_menu.open_context_menu(window, cx);
+                        cx.stop_propagation();
+                    }
+                }));
             let weak = cx.entity().downgrade();
             return context_menu(heading, "sidebar-projects-menu", &menu, move |_| {
                 let weak = weak.clone();
@@ -1430,7 +1428,7 @@ impl Michelle {
                 },
                 ..Default::default()
             },
-            &crate::ui::UiColors::from(theme),
+            &theme,
         )
         .pr(px(6.0))
         .relative()
@@ -1562,7 +1560,7 @@ impl Michelle {
             .shadow(vec![sidebar_focus_ring(theme.accent)])
             .line_height(px(SIDEBAR_COLLECTION_HEADER_HEIGHT - 2.0))
             .rounded(px(4.0))
-            .bg(theme.inset)
+            .bg(theme.background_inset)
             .child(self.sidebar_ui.rename_input.clone())
     }
 

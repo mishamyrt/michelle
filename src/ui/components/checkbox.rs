@@ -6,7 +6,7 @@ use gpui::{
 
 use super::control::with_defaults;
 use crate::ui::primitives::activation::{ActivationHandler, activation_listener, with_activation};
-use crate::ui::{ActivationExt, StyledTypography, TextStyle, UiColors, icon};
+use crate::ui::{ActivationExt, StyledTypography, TextStyle, Theme, icon};
 
 #[derive(IntoElement)]
 pub struct Checkbox {
@@ -77,7 +77,7 @@ impl Styled for Checkbox {
 
 impl RenderOnce for Checkbox {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         let base = with_defaults(self.base, |base| {
             base.h(px(44.0))
                 .w_full()
@@ -89,7 +89,7 @@ impl RenderOnce for Checkbox {
                 .cursor_default()
                 .text_style(TextStyle::BODY)
                 .text_color(if self.disabled {
-                    colors.text_ghost
+                    colors.text_faint
                 } else {
                     colors.text
                 })
@@ -107,10 +107,10 @@ impl RenderOnce for Checkbox {
                 .border_color(if self.checked {
                     colors.border_strong
                 } else {
-                    colors.text_ghost
+                    colors.text_faint
                 })
                 .bg(if self.checked {
-                    self.checked_background.unwrap_or(colors.inset)
+                    self.checked_background.unwrap_or(colors.background_inset)
                 } else {
                     transparent_black()
                 })

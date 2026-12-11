@@ -3,9 +3,10 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use crate::syntax::{self, Lang, TokenClass};
+use crate::theme::SelectionColors;
 use crate::ui::menu::{ContextMenuHandle, MenuItem, context_menu};
 use crate::ui::{
-    UiColors,
+    Theme,
     scrollbar::{self, ScrollbarState},
     syntax::SyntaxColors,
 };
@@ -1314,7 +1315,7 @@ fn input_text_runs(
     base_run: TextRun,
     selected_range: Option<&Range<usize>>,
     marked_range: Option<&Range<usize>>,
-    selection_color: Hsla,
+    selection: SelectionColors,
     highlight: &[(Range<usize>, TokenClass)],
     token_color: impl Fn(TokenClass) -> Hsla,
     search: SearchPaint,
@@ -1352,18 +1353,24 @@ fn input_text_runs(
         .filter_map(|boundary| {
             let start = boundary[0];
             let end = boundary[1];
-            let token_index = highlight.partition_point(|(range, _)| range.end <= start);
-            let color = highlight
-                .get(token_index)
-                .filter(|(range, _)| range.start <= start && range.end >= end)
-                .map_or(base_run.color, |(_, class)| token_color(*class));
-            let background_color = if search
+            let active_match = search
                 .active
-                .is_some_and(|range| range.start <= start && range.end >= end)
-            {
+                .is_some_and(|range| range.start <= start && range.end >= end);
+            let selected = !active_match
+                && selected_range.is_some_and(|range| range.start < end && range.end > start);
+            let color = if selected {
+                selection.foreground
+            } else {
+                let token_index = highlight.partition_point(|(range, _)| range.end <= start);
+                highlight
+                    .get(token_index)
+                    .filter(|(range, _)| range.start <= start && range.end >= end)
+                    .map_or(base_run.color, |(_, class)| token_color(*class))
+            };
+            let background_color = if active_match {
                 Some(search.active_color)
-            } else if selected_range.is_some_and(|range| range.start < end && range.end > start) {
-                Some(selection_color)
+            } else if selected {
+                Some(selection.background)
             } else if covering_match(start, end) {
                 Some(search.match_color)
             } else {
@@ -1376,7 +1383,11 @@ fn input_text_runs(
                 underline: marked_range
                     .filter(|range| range.start < end && range.end > start)
                     .map(|_| UnderlineStyle {
-                        color: Some(base_run.color),
+                        color: Some(if selected {
+                            selection.foreground
+                        } else {
+                            base_run.color
+                        }),
                         thickness: px(1.0),
                         wavy: false,
                     }),
@@ -1408,7 +1419,7 @@ impl Element for InputElement {
         let input = self.input.read(cx);
         let content = input.content.clone();
         let style = window.text_style();
-        let theme = UiColors::current(cx);
+        let theme = Theme::current(cx);
         let content_is_empty = content.is_empty();
         let (display_text, text_color, selected_range, marked_range) = if content_is_empty {
             (input.placeholder.clone(), theme.text_tertiary, None, None)
@@ -1428,7 +1439,7 @@ impl Element for InputElement {
             underline: None,
             strikethrough: None,
         };
-        let syntax = SyntaxColors::from(theme);
+        let syntax = SyntaxColors::from(&theme);
         let search = if content_is_empty {
             SearchPaint::none()
         } else {
@@ -1446,7 +1457,7 @@ impl Element for InputElement {
             base_run,
             selected_range,
             marked_range,
-            theme.inverse.opacity(0.18),
+            theme.selection,
             if content_is_empty {
                 &[]
             } else {
@@ -1486,7 +1497,7 @@ impl Element for InputElement {
             window,
             cx,
         );
-        let theme = UiColors::current(cx);
+        let theme = Theme::current(cx);
         let layout = layout_state.text.layout().clone();
         let (cursor_position, cursor, follow) = {
             let input = self.input.read(cx);
@@ -1519,7 +1530,7 @@ impl Element for InputElement {
                 .map(|cursor_position| {
                     fill(
                         Bounds::new(cursor_position, size(px(1.5), layout.line_height())),
-                        theme.text,
+                        theme.accent,
                     )
                 });
             let follow = input.auto_height.then(|| {
@@ -1601,7 +1612,7 @@ impl Element for InputElement {
 
 impl Render for TextInput {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = UiColors::current(cx);
+        let theme = Theme::current(cx);
         let input = cx.entity();
         let context_menu_input = input.clone();
         let scroll_handle = self.scroll_handle.clone();

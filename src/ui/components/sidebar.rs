@@ -1,12 +1,12 @@
 use crate::ui::squircle::SquircleExt;
 use gpui::{
     AnyElement, App, BoxShadow, Context, Div, ElementId, FocusHandle, Hsla, Interactivity,
-    IntoElement, RenderOnce, Stateful, StyleRefinement, Window, black, div, prelude::*, px, white,
+    IntoElement, RenderOnce, Stateful, StyleRefinement, Window, div, prelude::*, px,
 };
 
 use super::control::with_defaults;
 use crate::ui::primitives::activation::{ActivationHandler, activation_listener, with_activation};
-use crate::ui::{ActivationExt, IconSize, Palette, StyledTypography, TextStyle, UiColors};
+use crate::ui::{ActivationExt, IconSize, StyledTypography, TextStyle, Theme};
 use crate::ui::{
     SfSymbolWeight, sf_icon,
     squircle::{SquircleStyled, squircle},
@@ -44,7 +44,7 @@ pub struct SidebarItemProps {
     pub disclosure: SidebarDisclosure,
     pub icon_size: IconSize,
     pub icon_weight: SfSymbolWeight,
-    pub icon_tile: Option<Hsla>,
+    pub icon_tile: bool,
 }
 
 #[derive(IntoElement)]
@@ -82,8 +82,8 @@ impl SidebarItem {
         self
     }
 
-    pub fn icon_tile(mut self, color: Hsla) -> Self {
-        self.props.icon_tile = Some(color);
+    pub fn icon_tile(mut self) -> Self {
+        self.props.icon_tile = true;
         self
     }
 
@@ -124,7 +124,7 @@ impl RenderOnce for SidebarItem {
                 self.icon,
                 self.content,
                 self.props,
-                &UiColors::current(cx),
+                &Theme::current(cx),
             )
         })
         .tab_index(0)
@@ -144,7 +144,7 @@ pub fn sidebar_item(
     icon: &'static str,
     content: impl IntoElement,
     props: SidebarItemProps,
-    theme: &UiColors,
+    theme: &Theme,
 ) -> Stateful<crate::ui::squircle::SquircleElement<Div>> {
     build_sidebar_item(div().squircle().id(id), icon, content, props, theme)
 }
@@ -154,27 +154,37 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
     icon: &'static str,
     content: impl IntoElement,
     props: SidebarItemProps,
-    theme: &UiColors,
+    theme: &Theme,
 ) -> E {
-    let tiled_selection = props.selected && props.icon_tile.is_some();
-    let icon = if let Some(color) = props.icon_tile {
+    let tiled_selection = props.selected && props.icon_tile;
+    let text_color = if tiled_selection {
+        theme.menu_selection.foreground
+    } else {
+        theme.text
+    };
+    let icon_color = if tiled_selection {
+        theme.menu_selection.foreground
+    } else {
+        theme.accent
+    };
+    let icon = if props.icon_tile {
         div()
             .squircle()
             .size(px(20.0))
             .relative()
             .left(px(-6.0))
             .rounded(px(5.0))
-            .bg(color)
+            .bg(text_color.opacity(0.10))
             .shadow(vec![
-                BoxShadow::new(px(0.0), px(1.0), black().opacity(0.15)).blur_radius(px(1.0)),
+                BoxShadow::new(px(0.0), px(1.0), theme.shadow.opacity(0.15)).blur_radius(px(1.0)),
             ])
             .flex()
             .items_center()
             .justify_center()
-            .child(sf_icon(icon, 13.0, white()).weight(SfSymbolWeight::Semibold))
+            .child(sf_icon(icon, 13.0, icon_color).weight(SfSymbolWeight::Semibold))
             .into_any_element()
     } else {
-        sf_icon(icon, props.icon_size.font_size(), theme.accent)
+        sf_icon(icon, props.icon_size.font_size(), icon_color)
             .weight(props.icon_weight)
             .into_any_element()
     };
@@ -233,26 +243,26 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
         .items_center()
         .gap(px(4.0))
         .cursor_default()
-        .text_color(if tiled_selection { white() } else { theme.text })
+        .text_color(text_color)
         .text_style(if props.selected {
             TextStyle::BODY.bold()
         } else {
             TextStyle::BODY
         })
         .when(tiled_selection, |item| {
-            item.bg(Palette::light().colors.blue_deep)
+            item.bg(theme.menu_selection.background)
         })
         .when(props.selected && !tiled_selection, |item| {
             item.child(
                 squircle()
                     .rounded(px(7.5))
-                    .bg(theme.row_selection)
+                    .bg(theme.selection_neutral)
                     .absolute_expand(),
             )
         })
         .focus_visible(|style| {
             style.shadow(vec![sidebar_focus_ring(if tiled_selection {
-                white()
+                theme.menu_selection.foreground
             } else {
                 theme.accent
             })])
@@ -263,7 +273,7 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
 
 pub fn sidebar_section_header(
     content: impl IntoElement,
-    theme: &UiColors,
+    theme: &Theme,
 ) -> crate::ui::squircle::SquircleElement<Div> {
     div()
         .w_full()

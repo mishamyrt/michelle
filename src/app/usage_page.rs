@@ -314,9 +314,9 @@ impl Michelle {
             .circular()
             .size(px(38.0))
             .rounded_full()
-            .bg(theme.toolbar_button_bg)
+            .bg(theme.control_fill)
             .border(px(0.5))
-            .border_color(theme.toolbar_button_border)
+            .border_color(theme.control_border)
             .track_focus(&focus)
             .tooltip(label)
             .loading(pending)
@@ -334,10 +334,11 @@ impl Michelle {
         )
     }
 
-    /// The provider rows also identify the series in the chart above them.
+    /// The progress fills also identify the series in the chart above them.
     fn render_usage_providers(&self, history: &UsageHistory, theme: &Theme) -> Div {
         let metric = self.usage_ui.metric;
         let mut card = Surface::new();
+        let colors = usage_provider_colors(theme);
 
         let mut providers: Vec<_> = history.providers.iter().collect();
         if metric == UsageMetric::Tokens {
@@ -345,7 +346,7 @@ impl Michelle {
         }
         for (index, provider) in providers.into_iter().enumerate() {
             let kind = provider_kind(provider.provider);
-            let color = provider_color(theme, kind);
+            let color = colors[provider.provider.index()];
             let share = match metric {
                 UsageMetric::Cost => provider.cost_share,
                 UsageMetric::Tokens => provider.token_share,
@@ -373,7 +374,7 @@ impl Michelle {
                 .child(
                     FormRow::new(provider.provider.label())
                         .description(detail)
-                        .leading(provider_mark(kind, 14.0, color))
+                        .leading(provider_mark(kind, 14.0, theme.text))
                         .px(px(12.0))
                         .gap(px(10.0))
                         .control(
@@ -584,15 +585,12 @@ impl Michelle {
 
         let hover = self.usage_ui.chart_hover.filter(|index| *index < day_count);
         let hover_day = hover.map(|index| (index, days[index], series[index]));
-        let colors = [
-            provider_color(theme, ProviderKind::Claude),
-            provider_color(theme, ProviderKind::Codex),
-        ];
+        let colors = usage_provider_colors(theme);
         let bounds_cell = self.usage_ui.chart_bounds.clone();
         let paint_series = series;
         let paint_ticks = ticks.clone();
         let grid_color = theme.border;
-        let hover_color = theme.text_ghost;
+        let hover_color = theme.text_faint;
         let plot_canvas = canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
@@ -1129,7 +1127,7 @@ impl Michelle {
                 models = count_noun(model_count, "model")
             ))))
             .child(div().min_w_0().truncate().child(SharedString::from(label)))
-            .child(icon("chevron.down", 8.0, theme.text_ghost));
+            .child(icon("chevron.down", 8.0, theme.text_faint));
 
         Some(dropdown_menu(
             trigger,
@@ -1217,7 +1215,7 @@ fn usage_chart_readout(
         .rounded(px(8.0))
         .border_1()
         .border_color(theme.border_strong)
-        .bg(theme.raised)
+        .bg(theme.background_raised)
         .shadow_md()
         .flex()
         .flex_col()
@@ -1241,7 +1239,7 @@ fn usage_chart_readout(
                 .flex()
                 .items_center()
                 .gap(px(10.0))
-                .child(provider_mark(kind, 11.0, provider_color(theme, kind)))
+                .child(provider_mark(kind, 11.0, theme.text_secondary))
                 .child(
                     div()
                         .flex_1()
@@ -1447,7 +1445,7 @@ fn usage_model_table(history: &UsageHistory, theme: &Theme) -> Div {
                         .flex()
                         .items_center()
                         .gap(px(7.0))
-                        .child(provider_mark(kind, 12.0, provider_color(theme, kind)))
+                        .child(provider_mark(kind, 12.0, theme.text))
                         .child(
                             div()
                                 .min_w_0()
@@ -1689,10 +1687,7 @@ fn rank_by_cost(history: &UsageHistory) -> bool {
 }
 
 fn usage_provider_colors(theme: &Theme) -> [Hsla; 2] {
-    [
-        provider_color(theme, ProviderKind::Claude),
-        provider_color(theme, ProviderKind::Codex),
-    ]
+    [theme.palette_color(3), theme.text]
 }
 
 /// The period total in the ranking unit.
@@ -1842,7 +1837,7 @@ fn usage_provider_values(theme: &Theme, by_provider: &[ProviderDay; 2], by_cost:
                 .flex()
                 .items_center()
                 .gap(px(5.0))
-                .child(provider_mark(kind, 11.0, provider_color(theme, kind)))
+                .child(provider_mark(kind, 11.0, theme.text_secondary))
                 .child(
                     div()
                         .text_size(sp(12.5))
@@ -1932,7 +1927,7 @@ fn usage_models_menu_items(top_models: Rc<Vec<(String, f64)>>, total_cost: f64) 
                                     .child(
                                         div()
                                             .text_size(sp(12.5))
-                                            .text_color(theme.text_ghost)
+                                            .text_color(theme.text_faint)
                                             .child(SharedString::from(format_percent(
                                                 *cost_usd / total_cost,
                                             ))),
@@ -2227,7 +2222,7 @@ fn usage_empty_month_row(theme: &Theme, first_day: NaiveDate, last: bool) -> Div
         .child(
             div()
                 .text_size(sp(12.5))
-                .text_color(theme.text_ghost)
+                .text_color(theme.text_faint)
                 .child(tr!("usage.no_activity")),
         )
 }

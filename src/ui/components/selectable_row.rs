@@ -7,7 +7,7 @@ use gpui::{
 use super::control::{ControlState, control_style_methods, with_defaults};
 use crate::ui::primitives::activation::{activation_listener, with_activation};
 use crate::ui::{
-    ActivationExt, IconSize, SfSymbol, StyledTypography, SymbolWeight, TextStyle, UiColors,
+    ActivationExt, IconSize, SfSymbol, StyledTypography, SymbolWeight, TextStyle, Theme,
 };
 
 #[derive(IntoElement)]
@@ -108,7 +108,7 @@ impl ActivationExt for SelectableRow {
 
 impl RenderOnce for SelectableRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         let base = with_defaults(self.base, |base| {
             base.w_full()
                 .h(px(26.0))
@@ -121,7 +121,7 @@ impl RenderOnce for SelectableRow {
                 .cursor_default()
                 .text_style(TextStyle::BODY)
                 .text_color(if self.state.disabled {
-                    colors.text_ghost
+                    colors.text_faint
                 } else {
                     colors.text
                 })

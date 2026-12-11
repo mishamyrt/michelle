@@ -5,7 +5,7 @@ mod providers;
 pub use activity::{activity_icon, activity_noun, localized_session_title, status_color};
 pub use project_selector::ProjectNameSelector;
 pub(in crate::app) use project_selector::project_label;
-pub use providers::{provider_color, provider_icon, provider_mark};
+pub use providers::{provider_icon, provider_mark};
 
 /// Collapse provider- or page-supplied text into a label that cannot contain
 /// hard line breaks. GPUI's `truncate()` prevents wrapping, but explicit

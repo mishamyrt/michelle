@@ -4,7 +4,7 @@ use gpui::Hsla;
 
 pub fn status_color(theme: &Theme, status: SessionStatus) -> Hsla {
     match status {
-        SessionStatus::Idle => theme.text_ghost,
+        SessionStatus::Idle => theme.text_faint,
         SessionStatus::Connecting | SessionStatus::Working => theme.text,
         SessionStatus::Background => theme.text_secondary,
         SessionStatus::Waiting => theme.warning,

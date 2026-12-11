@@ -2,7 +2,7 @@ use super::control::with_defaults;
 use crate::ui::primitives::activation::with_activation;
 use crate::ui::primitives::navigation::horizontal_navigation_target;
 use crate::ui::squircle::SquircleExt;
-use crate::ui::{ControlSize, StyledTypography, TextStyle, UiColors};
+use crate::ui::{ControlSize, StyledTypography, TextStyle, Theme};
 use gpui::{
     App, Context, Div, ElementId, FocusHandle, KeyDownEvent, RenderOnce, SharedString, Stateful,
     StyleRefinement, Window, div, prelude::*, px,
@@ -93,7 +93,7 @@ impl<T: Clone + PartialEq + 'static> Styled for SegmentedControl<T> {
 
 impl<T: Clone + PartialEq + 'static> RenderOnce for SegmentedControl<T> {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         let targets = Rc::new(
             self.options
                 .iter()

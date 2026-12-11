@@ -1,23 +1,31 @@
 use gpui::Hsla;
 
 use crate::syntax::TokenClass;
-use crate::ui::UiColors;
+use crate::ui::Theme;
 
 /// Shared paint colors for code in editable fields, diffs, and Markdown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SyntaxColors {
     pub(crate) is_dark: bool,
+    keyword: Hsla,
+    number: Hsla,
+    string: Hsla,
+    type_name: Hsla,
     comment: Hsla,
     meta: Hsla,
     added: Hsla,
     removed: Hsla,
 }
 
-impl From<UiColors> for SyntaxColors {
-    fn from(colors: UiColors) -> Self {
+impl From<&Theme> for SyntaxColors {
+    fn from(colors: &Theme) -> Self {
         Self {
             is_dark: colors.is_dark,
-            comment: colors.text_ghost,
+            keyword: colors.palette_color(5),
+            number: colors.syntax_number,
+            string: colors.syntax_string,
+            type_name: colors.palette_color(4),
+            comment: colors.text_tertiary,
             meta: colors.text_tertiary,
             added: colors.success,
             removed: colors.danger,
@@ -27,22 +35,15 @@ impl From<UiColors> for SyntaxColors {
 
 impl SyntaxColors {
     pub(crate) fn color(self, class: TokenClass) -> Hsla {
-        let dark = self.is_dark;
         match class {
-            TokenClass::Keyword => hue(dark, 0xC98BC0, 0x9A4B92),
-            TokenClass::Literal => hue(dark, 0xD9A05B, 0x9A6019),
-            TokenClass::String => hue(dark, 0x94C08A, 0x3F7A36),
+            TokenClass::Keyword => self.keyword,
+            TokenClass::Literal | TokenClass::Number => self.number,
+            TokenClass::String => self.string,
             TokenClass::Comment => self.comment,
-            TokenClass::Number => hue(dark, 0xD9A05B, 0x9A6019),
-            TokenClass::Type => hue(dark, 0x8FB8D9, 0x2F6690),
-            TokenClass::Function => hue(dark, 0x8FB8D9, 0x2F6690),
+            TokenClass::Type | TokenClass::Function => self.type_name,
             TokenClass::Meta => self.meta,
             TokenClass::Added => self.added,
             TokenClass::Removed => self.removed,
         }
     }
-}
-
-fn hue(is_dark: bool, dark: u32, light: u32) -> Hsla {
-    gpui::rgb(if is_dark { dark } else { light }).into()
 }

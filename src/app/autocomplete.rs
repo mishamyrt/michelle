@@ -314,7 +314,7 @@ impl Michelle {
                             .squircle()
                             .border_1()
                             .border_color(theme.border_strong)
-                            .bg(theme.raised)
+                            .bg(theme.background_raised)
                             .shadow_lg()
                             .flex()
                             .flex_col()
@@ -397,7 +397,7 @@ impl Michelle {
                             div()
                                 .flex_none()
                                 .text_size(sp(12.5))
-                                .text_color(theme.text_ghost)
+                                .text_color(theme.text_faint)
                                 .child(hint),
                         )
                     })
@@ -471,7 +471,7 @@ impl Michelle {
                                 .child(matched_text(
                                     parent.to_owned(),
                                     highlight_byte_ranges(parent, &scored.positions, 0),
-                                    theme.text_ghost,
+                                    theme.text_faint,
                                     theme.accent,
                                     font,
                                 )),

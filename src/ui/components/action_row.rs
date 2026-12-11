@@ -1,7 +1,7 @@
 use crate::ui::squircle::SquircleExt;
 use gpui::{
     AnyElement, App, BoxShadow, Context, Div, ElementId, FocusHandle, RenderOnce, SharedString,
-    Stateful, StyleRefinement, Window, black, div, prelude::*, px, white,
+    Stateful, StyleRefinement, Window, div, prelude::*, px,
 };
 
 use super::{
@@ -9,7 +9,7 @@ use super::{
     control::{overlay_color, with_defaults},
 };
 use crate::ui::primitives::activation::{ActivationHandler, activation_listener, with_activation};
-use crate::ui::{ActivationExt, ControlSize, StyledTypography, TextStyle, UiColors, icon, motion};
+use crate::ui::{ActivationExt, ControlSize, StyledTypography, TextStyle, Theme, icon, motion};
 
 #[derive(IntoElement)]
 pub struct ActionRow {
@@ -87,7 +87,7 @@ impl Styled for ActionRow {
 
 impl RenderOnce for ActionRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         let primary = self.primary && !self.disabled;
         let tone = if self.role == ButtonRole::Destructive {
             colors.danger
@@ -95,7 +95,7 @@ impl RenderOnce for ActionRow {
             colors.accent
         };
         let background = if primary {
-            tone.blend(black().opacity(0.16))
+            tone
         } else if self.disabled {
             colors.overlay
         } else {
@@ -104,13 +104,17 @@ impl RenderOnce for ActionRow {
         let foreground = if self.disabled {
             colors.text_secondary
         } else if primary {
-            white()
+            if self.role == ButtonRole::Destructive {
+                colors.on_danger
+            } else {
+                colors.on_accent
+            }
         } else if self.role == ButtonRole::Destructive {
             colors.danger.blend(colors.text.opacity(0.28))
         } else {
             colors.text
         };
-        let ring = if primary { white() } else { colors.accent };
+        let ring = if primary { foreground } else { colors.accent };
         let base = with_defaults(self.base, |base| {
             base.h(ControlSize::Regular.height())
                 .w_full()

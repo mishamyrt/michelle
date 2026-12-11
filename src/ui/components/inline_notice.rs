@@ -1,6 +1,6 @@
 use super::{StatusTone, control::with_defaults};
 use crate::ui::squircle::SquircleExt;
-use crate::ui::{StyledTypography, TextStyle, UiColors};
+use crate::ui::{StyledTypography, TextStyle, Theme};
 use gpui::{AnyElement, App, Div, RenderOnce, StyleRefinement, Window, div, prelude::*, px};
 
 #[derive(IntoElement)]
@@ -44,7 +44,7 @@ impl Styled for InlineNotice {
 
 impl RenderOnce for InlineNotice {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         with_defaults(self.base, |base| {
             base.px(px(12.0))
                 .py(px(8.0))

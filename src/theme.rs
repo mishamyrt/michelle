@@ -1,13 +1,25 @@
+use std::{
+    fs, io,
+    path::Path,
+    sync::{Arc, LazyLock},
+};
+
+use anyhow::Context as _;
 use gpui::{App, Global, Window, WindowAppearance};
+use serde::Deserialize;
 
 mod colors;
+mod contrast;
+mod oklch;
+mod palette;
 mod terminal;
 
 pub use crate::ui::sp;
-pub use colors::Theme;
-use serde::Deserialize;
-use std::{fs, io, path::Path};
-pub(crate) use terminal::{TerminalColors, rgb_to_hsla, terminal_rgb};
+pub use colors::{SelectionColors, Theme};
+pub(crate) use contrast::{contrast_ratio, contrast_text};
+use palette::Palette;
+use terminal::TerminalPalette;
+pub(crate) use terminal::{TerminalColors, rgb_to_hsla};
 
 pub use michelle_client::theme::ThemePreference;
 
@@ -30,36 +42,77 @@ fn native_override(preference: ThemePreference) -> Option<bool> {
     }
 }
 
-/// One file supplies both complete color schemes. The filename is the stable
-/// settings key; changing the display name does not lose the selection.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// Resolved light and dark schemes. The filename is the stable settings key.
+#[derive(Debug)]
 pub struct ThemeDefinition {
-    #[serde(skip)]
     pub file: Option<String>,
     pub name: String,
     pub light: Theme,
     pub dark: Theme,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ThemeFile {
+    name: String,
+    light: Option<Palette>,
+    dark: Option<Palette>,
+}
+
+impl ThemeFile {
+    fn resolve(self, defaults: Option<&ThemeDefinition>) -> anyhow::Result<ThemeDefinition> {
+        let name = self.name.trim().to_owned();
+        anyhow::ensure!(!name.is_empty(), "theme name must not be empty");
+        anyhow::ensure!(
+            self.light.is_some() || self.dark.is_some(),
+            "theme must supply a color scheme"
+        );
+
+        let resolve_scheme = |palette: Option<Palette>, is_dark| match palette {
+            Some(palette) => palette.resolve(is_dark),
+            None => defaults
+                .map(|definition| {
+                    if is_dark {
+                        definition.dark
+                    } else {
+                        definition.light
+                    }
+                })
+                .context("built-in scheme is missing"),
+        };
+        Ok(ThemeDefinition {
+            file: None,
+            name,
+            light: resolve_scheme(self.light, false).context("invalid [light] scheme")?,
+            dark: resolve_scheme(self.dark, true).context("invalid [dark] scheme")?,
+        })
+    }
+}
+
+fn builtin() -> &'static ThemeDefinition {
+    static BUILTIN: LazyLock<ThemeDefinition> = LazyLock::new(|| {
+        let file: ThemeFile = toml::from_str(include_str!("../assets/themes/michelle.toml"))
+            .expect("valid bundled theme TOML");
+        file.resolve(None).expect("complete bundled theme")
+    });
+    &BUILTIN
+}
+
 impl Default for ThemeDefinition {
     fn default() -> Self {
+        let theme = builtin();
         Self {
             file: None,
-            name: "Michelle".into(),
-            light: Theme::light(),
-            dark: Theme::dark(),
+            name: theme.name.clone(),
+            light: theme.light,
+            dark: theme.dark,
         }
     }
 }
 
 impl ThemeDefinition {
     fn parse(source: &str) -> anyhow::Result<Self> {
-        let mut theme: Self = toml::from_str(source)?;
-        theme.name = theme.name.trim().to_owned();
-        anyhow::ensure!(!theme.name.is_empty(), "theme name must not be empty");
-        theme.dark.is_dark = true;
-        Ok(theme)
+        toml::from_str::<ThemeFile>(source)?.resolve(Some(builtin()))
     }
 
     pub(crate) fn resolve(
@@ -96,7 +149,7 @@ impl ThemeDefinition {
                     theme.file = Some(file.to_owned());
                     themes.push(theme);
                 }
-                Err(error) => eprintln!("could not load theme {}: {error}", path.display()),
+                Err(error) => eprintln!("could not load theme {}: {error:#}", path.display()),
             }
         }
         themes.sort_by(|left, right| left.name.cmp(&right.name).then(left.file.cmp(&right.file)));
@@ -119,21 +172,48 @@ pub fn load_themes() -> Vec<ThemeDefinition> {
     }
 }
 
-impl Global for Theme {}
+/// Shared by the parser threads, including terminals hidden behind other tabs.
+pub(crate) type TerminalTheme = Arc<arc_swap::ArcSwap<TerminalColors>>;
+
+struct ActiveTheme {
+    terminal: TerminalTheme,
+    theme: Theme,
+    generation: u64,
+}
+
+impl Global for ActiveTheme {}
 
 impl Theme {
     pub fn current(cx: &App) -> Self {
-        cx.try_global::<Self>().copied().unwrap_or_else(Self::dark)
+        cx.try_global::<ActiveTheme>()
+            .map_or_else(Self::dark, |active| active.theme)
+    }
+
+    pub(crate) fn terminal(cx: &App) -> TerminalTheme {
+        cx.global::<ActiveTheme>().terminal.clone()
     }
 
     pub fn generation(cx: &App) -> u64 {
-        crate::ui::appearance::generation(cx)
+        cx.try_global::<ActiveTheme>()
+            .map_or(0, |active| active.generation)
     }
 }
 
-fn set_theme(theme: Theme, cx: &mut App) {
-    crate::ui::appearance::set_colors(crate::ui::UiColors::from(theme), cx);
-    cx.set_global(theme);
+pub(crate) fn set_theme(theme: Theme, cx: &mut App) {
+    let generation = Theme::generation(cx).wrapping_add(1);
+    let colors = TerminalColors::new(theme);
+    if cx.has_global::<ActiveTheme>() {
+        let active = cx.global_mut::<ActiveTheme>();
+        active.theme = theme;
+        active.generation = generation;
+        active.terminal.store(Arc::new(colors));
+    } else {
+        cx.set_global(ActiveTheme {
+            theme,
+            generation,
+            terminal: Arc::new(arc_swap::ArcSwap::from_pointee(colors)),
+        });
+    }
 }
 
 /// Resolve and publish the startup theme, before any window exists.
@@ -186,50 +266,35 @@ pub fn apply_theme_preference(
 
 fn apply_window_theme(window: &mut Window, appearance: Option<bool>, theme: Theme) {
     crate::platform::set_window_appearance(window, appearance);
-    crate::platform::configure_sidebar_material(window, theme.is_dark, theme.sidebar);
+    crate::platform::configure_sidebar_material(window, theme.is_dark, theme.material_tint);
     window.refresh();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::syntax::TokenClass;
     use gpui::rgb;
 
     const EXAMPLE: &str = include_str!("../docs/themes/example.toml");
 
     #[gpui::test]
-    fn custom_themes_publish_app_and_control_colors_together(cx: &mut gpui::TestAppContext) {
+    fn applying_a_theme_updates_the_active_colors_and_generation(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {
             assert_eq!(Theme::current(cx), Theme::dark());
+            assert_eq!(Theme::generation(cx), 0);
             let definition = ThemeDefinition::parse(EXAMPLE).unwrap();
-            let mut theme = definition.light;
-            theme.text_secondary = rgb(0x112233).into();
-            theme.sidebar_item_background = rgb(0x223344).into();
-            theme.toolbar_button_bg = rgb(0x334455).into();
-            theme.toolbar_button_border = rgb(0x445566).into();
-            theme.composer = rgb(0x556677).into();
-            theme.success = rgb(0x126634).into();
-            theme.warning = rgb(0x986412).into();
 
-            set_theme(theme, cx);
+            set_theme(definition.light, cx);
+            assert_eq!(Theme::current(cx), definition.light);
             let generation = Theme::generation(cx);
-            let colors = crate::ui::colors(cx);
-            assert_eq!(Theme::current(cx), theme);
-            assert_eq!(colors, crate::ui::UiColors::from(theme));
-            assert_eq!(colors.text_secondary, theme.text_secondary);
-            assert_eq!(colors.row_selection, theme.sidebar_item_background);
-            assert_eq!(colors.control_fill, theme.toolbar_button_bg);
-            assert_eq!(colors.control_border, theme.toolbar_button_border);
-            assert_eq!(colors.success, theme.success);
-            assert_eq!(colors.warning, theme.warning);
+            assert_eq!(generation, 1);
 
+            let terminal = Theme::terminal(cx);
             set_theme(definition.dark, cx);
+            assert_eq!(terminal.load().background, definition.dark.background);
             assert_eq!(Theme::current(cx), definition.dark);
-            assert_eq!(
-                crate::ui::colors(cx),
-                crate::ui::UiColors::from(definition.dark)
-            );
-            assert_ne!(Theme::generation(cx), generation);
+            assert_eq!(Theme::generation(cx), generation + 1);
         });
     }
 
@@ -239,9 +304,48 @@ mod tests {
         assert_eq!(theme.name, "Example");
         assert!(!theme.light.is_dark);
         assert!(theme.dark.is_dark);
-        assert_eq!(theme.light.canvas, rgb(0xF6F5F6).into());
-        assert_eq!(theme.dark.canvas, rgb(0x1A1A1A).into());
-        assert!((theme.dark.sidebar.a - 235.0 / 255.0).abs() < f32::EPSILON);
+        assert_eq!(theme.light.background, rgb(0xF6F5F6).into());
+        assert_eq!(theme.dark.background, rgb(0x0D1117).into());
+        assert_eq!(
+            TerminalColors::new(theme.dark).background,
+            theme.dark.background
+        );
+        assert_eq!(theme.dark.text, rgb(0xE6EDF3).into());
+        assert_eq!(theme.dark.accent, rgb(0x2F81F7).into());
+        let terminal = TerminalColors::new(theme.dark);
+        assert_eq!(terminal.palette.cursor_text, rgb(0xEFF8FF).into());
+        assert_eq!(terminal.selection.background, theme.dark.text);
+        assert_eq!(terminal.selection.foreground, theme.dark.background);
+        assert_eq!(rgb_to_hsla(terminal.rgb(1)), rgb(0xFF7B72).into());
+        for (scheme, offset) in [(theme.light, 0), (theme.dark, 8)] {
+            let terminal = TerminalColors::new(scheme);
+            assert_eq!(scheme.accent, terminal.palette.cursor);
+            assert_eq!(scheme.menu_selection.foreground, gpui::white());
+            assert!(
+                contrast_ratio(
+                    scheme.menu_selection.background,
+                    scheme.menu_selection.foreground
+                ) >= 4.5
+            );
+            assert_eq!(scheme.selection, terminal.selection);
+            assert_eq!(scheme.selection.background.a, 1.0);
+            assert_eq!(scheme.selection.foreground.a, 1.0);
+            let palette_color = |slot| rgb_to_hsla(terminal.rgb(slot + offset));
+            for slot in 0..8 {
+                assert_eq!(scheme.palette_color(slot), palette_color(slot));
+            }
+            assert_eq!(
+                [scheme.danger, scheme.success, scheme.warning, scheme.info],
+                [1, 2, 3, 4].map(palette_color),
+            );
+            let syntax = crate::ui::syntax::SyntaxColors::from(&scheme);
+            assert_eq!(syntax.color(TokenClass::Keyword), palette_color(5));
+            assert_eq!(syntax.color(TokenClass::Type), palette_color(4));
+            assert_eq!(syntax.color(TokenClass::Number), scheme.syntax_number);
+            let markdown = crate::md::render::Palette::from_theme(&scheme);
+            assert_eq!(markdown.search_match, palette_color(3).opacity(0.20));
+            assert_eq!(markdown.active_search_match, palette_color(3).opacity(0.48));
+        }
         for appearance in [
             WindowAppearance::Light,
             WindowAppearance::Dark,
@@ -260,17 +364,50 @@ mod tests {
     }
 
     #[test]
+    fn built_in_literals_have_readable_contrast_without_changing_ansi() {
+        let theme = Theme::light();
+        let code_background = theme.background.blend(theme.fill_subtle);
+        let syntax = crate::ui::syntax::SyntaxColors::from(&theme);
+        for class in [TokenClass::String, TokenClass::Number, TokenClass::Literal] {
+            let color = syntax.color(class);
+            assert!(contrast_ratio(theme.background, color) >= 4.5);
+            assert!(contrast_ratio(code_background, color) >= 4.5);
+        }
+        assert_eq!(
+            rgb_to_hsla(TerminalColors::new(theme).rgb(3)),
+            rgb(0xA66B20).into()
+        );
+        assert_eq!(
+            rgb_to_hsla(TerminalColors::new(theme).rgb(2)),
+            rgb(0x2F8F52).into()
+        );
+    }
+
+    #[test]
+    fn one_scheme_uses_the_built_in_palette_for_the_other() {
+        let (light, dark) = EXAMPLE.split_once("[dark]").unwrap();
+        let light_only = ThemeDefinition::parse(light).unwrap();
+        let dark_only = ThemeDefinition::parse(&format!("name = 'Dark'\n[dark]{dark}")).unwrap();
+        let example = ThemeDefinition::parse(EXAMPLE).unwrap();
+        assert_eq!(light_only.light, example.light);
+        assert_eq!(light_only.dark, Theme::dark());
+        assert_eq!(dark_only.light, Theme::light());
+        assert_eq!(dark_only.dark, example.dark);
+    }
+
+    #[test]
     fn incomplete_or_invalid_themes_are_rejected() {
-        assert!(ThemeDefinition::parse(EXAMPLE.split("[dark]").next().unwrap()).is_err());
         for source in [
-            EXAMPLE.replacen("text = \"#242424\"\n", "", 1),
-            EXAMPLE.replacen("text = \"#E2E2E2\"\n", "", 1),
-            EXAMPLE.replace("#0091FF", "#GGGGGG"),
+            "name = 'Empty'".to_owned(),
+            EXAMPLE.replacen("foreground = \"#242424\"\n", "", 1),
+            EXAMPLE.replace("#2F81F7", "#GGGGGG"),
+            EXAMPLE.replace("#2F81F7", "#2F81F780"),
+            EXAMPLE.replace(", \"#FFFFFF\"", ""),
             EXAMPLE.replace("name = \"Example\"", "name = \" \""),
-            EXAMPLE.replace("[dark]", "[dark]\nunknown_color = \"#FFFFFF\""),
+            EXAMPLE.replace("[dark]", "[dark]\ncanvas = \"#FFFFFF\""),
             EXAMPLE.replace("[light]", "[light]\nis_dark = true"),
         ] {
-            assert!(ThemeDefinition::parse(&source).is_err());
+            assert!(ThemeDefinition::parse(&source).is_err(), "{source}");
         }
     }
 

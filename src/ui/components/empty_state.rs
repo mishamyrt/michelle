@@ -3,7 +3,7 @@ use gpui::{
 };
 
 use super::{Label, control::with_defaults};
-use crate::ui::{TextStyle, UiColors};
+use crate::ui::{TextStyle, Theme};
 
 #[derive(IntoElement)]
 pub struct EmptyState {
@@ -49,7 +49,7 @@ impl Styled for EmptyState {
 }
 impl RenderOnce for EmptyState {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         with_defaults(self.base, |base| {
             base.size_full()
                 .flex()

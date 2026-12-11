@@ -127,12 +127,12 @@ impl Michelle {
             .items_center()
             .justify_center()
             .cursor_default()
-            .bg(gpui::hsla(0.0, 0.0, 0.0, 0.48))
+            .bg(theme.shadow.opacity(0.72))
             .focus_visible(|style| style.border_1().border_color(theme.accent))
-            .hover(|style| style.bg(gpui::hsla(0.0, 0.0, 0.0, 0.66)))
+            .hover(|style| style.bg(theme.shadow.opacity(0.85)))
             .active(|style| style.opacity(0.8))
             .tooltip(Tooltip::text(tr!("attachments.close_preview")))
-            .child(icon("xmark", 13.0, gpui::white()))
+            .child(icon("xmark", 13.0, theme.highlight))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.close_image_preview(window, cx);
                 cx.stop_propagation();
@@ -144,7 +144,7 @@ impl Michelle {
                 }
             }));
 
-        let unavailable_color = gpui::white().opacity(0.78);
+        let unavailable_color = theme.highlight.opacity(0.78);
         let image = div()
             .size_full()
             .min_h_0()
@@ -184,9 +184,9 @@ impl Michelle {
                     .px(px(11.0))
                     .py(px(5.0))
                     .rounded_full()
-                    .bg(gpui::hsla(0.0, 0.0, 0.0, 0.48))
+                    .bg(theme.shadow.opacity(0.72))
                     .text_size(sp(12.5))
-                    .text_color(gpui::white().opacity(0.9))
+                    .text_color(theme.highlight.opacity(0.9))
                     .truncate()
                     .child(name),
             )
@@ -206,7 +206,7 @@ impl Michelle {
             }))
             .tab_group()
             .tab_stop(false)
-            .bg(gpui::hsla(0.0, 0.0, 0.0, 0.82))
+            .bg(theme.shadow.opacity(0.82))
             .p(px(36.0))
             .flex()
             .items_center()

@@ -1017,7 +1017,7 @@ impl Michelle {
                 .overflow_hidden()
                 .border_b_1()
                 .border_color(theme.border)
-                .bg(theme.surface)
+                .bg(theme.background)
                 .font_family(".SystemUIFont")
                 .cursor_default()
                 .flex()
@@ -1064,7 +1064,7 @@ impl Michelle {
                             if writable {
                                 theme.text_tertiary
                             } else {
-                                theme.text_ghost
+                                theme.text_faint
                             },
                         )),
                 )
@@ -1112,7 +1112,7 @@ impl Michelle {
             } else {
                 theme.border_strong
             })
-            .bg(theme.inset)
+            .bg(theme.background_inset)
             .flex()
             .items_center()
             .gap(px(2.0))
@@ -1199,7 +1199,7 @@ fn find_bar_button(
             if enabled {
                 theme.text_secondary
             } else {
-                theme.text_ghost
+                theme.text_faint
             },
         ))
         .tooltip(move |window, cx| Tooltip::new(tooltip_label.clone()).build(window, cx))

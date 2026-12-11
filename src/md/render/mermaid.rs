@@ -17,6 +17,7 @@ use merman::{OperationControl, SvgEnvironment, SvgRequest};
 use quick_xml::{Reader, events::Event};
 
 use super::Palette;
+use crate::syntax::TokenClass;
 
 const MAX_SOURCE_BYTES: usize = 64 * 1024;
 const MAX_ENTRIES: usize = 64;
@@ -60,6 +61,9 @@ struct Key {
     dark: bool,
     text: u32,
     background: u32,
+    inset: u32,
+    accents: [u32; 4],
+    chart_colors: [u32; 12],
     scale: u32,
 }
 
@@ -75,7 +79,16 @@ impl Key {
             source,
             dark: palette.syntax.is_dark,
             text: rgba(palette.text),
-            background: rgba(palette.inset),
+            background: rgba(palette.background),
+            inset: rgba(palette.background.blend(palette.inset)),
+            accents: [
+                palette.accent,
+                palette.syntax.color(TokenClass::String),
+                palette.syntax.color(TokenClass::Number),
+                palette.syntax.color(TokenClass::Keyword),
+            ]
+            .map(rgba),
+            chart_colors: palette.chart_colors,
             scale: scale.clamp(1.0, 3.0).to_bits(),
         }
     }
@@ -253,19 +266,46 @@ fn render(key: &Key, renderer: &SvgRenderer) -> anyhow::Result<Rendered> {
         key.source.len() <= MAX_SOURCE_BYTES && !key.source.trim().is_empty(),
         "Mermaid source limit"
     );
-    let text = format!("#{:08x}", key.text);
-    let background = format!("#{:08x}", key.background);
+    let hex = |color: u32| format!("#{color:08x}");
+    let text = hex(key.text);
+    let background = hex(key.background);
+    let inset = hex(key.inset);
+    let accents = key.accents.map(hex);
+    let chart_colors = key.chart_colors.map(hex);
+    let mut variables = serde_json::json!({
+        "darkMode": key.dark,
+        "background": inset,
+        "textColor": text,
+        "titleColor": text,
+        "primaryColor": inset,
+        "primaryTextColor": text,
+        "primaryBorderColor": accents[0],
+        "secondaryColor": background,
+        "secondaryTextColor": text,
+        "secondaryBorderColor": accents[1],
+        "tertiaryColor": background,
+        "tertiaryTextColor": text,
+        "tertiaryBorderColor": accents[3],
+        "lineColor": text,
+        "edgeLabelBackground": inset,
+        "noteBkgColor": background,
+        "noteTextColor": text,
+        "noteBorderColor": accents[2],
+        "xyChart": { "plotColorPalette": chart_colors.join(",") },
+    });
+    for (index, color) in chart_colors.iter().enumerate() {
+        variables[format!("cScale{index}")] = color.as_str().into();
+        variables[format!("pie{}", index + 1)] = color.as_str().into();
+        if index < 8 {
+            variables[format!("git{index}")] = color.as_str().into();
+        }
+    }
     let site_config = merman::MermaidConfig::from_value(serde_json::json!({
-        "theme": if key.dark { "dark" } else { "default" },
+        "theme": "base",
         "layout": "dagre",
         "securityLevel": "strict",
         "fontFamily": "Arial, sans-serif",
-        "themeVariables": {
-            "background": background,
-            "textColor": text,
-            "titleColor": text,
-            "edgeLabelBackground": background,
-        },
+        "themeVariables": variables,
     }));
     let output = Renderer::builder()
         .with_site_config(site_config)
@@ -348,6 +388,14 @@ mod tests {
     fn key(source: &str, dark: bool) -> Key {
         let theme = if dark { Theme::dark() } else { Theme::light() };
         Key::new(source.to_owned().into(), &Palette::from_theme(&theme), 2.0)
+    }
+
+    #[test]
+    fn chart_colors_use_both_ansi_bands_before_repeating() {
+        for dark in [false, true] {
+            let key = key("pie\n  \"A\": 1", dark);
+            assert_eq!(HashSet::from(key.chart_colors).len(), 12);
+        }
     }
 
     #[test]

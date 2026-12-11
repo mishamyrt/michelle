@@ -1,27 +1,36 @@
 # Themes
 
-Michelle includes a built-in theme named **Michelle**. **Color Scheme** chooses
-System, Light, or Dark independently of the theme. System follows macOS appearance.
+Michelle includes a [built-in theme](../assets/themes/michelle.toml).
+**Color Scheme** chooses System, Light, or Dark. System follows macOS appearance.
 
-Put user themes in `~/Library/Application Support/Michelle/themes/`. Michelle
-creates this directory and loads its TOML files once at startup, on a background
-worker. Restart after adding or editing a file. The Theme selector appears in
-Appearance settings only when at least one valid user theme is available.
+Copy the [example TOML](themes/example.toml) into
+`~/Library/Application Support/Michelle/themes/`, edit its `name` and colors,
+and restart Michelle. Select it under **Settings → Appearance → Theme**.
+Michelle loads themes once at startup. The filename identifies the theme in
+settings, so changing its display name preserves the selection.
 
-Start with [the complete example](themes/example.toml), change `name`, and edit
-the colors in `[light]` and `[dark]`. Both sections and every color field are
-required. Colors use quoted `#RRGGBB` or `#RRGGBBAA` strings; the final byte is alpha.
-`is_dark` is determined by the section and must not be supplied.
+A file can include `[light]`, `[dark]`, or both. Michelle uses its built-in
+palette for a missing scheme. Every supplied palette needs these fields.
+Use opaque hex colors such as `"#0D1117"`.
 
-`sidebar` colors the native macOS sidebar tint, above its vibrancy material.
-`sidebar_drag_background` is the solid surface used while resizing the sidebar.
+| Field | Role |
+| --- | --- |
+| `background` | Terminal background and base for app surfaces |
+| `foreground` | Terminal and UI text, plus the base for secondary text and borders |
+| `cursor-color` | Terminal cursor and UI accent |
+| `cursor-text` | Text under the terminal cursor |
+| `selection-background` | Background for selected text in the app and terminal |
+| `selection-foreground` | Foreground for selected text in the app and terminal |
+| `ansi` | Exactly 16 entries in ANSI order, indices 0–7 followed by 8–15 |
 
-The terminal uses Myrt Code Theme's Ghostty colors, with the dark palette softened
-for Michelle's neutral dark-gray surface. This includes ANSI text, the default
-foreground, cursor, and selection. `terminal` sets its screen background; the
-built-in theme uses white in light mode and `#181818` in dark.
+Highlighted menu and picker rows use white text. Michelle darkens the accent
+in OKLCH only when needed for 4.5:1 contrast, preserving its hue and reducing
+chroma only to stay within sRGB. The terminal cursor keeps its original color.
 
-Invalid files are skipped and their errors are logged. Michelle remains available
-even if the directory cannot be read. If a selected theme disappears or becomes
-invalid, the app uses Michelle with the selected color scheme. Selection is stored
-by filename, so changing a theme's display name preserves it.
+Each ANSI group uses this order: black, red, green, yellow, blue, magenta,
+cyan, white. Michelle derives status colors, syntax highlighting, and other UI
+roles from the palette. Copy the colors from a Ghostty theme into this TOML
+format and place each `palette = index=color` entry at the matching `ansi` index.
+
+Michelle skips invalid files and logs their errors. If the selected file is missing or invalid,
+Michelle uses the built-in theme with the selected color scheme.

@@ -1,6 +1,6 @@
 use super::control::with_defaults;
 use crate::ui::squircle::SquircleExt;
-use crate::ui::{UiColors, motion};
+use crate::ui::{Theme, motion};
 use gpui::{App, Div, RenderOnce, StyleRefinement, Window, div, prelude::*, pulsating_between, px};
 use std::time::Duration;
 
@@ -44,7 +44,7 @@ impl RenderOnce for Skeleton {
                 .w_full()
                 .flex_none()
                 .rounded(px(4.5))
-                .bg(UiColors::current(cx).overlay_strong)
+                .bg(Theme::current(cx).overlay_strong)
         })
         .squircle()
     }

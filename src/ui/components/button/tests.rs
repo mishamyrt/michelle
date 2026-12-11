@@ -35,7 +35,7 @@ fn destructive_role_preserves_colors_and_builder_order() {
         .role(ButtonRole::Destructive);
     assert_eq!(before.size, ControlSize::Small);
     assert_eq!(before.size, after.size);
-    for palette in [UiColors::light(), UiColors::dark()] {
+    for palette in [Theme::light(), Theme::dark()] {
         let expected = (palette.danger_soft, palette.danger, palette.danger_soft);
         assert_eq!(
             button_colors(before.appearance, before.role, palette),
@@ -52,7 +52,7 @@ fn destructive_role_preserves_colors_and_builder_order() {
         );
         assert_eq!(
             button_colors(ButtonStyle::Primary, ButtonRole::Destructive, palette),
-            (palette.danger, rgb(0xFFFFFF).into(), palette.danger)
+            (palette.danger, palette.on_danger, palette.danger)
         );
     }
 }

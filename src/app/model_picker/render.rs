@@ -37,11 +37,7 @@ impl Michelle {
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .child(provider_mark(
-                    provider,
-                    10.5,
-                    provider_color(&theme, provider).opacity(0.9),
-                ))
+                .child(provider_mark(provider, 10.5, theme.text_secondary))
                 .child(
                     div()
                         .max_w(px(210.0))
@@ -139,10 +135,7 @@ impl Michelle {
                 .label(tr!("models.no_providers"))
         } else {
             MenuChip::new("composer-provider-model")
-                .icon(
-                    presentation::provider_icon(provider),
-                    provider_color(&theme, provider).opacity(0.9),
-                )
+                .icon(presentation::provider_icon(provider), theme.text_secondary)
                 .label(selected_model_name)
         };
 
@@ -169,7 +162,7 @@ impl Michelle {
                         .items_center()
                         .justify_center()
                         .text_style(TextStyle::CAPTION_2)
-                        .text_color(theme.text_ghost)
+                        .text_color(theme.text_faint)
                         .child(if searching {
                             tr!("models.none_found")
                         } else if discovering {
@@ -275,7 +268,7 @@ impl Michelle {
                     .child(
                         squircle()
                             .rounded(px(12.0))
-                            .bg(theme.raised)
+                            .bg(theme.background_raised)
                             .border(px(0.5))
                             .border_color(theme.border_strong)
                             .border_inside()
@@ -371,7 +364,7 @@ impl Michelle {
                                 vec![]
                             })
                             .border_color(theme.border_strong)
-                            .bg(theme.raised)
+                            .bg(theme.background_raised)
                             .flex()
                             .items_center()
                             .gap(px(8.0))
@@ -455,14 +448,14 @@ fn model_picker_row(
         .bg(gpui::transparent_black())
         .font_weight(FontWeight::MEDIUM)
         .text_color(if highlighted {
-            gpui::white()
+            theme.menu_selection.foreground
         } else {
             theme.text
         })
         .hover(|style| {
             style
                 .bg(gpui::transparent_black())
-                .text_color(gpui::white())
+                .text_color(theme.menu_selection.foreground)
         })
         .active(|style| style.opacity(1.0))
         .on_hover(move |hovered, _, cx| {
@@ -487,7 +480,7 @@ fn model_picker_row(
                 .child(
                     squircle()
                         .rounded(px(8.0))
-                        .bg(theme.accent)
+                        .bg(theme.menu_selection.background)
                         .absolute_expand(),
                 ),
         )
@@ -511,7 +504,12 @@ fn model_picker_row(
                         .opacity(0.0)
                         .group_hover(group, |style| style.opacity(1.0))
                 })
-                .focus_visible(|style| style.opacity(1.0).border_1().border_color(gpui::white()))
+                .focus_visible(|style| {
+                    style
+                        .opacity(1.0)
+                        .border_1()
+                        .border_color(theme.menu_selection.foreground)
+                })
                 .child(
                     SfSymbol::new(if favorite { "star.fill" } else { "star" })
                         .size(IconSize::Small),

@@ -401,14 +401,14 @@ impl Michelle {
                         .rounded_full()
                         .border_1()
                         .border_color(theme.border_strong)
-                        .bg(theme.composer)
+                        .bg(theme.background_raised_strong)
                         .shadow_xs()
                         .flex()
                         .items_center()
                         .justify_center()
                         .cursor_default()
                         .focus_visible(|style| style.border_color(theme.accent))
-                        .hover(|style| style.bg(theme.raised))
+                        .hover(|style| style.bg(theme.background_raised))
                         .active(|style| style.bg(theme.overlay_strong))
                         .child(icon("arrow.down", 16.0, theme.text))
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -503,7 +503,7 @@ impl Michelle {
             .child(scrollbar::edge_fade(
                 scrollbar_handle.clone(),
                 scrollbar::FadeEdge::Bottom,
-                Theme::current(cx).surface,
+                Theme::current(cx).background,
             ))
             .children(navigation_rail)
             .children(scroll_to_bottom)
@@ -699,7 +699,7 @@ impl Render for ConversationNavigationRail {
             self.turn_list_state.scroll_px_offset_for_scrollbar().y,
             self.turn_list_state.max_offset_for_scrollbar().y,
         );
-        let transparent_surface = theme.surface.opacity(0.0);
+        let transparent_surface = theme.background.opacity(0.0);
 
         let rail = div()
             .id("conversation-navigation-rail")
@@ -729,7 +729,7 @@ impl Render for ConversationNavigationRail {
                         .h(px(NAVIGATION_RAIL_FADE_HEIGHT))
                         .bg(linear_gradient(
                             180.0,
-                            linear_color_stop(theme.surface, 0.0),
+                            linear_color_stop(theme.background, 0.0),
                             linear_color_stop(transparent_surface, 1.0),
                         )),
                 )
@@ -745,7 +745,7 @@ impl Render for ConversationNavigationRail {
                         .bg(linear_gradient(
                             180.0,
                             linear_color_stop(transparent_surface, 0.0),
-                            linear_color_stop(theme.surface, 1.0),
+                            linear_color_stop(theme.background, 1.0),
                         )),
                 )
             });
@@ -773,7 +773,7 @@ impl Render for ConversationNavigationRail {
                 .squircle()
                 .border_1()
                 .border_color(theme.border_strong)
-                .bg(theme.raised)
+                .bg(theme.background_raised)
                 .shadow_lg()
                 .px(px(15.0))
                 .py(px(12.0))
@@ -841,13 +841,9 @@ impl ConversationNavigationRail {
         let prominent =
             active_turn_index == Some(turn_index) || emphasized_turn_index == Some(turn_index);
         let tick_color = if prominent {
-            if theme.is_dark {
-                rgb(0xFFFFFF).into()
-            } else {
-                theme.text
-            }
+            theme.text
         } else {
-            theme.text_ghost.opacity(NAVIGATION_RAIL_INACTIVE_OPACITY)
+            theme.text_faint.opacity(NAVIGATION_RAIL_INACTIVE_OPACITY)
         };
         let click_focus = focus_handle.clone();
         let animation_id = SharedString::from(format!(
@@ -1080,7 +1076,7 @@ impl Michelle {
         let focus = self.transcript_control_focus(id.clone(), cx);
         IconButton::new(
             SharedString::from(id),
-            icon("doc.badge.arrow.up", 14.0, theme.text_ghost),
+            icon("doc.badge.arrow.up", 14.0, theme.text_faint),
         )
         .track_focus(&focus)
         .size(px(20.0))
@@ -1310,7 +1306,7 @@ impl Michelle {
                         });
                     let mut palette = palette;
                     if message.role == MessageRole::User {
-                        palette.surface = theme.surface.blend(theme.message_bubble_background);
+                        palette.background = theme.background.blend(theme.fill_strong);
                     }
                     let animate_streaming = message.streaming && !cx.reduce_motion();
                     let mut ctx = self
@@ -1589,7 +1585,7 @@ impl Michelle {
             .squircle()
             .border(px(0.5))
             .border_color(theme.border)
-            .bg(theme.transcript_background)
+            .bg(theme.fill_subtle)
             .tab_index(0)
             .tab_group()
             .tab_stop(false)
@@ -1601,7 +1597,7 @@ impl Michelle {
                     .py(px(8.0))
                     .rounded_t(px(15.0))
                     .squircle()
-                    .bg(theme.transcript_header_background)
+                    .bg(theme.fill_soft)
                     .flex()
                     .items_center()
                     .gap(px(10.0))
@@ -1717,7 +1713,7 @@ impl Michelle {
                                 .min_w_0()
                                 .truncate()
                                 .font_weight(FontWeight::NORMAL)
-                                .text_color(theme.text_ghost)
+                                .text_color(theme.text_faint)
                                 .child(tr!(
                                     "transcript.showing_first_files",
                                     count = CHANGED_FILES_EXPANDED_LIMIT,
@@ -1987,7 +1983,7 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let activity_surface = theme.surface.blend(theme.transcript_header_background);
+        let activity_surface = theme.background.blend(theme.fill_soft);
         let mut items = div()
             .w_full()
             .min_w_0()
@@ -2093,7 +2089,7 @@ impl Michelle {
                 .squircle()
                 .border(px(0.5))
                 .border_color(theme.border)
-                .bg(theme.transcript_header_background)
+                .bg(theme.fill_soft)
                 .flex()
                 .flex_col()
                 .child(
@@ -2194,7 +2190,7 @@ impl Michelle {
                 // activity stream, so keep selectable markdown rather than
                 // presenting it as monospace tool output.
                 let mut palette = MarkdownPalette::from_theme(theme);
-                palette.surface = activity_surface;
+                palette.background = activity_surface;
                 palette.text = theme.text_secondary;
                 palette.secondary = theme.text_tertiary;
                 let ctx = self
@@ -2702,7 +2698,7 @@ fn activity_diff_break_row(label: Option<String>, theme: &Theme) -> AnyElement {
         // the code surface follows neither font setting.
         .text_size(px(12.5))
         .bg(theme.overlay)
-        .text_color(theme.text_ghost)
+        .text_color(theme.text_faint)
         .child(
             div()
                 .w(px(ACTIVITY_DIFF_GUTTER_WIDTH))
@@ -2821,7 +2817,7 @@ fn render_activity_image(
     // Daemon blobs use the bounded decoded-image cache. Only legacy inline data
     // URLs still pay a per-render base64 decode.
     let id = SharedString::from(format!("activity-image-{activity_id}-{image_index}"));
-    let surface = theme.surface.blend(theme.transcript_header_background);
+    let surface = theme.background.blend(theme.fill_soft);
     if let Some(image) = image {
         return squircle_image(image.image(), px(4.0), surface)
             .id(id)
@@ -2842,11 +2838,11 @@ fn render_activity_image(
             .mt(px(8.0))
             .rounded(px(4.0))
             .squircle()
-            .bg(theme.transcript_background)
+            .bg(theme.fill_subtle)
             .flex()
             .items_center()
             .justify_center()
-            .child(icon("photo", 18.0, theme.text_ghost))
+            .child(icon("photo", 18.0, theme.text_faint))
             .into_any_element();
     };
 

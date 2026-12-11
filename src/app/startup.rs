@@ -341,11 +341,6 @@ impl Michelle {
             let model_picker_empty_focus = cx.focus_handle();
             let model_picker_favorite_focus = cx.focus_handle();
             let task_switcher_focus = cx.focus_handle();
-            let thread_list_focus = cx.focus_handle();
-            cx.on_focus_in(&thread_list_focus, window, |_, _, cx| cx.notify())
-                .detach();
-            cx.on_focus_out(&thread_list_focus, window, |_, _, _, cx| cx.notify())
-                .detach();
             cx.on_focus_out(
                 &task_switcher_focus,
                 window,
@@ -824,7 +819,6 @@ impl Michelle {
                 sidebar_ui: sidebar::SidebarUi {
                     scope: sidebar::SidebarScope::Active,
                     thread_list: ListState::new(0, ListAlignment::Top, px(256.0)),
-                    thread_list_focus,
                     thread_scrollbar: ScrollbarState::new(),
                     thread_row_cache: RefCell::new(Vec::new()),
                     onboarding_add_project_focus,

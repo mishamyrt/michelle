@@ -10,7 +10,7 @@ use super::menu::{
     ContextMenuHandle, MenuAlign, MenuItem, MenuItems, native_dropdown_menu_with_enabled,
 };
 use crate::ui::squircle::SquircleExt;
-use crate::ui::{ControlSize, SfSymbolWeight, StyledTypography, TextStyle, UiColors, sf_icon};
+use crate::ui::{ControlSize, SfSymbolWeight, StyledTypography, TextStyle, Theme, sf_icon};
 
 /// A choice control backed by a native dropdown menu.
 #[derive(IntoElement)]
@@ -71,7 +71,7 @@ impl Styled for Picker {
 
 impl RenderOnce for Picker {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         let fill = colors.overlay_strong;
         let open = self.handle.is_open();
         let trigger = with_defaults(self.trigger, |trigger| {

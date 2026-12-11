@@ -3,7 +3,7 @@ use gpui::{
 };
 
 use super::{Label, control::with_defaults};
-use crate::ui::{TextStyle, UiColors, h_stack, v_stack};
+use crate::ui::{TextStyle, Theme, h_stack, v_stack};
 
 /// A wrapping label column and an independent control. The row has no action.
 #[derive(IntoElement)]
@@ -66,7 +66,7 @@ impl Styled for FormRow {
 
 impl RenderOnce for FormRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         let label = self.label_content.unwrap_or_else(|| {
             Label::new(self.label)
                 .text_style(TextStyle::BODY)

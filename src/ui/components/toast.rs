@@ -1,6 +1,6 @@
 use super::{control::with_defaults, surface::surface_defaults};
 use crate::ui::squircle::SquircleExt;
-use crate::ui::{StyledTypography, TextStyle, UiColors};
+use crate::ui::{StyledTypography, TextStyle, Theme};
 use gpui::{
     AnyElement, App, Div, ElementId, Interactivity, RenderOnce, Stateful, StyleRefinement, Window,
     div, prelude::*, px,
@@ -60,7 +60,7 @@ impl ParentElement for Toast {
 
 impl RenderOnce for Toast {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         with_defaults(self.base, |base| {
             surface_defaults(base, colors)
                 .w_auto()

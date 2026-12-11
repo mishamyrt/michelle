@@ -1,7 +1,7 @@
 use gpui::{App, Div, Pixels, RenderOnce, StyleRefinement, Window, div, prelude::*, px};
 
 use super::control::with_defaults;
-use crate::ui::UiColors;
+use crate::ui::Theme;
 
 #[derive(IntoElement)]
 pub struct Divider {
@@ -28,7 +28,7 @@ impl Styled for Divider {
 impl RenderOnce for Divider {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         with_defaults(self.base, |base| {
-            base.h(px(1.0)).flex_none().bg(UiColors::current(cx).border)
+            base.h(px(1.0)).flex_none().bg(Theme::current(cx).border)
         })
     }
 }

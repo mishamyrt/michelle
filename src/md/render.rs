@@ -41,7 +41,7 @@ use super::selection::{
 };
 use super::veil::{RowVeil, apply_veil};
 use crate::syntax::{self, Lang};
-use crate::theme::Theme;
+use crate::theme::{SelectionColors, Theme};
 use crate::ui::menu::{ContextMenuHandle, context_menu};
 use crate::ui::squircle::{SquircleExt, paint_fill as paint_squircle_fill, squircle_image};
 use crate::ui::tooltip::Tooltip;
@@ -204,7 +204,7 @@ fn heading_metrics(level: u8, metrics: &Metrics) -> (f32, f32, FontWeight) {
 /// Colors for markdown paint, resolved once per render from the theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
-    pub surface: Hsla,
+    pub background: Hsla,
     pub text: Hsla,
     pub secondary: Hsla,
     pub tertiary: Hsla,
@@ -215,48 +215,46 @@ pub struct Palette {
     pub overlay: Hsla,
     pub code_text: Hsla,
     pub code_wash: Hsla,
-    pub selection: Hsla,
+    pub selection: SelectionColors,
     pub search_match: Hsla,
     pub active_search_match: Hsla,
     pub accent: Hsla,
+    pub on_accent: Hsla,
     syntax: SyntaxColors,
+    chart_colors: [u32; 12],
 }
 
 impl Palette {
     pub fn from_theme(theme: &Theme) -> Self {
-        let search_yellow = gpui::hsla(
-            48.0 / 360.0,
-            0.95,
-            if theme.is_dark { 0.48 } else { 0.55 },
-            1.0,
-        );
-        let active_search_orange = gpui::hsla(
-            30.0 / 360.0,
-            1.0,
-            if theme.is_dark { 0.50 } else { 0.54 },
-            1.0,
-        );
+        let ansi = theme.terminal_palette.ansi;
+        let chart_indices = if theme.is_dark {
+            [9, 10, 11, 12, 13, 14, 1, 2, 3, 4, 5, 6]
+        } else {
+            [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14]
+        };
+        let search_match = theme.palette_color(3);
         Self {
-            surface: theme.surface,
+            background: theme.background,
             text: theme.text,
             secondary: theme.text_secondary,
             tertiary: theme.text_tertiary,
-            ghost: theme.text_ghost,
+            ghost: theme.text_faint,
             border: theme.border,
-            inset_header: theme.transcript_header_background,
-            inset: theme.transcript_background,
+            inset_header: theme.fill_soft,
+            inset: theme.fill_subtle,
             overlay: theme.overlay,
             code_text: theme.text,
-            code_wash: theme.code_wash,
+            code_wash: theme.fill_medium,
             selection: theme.selection,
-            search_match: search_yellow.opacity(if theme.is_dark { 0.18 } else { 0.20 }),
-            active_search_match: active_search_orange.opacity(if theme.is_dark {
-                0.78
-            } else {
-                0.70
-            }),
+            search_match: search_match.opacity(0.20),
+            active_search_match: search_match.opacity(0.48),
             accent: theme.accent,
-            syntax: crate::ui::UiColors::from(*theme).into(),
+            on_accent: theme.on_accent,
+            syntax: theme.into(),
+            chart_colors: chart_indices.map(|index| {
+                let color = ansi[index];
+                u32::from_be_bytes([color.r, color.g, color.b, 255])
+            }),
         }
     }
 }
@@ -707,6 +705,43 @@ impl<'a> Ctx<'a> {
 
 // ── The shared text primitive ──────────────────────────────────────────────
 
+fn recolor_selection(runs: Vec<TextRun>, range: &Range<usize>, foreground: Hsla) -> Vec<TextRun> {
+    let mut output = Vec::with_capacity(runs.len() + 2);
+    let mut start = 0;
+    for mut run in runs {
+        let end = start + run.len;
+        let selected_start = start.max(range.start);
+        let selected_end = end.min(range.end);
+        if selected_start < selected_end {
+            if start < selected_start {
+                output.push(TextRun {
+                    len: selected_start - start,
+                    ..run.clone()
+                });
+            }
+            let color = foreground.opacity(run.color.a);
+            let mut selected = TextRun {
+                len: selected_end - selected_start,
+                color,
+                ..run.clone()
+            };
+            if let Some(underline) = &mut selected.underline {
+                underline.color = Some(color);
+            }
+            if let Some(strikethrough) = &mut selected.strikethrough {
+                strikethrough.color = Some(color);
+            }
+            output.push(selected);
+            run.len = end - selected_end;
+        }
+        if run.len > 0 {
+            output.push(run);
+        }
+        start = end;
+    }
+    output
+}
+
 /// One selectable, decorated text element.
 ///
 /// The `canvas` underlay is an *earlier sibling* than the text, so GPUI paints
@@ -722,11 +757,17 @@ fn text_element_with_selection(
     search: Option<SearchHighlights>,
     link_handler: Option<LinkHandler>,
     code_wash: Hsla,
-    selection_wash: Hsla,
+    selection_colors: SelectionColors,
     search_match_wash: Hsla,
     active_search_match_wash: Hsla,
     block_break: bool,
 ) -> AnyElement {
+    let selected_range = selection.selection.borrow().wash_range(&key);
+    let runs = if let Some(range) = &selected_range {
+        recolor_selection(runs, range, selection_colors.foreground)
+    } else {
+        runs
+    };
     let styled = StyledText::new(flat.text.clone()).with_runs(runs);
     let layout = styled.layout().clone();
 
@@ -789,12 +830,12 @@ fn text_element_with_selection(
                     }
                 }
             }
-            if let Some(range) = selection.selection.borrow().wash_range(&key) {
-                for rect in range_rects(&layout, &range, 0.0, 0.0) {
+            if let Some(range) = &selected_range {
+                for rect in range_rects(&layout, range, 0.0, 0.0) {
                     window.paint_quad(quad(
                         rect,
                         px(0.0),
-                        selection_wash,
+                        selection_colors.background,
                         px(0.0),
                         gpui::transparent_black(),
                         BorderStyle::default(),
@@ -868,7 +909,7 @@ pub fn selectable_flat_text(
     key: TextKey,
     selection: TranscriptSelection,
     code_wash: Hsla,
-    selection_wash: Hsla,
+    selection_colors: SelectionColors,
     block_break: bool,
 ) -> AnyElement {
     text_element_with_selection(
@@ -879,7 +920,7 @@ pub fn selectable_flat_text(
         None,
         None,
         code_wash,
-        selection_wash,
+        selection_colors,
         gpui::transparent_black(),
         gpui::transparent_black(),
         block_break,
@@ -1531,7 +1572,11 @@ fn checkbox(checked: bool, ctx: &Ctx) -> AnyElement {
         .items_center()
         .justify_center()
         .when(checked, |element| {
-            element.child(crate::ui::icon("checkmark", box_size - 4.0, gpui::white()))
+            element.child(crate::ui::icon(
+                "checkmark",
+                box_size - 4.0,
+                ctx.palette.on_accent,
+            ))
         })
         .into_any_element()
 }
@@ -1545,8 +1590,8 @@ fn render_image(url: &str, alt: &str, ctx: &Ctx) -> AnyElement {
     let key = ctx.next_key();
     let id = SharedString::from(format!("image-{}-{}", key.row, key.index));
     let image = match decode_data_url(url) {
-        Some(decoded) => squircle_image(decoded, px(6.0), ctx.palette.surface),
-        None => squircle_image(url.to_owned(), px(6.0), ctx.palette.surface),
+        Some(decoded) => squircle_image(decoded, px(6.0), ctx.palette.background),
+        None => squircle_image(url.to_owned(), px(6.0), ctx.palette.background),
     }
     .object_fit(gpui::ObjectFit::ScaleDown)
     .id(id);
@@ -1993,6 +2038,27 @@ mod tests {
     use super::*;
     use crate::md::parser;
     use gpui::TestAppContext;
+
+    #[test]
+    fn selection_recolors_only_covered_bytes_and_preserves_veil_opacity() {
+        let flat = flatten_plain("aébc", SANS_FAMILY, FontWeight::NORMAL, palette().text);
+        let foreground = gpui::rgb(0x102030).into();
+        let runs = apply_veil(flat.runs, &[(3..5, 0.5)]);
+        let original = runs[0].color;
+        let selected = recolor_selection(runs, &(1..4), foreground);
+        assert_eq!(
+            selected
+                .iter()
+                .map(|run| (run.len, run.color))
+                .collect::<Vec<_>>(),
+            [
+                (1, original),
+                (2, foreground),
+                (1, foreground.opacity(0.5)),
+                (1, original.opacity(0.5)),
+            ],
+        );
+    }
     use std::sync::Arc;
 
     #[test]

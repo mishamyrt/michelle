@@ -248,7 +248,7 @@ impl Michelle {
         let theme = Theme::current(cx);
         let fps = self.shell_ui.fps_value;
         let dot = if fps == 0 {
-            theme.text_ghost
+            theme.text_faint
         } else if fps >= 55 {
             theme.success
         } else if fps >= 30 {
@@ -535,12 +535,12 @@ impl Michelle {
                     .child(tab_scroll_fade(
                         self.right_panel_ui.tabs_scroll_handle.clone(),
                         TabScrollFadeSide::Left,
-                        theme.surface,
+                        theme.background,
                     ))
                     .child(tab_scroll_fade(
                         self.right_panel_ui.tabs_scroll_handle.clone(),
                         TabScrollFadeSide::Right,
-                        theme.surface,
+                        theme.background,
                     )),
             );
 
@@ -822,7 +822,7 @@ impl Michelle {
         let open_label: SharedString = tr!("open_in.open", app = preferred_label).into();
         let choose_label: SharedString = tr!("open_in.choose").into();
         let primary_path = path.clone();
-        let primary = toolbar_button_segment("header-open-in", crate::ui::UiColors::from(theme))
+        let primary = toolbar_button_segment("header-open-in", theme)
             .track_focus(&focus)
             .tab_stop(true)
             .when(!is_native, |button| {
@@ -838,7 +838,7 @@ impl Michelle {
                 this.open_workspace_in_app(&primary_path, preferred_id, cx);
             });
 
-        let more = toolbar_button_segment("header-open-in-caret", crate::ui::UiColors::from(theme))
+        let more = toolbar_button_segment("header-open-in-caret", theme)
             .tab_stop(true)
             .when(handle.is_open(), |style| style.bg(theme.overlay_strong))
             .when(!is_native, |button| {
@@ -917,10 +917,7 @@ impl Michelle {
             );
         }
 
-        Some(
-            toolbar_split_button(primary, menu, crate::ui::UiColors::from(theme))
-                .into_any_element(),
-        )
+        Some(toolbar_split_button(primary, menu, theme).into_any_element())
     }
 }
 
@@ -1196,7 +1193,7 @@ fn render_background_summary_card(
         .child(
             squircle()
                 .rounded(px(12.0))
-                .bg(theme.raised)
+                .bg(theme.background_raised)
                 .border(px(0.5))
                 .border_color(theme.border_strong)
                 .border_inside()
@@ -1325,7 +1322,7 @@ fn render_task_identifier_row(
                 .h(px(28.0))
                 .pl(px(8.0))
                 .rounded(px(6.0))
-                .bg(theme.inset)
+                .bg(theme.background_inset)
                 .flex()
                 .items_center()
                 .child(
@@ -1427,12 +1424,12 @@ fn render_environment_action_row(
     } else if active {
         theme.text_secondary
     } else {
-        theme.text_ghost
+        theme.text_faint
     };
     let icon_foreground = if enabled || active {
         theme.text_secondary
     } else {
-        theme.text_ghost
+        theme.text_faint
     };
     let indicator = if active {
         motion::spinner_slow(14.0, theme.text_secondary)
@@ -1565,7 +1562,7 @@ fn render_background_summary_row(
             .focus_visible(|style| {
                 style
                     .opacity(1.0)
-                    .bg(theme.raised)
+                    .bg(theme.background_raised)
                     .border_1()
                     .border_color(theme.accent)
             })

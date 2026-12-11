@@ -127,8 +127,6 @@ dependencies = [
 [[package]]
 name = "alacritty_terminal"
 version = "0.26.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59"
 dependencies = [
  "base64 0.22.1",
  "bitflags 2.13.2",
@@ -3456,6 +3454,7 @@ version = "0.4.3"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
+ "arc-swap",
  "base64 0.23.1",
  "block2 0.6.2",
  "chrono",
@@ -3479,6 +3478,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-user-notifications",
+ "palette",
  "parking_lot 0.13.0",
  "pulldown-cmark",
  "quick-xml 0.42.0",

@@ -75,7 +75,6 @@ impl Michelle {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let dialog = self.sidebar_ui.remove_project_dialog.as_ref()?;
-        let theme = Theme::current(cx);
         Some(
             Dialog::new("remove-project-dialog-layer", "remove-project-dialog-card")
                 .key_context("RemoveProjectDialog")
@@ -83,12 +82,6 @@ impl Michelle {
                     this.close_remove_project_dialog(window, cx);
                 }))
                 .max_w(px(320.0))
-                .scrim(gpui::hsla(
-                    0.0,
-                    0.0,
-                    0.0,
-                    if theme.is_dark { 0.34 } else { 0.16 },
-                ))
                 .on_dismiss(cx, |this, window, cx| {
                     this.close_remove_project_dialog(window, cx)
                 })

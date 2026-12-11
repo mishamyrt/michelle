@@ -1,4 +1,4 @@
-use gpui::{BoxShadow, black, point};
+use gpui::{BoxShadow, point};
 
 use super::*;
 use crate::ui::{
@@ -47,7 +47,7 @@ pub(super) struct MenuCard {
 
 impl RenderOnce for MenuCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = UiColors::current(cx);
+        let theme = Theme::current(cx);
         let item_builder = self.items;
         let items = item_builder(cx);
         let focusable = focusable_indexes(&items);
@@ -77,7 +77,7 @@ impl RenderOnce for MenuCard {
             .child(
                 squircle()
                     .rounded(px(12.0))
-                    .bg(theme.raised)
+                    .bg(theme.background_raised)
                     .border(px(0.5))
                     .border_color(theme.border_strong)
                     .border_inside()
@@ -142,14 +142,14 @@ impl RenderOnce for MenuCard {
                 .child(
                     squircle()
                         .rounded(px(12.0))
-                        .bg(theme.raised)
+                        .bg(theme.background_raised)
                         .border(px(0.5))
                         .border_color(theme.border_strong)
                         .border_inside()
                         .absolute_expand(),
                 )
                 .shadow(vec![BoxShadow {
-                    color: black().alpha(0.3),
+                    color: theme.shadow.opacity(0.3),
                     offset: point(px(0.0), px(4.0)),
                     blur_radius: px(24.0),
                     spread_radius: px(0.0),
@@ -217,7 +217,7 @@ fn render_menu_item(
     highlighted: bool,
     in_submenu: bool,
     columns: MenuColumns,
-    theme: &UiColors,
+    theme: &Theme,
     handle: ContextMenuHandle,
     window: &mut Window,
     cx: &mut App,
@@ -253,7 +253,7 @@ fn render_menu_item(
                 handle.clone(),
                 (!disabled).then_some(on_click),
             )
-            .when(disabled, |element| element.text_color(theme.text_ghost))
+            .when(disabled, |element| element.text_color(theme.text_faint))
             .when(columns.checks, |element| {
                 element.child(check_slot(selected))
             })
@@ -306,7 +306,7 @@ fn render_menu_item(
             // stealing the parent flyout's keyboard state.
             if in_submenu {
                 return row(index, highlighted, theme, handle, None)
-                    .text_color(theme.text_ghost)
+                    .text_color(theme.text_faint)
                     .when(columns.checks, |element| element.child(check_slot(false)))
                     .when(columns.icons, |element| element.child(icon_slot()))
                     .child(div().flex_1().min_w_0().truncate().child(label))
@@ -424,11 +424,11 @@ fn track_pointer_highlight(
 fn row(
     index: usize,
     highlighted: bool,
-    theme: &UiColors,
+    theme: &Theme,
     handle: ContextMenuHandle,
     on_click: Option<MenuAction>,
 ) -> gpui::Stateful<gpui::Div> {
-    let accent = theme.accent;
+    let selection = theme.menu_selection;
     div()
         .id(index)
         .relative()
@@ -441,9 +441,12 @@ fn row(
         .text_style(TextStyle::BODY)
         .text_color(theme.text)
         .when(highlighted, |element| {
-            element
-                .text_color(gpui::white())
-                .child(squircle().rounded(px(8.0)).bg(accent).absolute_expand())
+            element.text_color(selection.foreground).child(
+                squircle()
+                    .rounded(px(8.0))
+                    .bg(selection.background)
+                    .absolute_expand(),
+            )
         })
         .when_some(on_click, |element, on_click| {
             element

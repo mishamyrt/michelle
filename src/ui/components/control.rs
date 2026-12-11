@@ -1,6 +1,6 @@
 use gpui::{BoxShadow, Div, Hsla, Stateful, StyleRefinement, Styled, prelude::*, px};
 
-use crate::ui::UiColors;
+use crate::ui::Theme;
 use crate::ui::primitives::activation::{ActivationHandler, with_activation};
 
 /// Move only styles; the element keeps its identity, children and handlers.
@@ -43,7 +43,7 @@ impl ControlState {
     pub fn apply(
         self,
         mut element: Stateful<Div>,
-        theme: UiColors,
+        theme: Theme,
         hover: StyleRefinement,
         active: StyleRefinement,
     ) -> Stateful<Div> {

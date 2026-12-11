@@ -4,7 +4,7 @@ use gpui::{
 };
 
 use super::control::with_defaults;
-use crate::ui::{StyledTypography, TextStyle, UiColors};
+use crate::ui::{StyledTypography, TextStyle, Theme};
 
 #[derive(IntoElement)]
 pub struct InfoRow {
@@ -41,7 +41,7 @@ impl ParentElement for InfoRow {
 }
 impl RenderOnce for InfoRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = UiColors::current(cx);
+        let colors = Theme::current(cx);
         with_defaults(self.base, |base| {
             base.py(px(8.0)).flex().items_baseline().gap(px(12.0))
         })

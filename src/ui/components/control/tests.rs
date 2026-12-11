@@ -10,7 +10,7 @@ use crate::ui::{
 
 #[test]
 fn hover_and_active_overlays_stay_visible_on_transparent_controls() {
-    for theme in [crate::ui::UiColors::light(), crate::ui::UiColors::dark()] {
+    for theme in [crate::ui::Theme::light(), crate::ui::Theme::dark()] {
         for overlay in [theme.overlay, theme.overlay_strong] {
             let color = super::overlay_color(gpui::transparent_black(), overlay);
             assert!(!color.is_transparent());
@@ -331,7 +331,7 @@ fn disabled_focus_preserves_caller_treatment_and_adds_an_accent_ring(cx: &mut Te
         point(px(0.0), px(0.0)),
         gpui::size(px(80.0), px(44.0)),
         |window, cx| {
-            let theme = crate::ui::UiColors::current(cx);
+            let theme = crate::ui::Theme::current(cx);
             let custom_shadow = gpui::BoxShadow::new(px(0.0), px(2.0), rgb(0x123456).into());
             let mut element = super::ControlState {
                 disabled: true,

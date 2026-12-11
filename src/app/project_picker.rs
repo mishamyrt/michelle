@@ -57,16 +57,20 @@ fn styled_project_picker_row(
         .checkmark_at_start()
         .font_weight(FontWeight::MEDIUM)
         .bg(if highlighted {
-            theme.accent
+            theme.menu_selection.background
         } else {
             gpui::transparent_black()
         })
         .text_color(if highlighted {
-            gpui::white()
+            theme.menu_selection.foreground
         } else {
             theme.text
         })
-        .hover(|style| style.bg(theme.accent).text_color(gpui::white()))
+        .hover(|style| {
+            style
+                .bg(theme.menu_selection.background)
+                .text_color(theme.menu_selection.foreground)
+        })
         .active(|style| style.opacity(1.0))
 }
 
@@ -196,7 +200,7 @@ impl Michelle {
                         .items_center()
                         .justify_center()
                         .text_size(sp(12.5))
-                        .text_color(theme.text_ghost)
+                        .text_color(theme.text_faint)
                         .child(tr!("project.none_found"))
                         .into_any_element()
                 } else {
@@ -315,7 +319,7 @@ impl Michelle {
                     .child(
                         squircle()
                             .rounded(px(12.0))
-                            .bg(theme.raised)
+                            .bg(theme.background_raised)
                             .border(px(0.5))
                             .border_color(theme.border_strong)
                             .border_inside()
@@ -372,7 +376,7 @@ impl Michelle {
                                 vec![]
                             })
                             .border_color(theme.border_strong)
-                            .bg(theme.raised)
+                            .bg(theme.background_raised)
                             .flex()
                             .items_center()
                             .gap(px(8.0))
