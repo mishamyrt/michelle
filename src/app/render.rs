@@ -278,6 +278,7 @@ impl Render for Michelle {
                 }
                 Environment => true,
                 Editor => self.glass_editor_available(),
+                SettingsHistory => false,
             });
         }
         div()

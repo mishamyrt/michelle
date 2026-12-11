@@ -10,6 +10,8 @@ use crate::ui::{
     StatusTone, Surface, Toggle, v_stack,
 };
 
+mod history;
+pub(super) use history::SettingsHistory;
 pub(super) mod model;
 pub(super) mod permissions;
 pub(super) mod plan_usage;
@@ -35,7 +37,7 @@ impl SettingsPage {
 
 /// Focus, form fields and navigation for the Settings interface.
 pub(super) struct SettingsUi {
-    pub(super) page: SettingsPage,
+    pub(super) history: SettingsHistory,
     pub(super) opening: bool,
     pub(super) menus: RefCell<HashMap<SharedString, ContextMenuHandle>>,
     pub(in crate::app) daemon_port_input: Entity<TextInput>,
@@ -52,6 +54,8 @@ struct SettingsWindow {
     michelle: WeakEntity<Michelle>,
     workspace: AnyWindowHandle,
     sidebar: sidebar::SettingsSidebar,
+    toolbar: Option<crate::platform::glass_button::Toolbar>,
+    history_focus: [FocusHandle; 2],
 }
 
 impl SettingsWindow {
@@ -77,15 +81,15 @@ impl SettingsWindow {
         .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
-                let _ = this
-                    .michelle
-                    .update(cx, |michelle, cx| match michelle.settings_ui.page {
+                let _ = this.michelle.update(cx, |michelle, cx| {
+                    match michelle.settings_ui.history.page {
                         SettingsPage::ComputerUse => {
                             michelle.request_computer_permissions(false, cx)
                         }
                         SettingsPage::Skills => michelle.ensure_skills_catalog(true, cx),
                         _ => {}
-                    });
+                    }
+                });
             }
         })
         .detach();
@@ -113,7 +117,15 @@ impl SettingsWindow {
             });
         })
         .detach();
+        let toolbar = crate::platform::glass_button::Toolbar::new(window, cx);
+        if let Some(toolbar) = &toolbar {
+            toolbar.update(false, |id| {
+                id == crate::platform::ToolbarControl::SettingsHistory
+            });
+        }
         Self {
+            toolbar,
+            history_focus: std::array::from_fn(|_| cx.focus_handle().tab_index(0)),
             sidebar,
             michelle: michelle.downgrade(),
             workspace,
@@ -131,13 +143,33 @@ impl SettingsWindow {
 impl Render for SettingsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = self.michelle.upgrade().map(|michelle| {
-            let sidebar = self.render_sidebar(michelle.read(cx).settings_ui.page, window, cx);
-            michelle.update(cx, |michelle, cx| michelle.render_settings(sidebar, cx))
+            let sidebar =
+                self.render_sidebar(michelle.read(cx).settings_ui.history.page, window, cx);
+            let history = self.history_buttons(
+                michelle.read(cx).settings_ui.history.available(),
+                window,
+                cx,
+            );
+            michelle.update(cx, |michelle, cx| {
+                michelle.render_settings(sidebar, history, window, cx)
+            })
         });
         div()
             .key_context("MichelleSettings")
             .relative()
             .size_full()
+            .on_action(cx.listener(|this, _: &NavigateBack, window, cx| {
+                this.navigate_history(NavigationDirection::Back, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NavigateForward, window, cx| {
+                this.navigate_history(NavigationDirection::Forward, window, cx);
+            }))
+            .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                if let MouseButton::Navigate(direction) = event.button {
+                    this.navigate_history(direction, window, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .on_action(cx.listener(|this, _: &OpenFind, window, cx| {
                 this.sidebar.focus_search(window, cx);
@@ -245,7 +277,8 @@ impl Michelle {
             return;
         }
         self.settings_ui.opening = true;
-        self.open_settings_page(page.unwrap_or(SettingsPage::General), cx);
+        self.settings_ui.history = SettingsHistory::new(page.unwrap_or(SettingsPage::General));
+        self.prepare_settings_page(cx);
         // Warm the scan while General is still visible.
         self.ensure_usage_history(false, cx);
         let display_id = window.display(cx).map(|display| display.id());
@@ -308,10 +341,15 @@ impl Michelle {
     /// Switch the settings view to `page`, warming the Usage scan when that
     /// is where the user is heading.
     fn open_settings_page(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
+        self.settings_ui.history.visit(page);
+        self.prepare_settings_page(cx);
+    }
+
+    fn prepare_settings_page(&mut self, cx: &mut Context<Self>) {
+        let page = self.settings_ui.history.page;
         // Secrets are revealed only for the current visit to the page. This
         // also masks the token again when General is reselected.
         self.settings_ui.daemon_token_revealed = false;
-        self.settings_ui.page = page;
         // Each page starts at its own top; a scroll position carried over
         // from the previous page would land mid-content.
         self.settings_ui.scroll.set_offset(gpui::Point::default());
@@ -324,9 +362,15 @@ impl Michelle {
         cx.notify();
     }
 
-    fn render_settings(&mut self, sidebar: Div, cx: &mut Context<Self>) -> AnyElement {
+    fn render_settings(
+        &mut self,
+        sidebar: Div,
+        history: AnyElement,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = Theme::current(cx);
-        let content = self.render_settings_content(cx);
+        let content = self.render_settings_content(history, window, cx);
         let toast = self.render_active_toast(cx);
         div()
             .track_focus(&self.settings_ui.focus)
@@ -342,9 +386,14 @@ impl Michelle {
             .into_any_element()
     }
 
-    fn render_settings_content(&self, cx: &mut Context<Self>) -> Div {
+    fn render_settings_content(
+        &self,
+        history: AnyElement,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let theme = Theme::current(cx);
-        let page = self.settings_ui.page;
+        let page = self.settings_ui.history.page;
         let content = div()
             .flex_1()
             .h_full()
@@ -354,15 +403,6 @@ impl Michelle {
             .border_l(px(0.5))
             .border_color(theme.separator)
             .bg(theme.background);
-        // Skills fills the content column with its own split view.
-        if page == SettingsPage::Skills {
-            return content.child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.render_skills_settings(cx)),
-            );
-        }
         // The Monthly and Projects list views own their own scrolling, so
         // their pages fill the viewport instead of riding the shared scroll
         // container.
@@ -378,57 +418,60 @@ impl Michelle {
         let title = match page {
             SettingsPage::General => tr!("settings.general"),
             SettingsPage::Providers => tr!("settings.providers"),
-            SettingsPage::Skills => unreachable!("skills has its own split view"),
+            SettingsPage::Skills => tr!("settings.skills"),
             SettingsPage::Usage => tr!("settings.usage"),
             SettingsPage::ComputerUse => tr!("settings.computer_use"),
             SettingsPage::Appearance => tr!("settings.appearance"),
         };
-        let title = div()
-            .left(px(-2.0))
-            .truncate()
-            .text_style(TextStyle::TITLE_3.bold())
-            .child(title);
-        let titlebar = if page == SettingsPage::Usage {
-            let (views, actions) = self.render_usage_toolbar(cx);
-            div()
-                .h(px(TOOLBAR_HEIGHT))
-                .flex_none()
-                .px(px(20.0))
-                .child(
-                    div()
-                        .w_full()
-                        .max_w(max_width)
-                        .mx_auto()
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .gap(px(12.0))
-                        .child(settings_drag_region(
-                            div()
-                                .id("settings-usage-titlebar")
-                                .h_full()
-                                .flex()
-                                .flex_1()
-                                .min_w_0()
-                                .items_center()
-                                .child(title),
-                        ))
-                        .child(views)
-                        .child(div().flex_1().flex().justify_end().child(actions)),
-                )
-                .into_any_element()
-        } else {
-            settings_drag_region(
+        let mut header = div()
+            .h(px(TOOLBAR_HEIGHT))
+            .flex_none()
+            .flex()
+            .items_center()
+            .pl(px(8.0))
+            .pr(px(16.0))
+            .gap(px(12.0))
+            .child(history)
+            .child(settings_drag_region(
                 div()
                     .id("settings-content-titlebar")
-                    .h(px(TOOLBAR_HEIGHT))
+                    .h_full()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .items_center()
-                    .px(px(32.0))
-                    .child(title.w_full().max_w(max_width).mx_auto()),
-            )
-            .into_any_element()
-        };
+                    .child(
+                        div()
+                            .truncate()
+                            .text_style(TextStyle::TITLE_3.bold())
+                            .child(title),
+                    ),
+            ));
+        let mut filters = None;
+        if page == SettingsPage::Usage {
+            let (views, actions) = self.render_usage_toolbar(cx);
+            let controls = div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(12.0))
+                .child(views)
+                .child(actions);
+            if window.viewport_size().width < px(860.0) {
+                filters = Some(controls.justify_between().px(px(16.0)).pb(px(8.0)));
+            } else {
+                header = header.child(controls);
+            }
+        }
+        let content = content.child(header).children(filters);
+        if page == SettingsPage::Skills {
+            return content.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.render_skills_settings(cx)),
+            );
+        }
         let inner = div()
             .w_full()
             .max_w(max_width)
@@ -445,7 +488,6 @@ impl Michelle {
                 SettingsPage::Appearance => self.render_appearance_settings(cx),
             });
 
-        let content = content.child(div().flex_none().child(titlebar));
         let body = div().flex_1().min_h_0().relative();
         let page = div()
             .id("settings-content-scroll")

@@ -174,6 +174,7 @@ impl Toolbar {
             AddSurface,
             Environment,
             Editor,
+            SettingsHistory,
         ] {
             self.show_control(id, active(id));
         }
@@ -255,17 +256,18 @@ impl Button {
     }
 }
 
-struct EditorPill {
+struct SplitPill {
     primary: Button,
     content: Retained<NSView>,
     separator: Retained<NSView>,
+    separator_height: f64,
     image_id: Cell<Option<u64>>,
 }
 
 pub(crate) struct GlassControl {
     view: Retained<NSView>,
     button: Button,
-    editor: Option<EditorPill>,
+    split: Option<SplitPill>,
     symbol: RefCell<String>,
     allowed: Cell<bool>,
     placed: Cell<bool>,
@@ -286,7 +288,7 @@ impl GlassControl {
             None,
         )?;
         let button = Button::new(&icon, parent, window, cx);
-        let (view, editor) = if id == Control::Editor {
+        let (view, split) = if matches!(id, Control::Editor | Control::SettingsHistory) {
             let glass = NSGlassEffectView::new(mtm);
             glass.setCornerRadius(18.0);
             if interactive_glass {
@@ -296,7 +298,15 @@ impl GlassControl {
                 }
             }
             let content = NSView::new(mtm);
-            let primary = Button::new(&icon, parent, window, cx);
+            let primary_icon = if id == Control::SettingsHistory {
+                NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                    &NSString::from_str("chevron.left"),
+                    None,
+                )?
+            } else {
+                icon.clone()
+            };
+            let primary = Button::new(&primary_icon, parent, window, cx);
             primary.view.setBordered(false);
             button.view.setBordered(false);
             let separator = NSView::new(mtm);
@@ -310,10 +320,15 @@ impl GlassControl {
             glass.setContentView(Some(&content));
             (
                 Retained::into_super(glass),
-                Some(EditorPill {
+                Some(SplitPill {
                     primary,
                     content,
                     separator,
+                    separator_height: if id == Control::SettingsHistory {
+                        20.0
+                    } else {
+                        12.0
+                    },
                     image_id: Cell::new(None),
                 }),
             )
@@ -327,7 +342,7 @@ impl GlassControl {
         Some(Self {
             view,
             button,
-            editor,
+            split,
             symbol: RefCell::new(symbol.to_owned()),
             allowed: Cell::new(false),
             placed: Cell::new(false),
@@ -389,7 +404,7 @@ impl GlassControl {
         choose_label: &SharedString,
         choose: Activation,
     ) {
-        let Some(editor) = &self.editor else { return };
+        let Some(editor) = &self.split else { return };
         editor.primary.update(open_label, open);
         self.button.update(choose_label, choose);
         if editor.image_id.get() != Some(image.id()) {
@@ -403,6 +418,23 @@ impl GlassControl {
         self.place_view(bounds);
     }
 
+    pub(crate) fn place_history(
+        &self,
+        bounds: Bounds<Pixels>,
+        actions: [(&SharedString, bool, Activation); 2],
+    ) {
+        let Some(split) = &self.split else { return };
+        for (button, (label, enabled, activate)) in
+            [&split.primary, &self.button].into_iter().zip(actions)
+        {
+            button.update(label, activate);
+            if button.view.isEnabled() != enabled {
+                button.view.setEnabled(enabled);
+            }
+        }
+        self.place_view(bounds);
+    }
+
     fn place_view(&self, bounds: Bounds<Pixels>) {
         // SAFETY: the button is attached and laid out on the AppKit main thread.
         let Some(parent) = (unsafe { self.view.superview() }) else {
@@ -411,15 +443,16 @@ impl GlassControl {
         let frame = appkit_frame(bounds, parent.bounds().size.height, parent.isFlipped());
         if self.view.frame() != frame {
             self.view.setFrame(frame);
-            if let Some(editor) = &self.editor {
+            if let Some(split) = &self.split {
                 let NSSize { width, height } = frame.size;
                 let half = width / 2.0;
-                editor.content.setFrame(rect(0.0, 0.0, width, height));
-                editor.primary.view.setFrame(rect(0.0, 0.0, half, height));
+                split.content.setFrame(rect(0.0, 0.0, width, height));
+                split.primary.view.setFrame(rect(0.0, 0.0, half, height));
                 self.button.view.setFrame(rect(half, 0.0, half, height));
-                editor
+                let line = split.separator_height;
+                split
                     .separator
-                    .setFrame(rect(half - 0.5, (height - 12.0) / 2.0, 1.0, 12.0));
+                    .setFrame(rect(half - 0.5, (height - line) / 2.0, 1.0, line));
             }
         }
         self.placed.set(true);

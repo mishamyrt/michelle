@@ -229,6 +229,8 @@ pub fn run() {
                 KeyBinding::new("cmd-,", OpenSettings, None),
                 KeyBinding::new("escape", CloseWindow, Some("MichelleSettings")),
                 KeyBinding::new("cmd-f", OpenFind, Some("MichelleSettings")),
+                KeyBinding::new("cmd-[", NavigateBack, Some("MichelleSettings")),
+                KeyBinding::new("cmd-]", NavigateForward, Some("MichelleSettings")),
                 KeyBinding::new(
                     "down",
                     ui::menu::SelectNextEntry,

@@ -941,7 +941,7 @@ impl Michelle {
                     },
                 },
                 settings_ui: settings::SettingsUi {
-                    page: SettingsPage::General,
+                    history: settings::SettingsHistory::new(SettingsPage::General),
                     opening: false,
                     menus: RefCell::new(HashMap::new()),
                     daemon_port_input,

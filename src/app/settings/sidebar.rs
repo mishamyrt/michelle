@@ -160,6 +160,12 @@ impl SettingsSidebar {
         self.search.update(cx, |input, cx| input.clear(cx));
     }
 
+    pub(super) fn focus_page(&self, page: SettingsPage, window: &mut Window, cx: &mut App) {
+        if let Some(row) = self.rows.iter().find(|row| row.page == page) {
+            window.focus(&row.focus, cx);
+        }
+    }
+
     pub(super) fn focus_search(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.search.read(cx).focus(), cx);
         self.search
@@ -198,7 +204,7 @@ impl SettingsWindow {
         let Some(model) = self.michelle.upgrade() else {
             return;
         };
-        let current = model.read(cx).settings_ui.page;
+        let current = model.read(cx).settings_ui.history.page;
         let pages = &self.sidebar.matches;
         let target = if key == "enter" {
             pages
@@ -224,8 +230,8 @@ impl SettingsWindow {
         let _ = self
             .michelle
             .update(cx, |model, cx| model.open_settings_page(page, cx));
-        if focus && let Some(row) = self.sidebar.rows.iter().find(|row| row.page == page) {
-            window.focus(&row.focus, cx);
+        if focus {
+            self.sidebar.focus_page(page, window, cx);
         }
     }
 

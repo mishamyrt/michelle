@@ -36,6 +36,7 @@ pub(crate) enum ToolbarControl {
     AddSurface,
     Environment,
     Editor,
+    SettingsHistory,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
