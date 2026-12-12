@@ -301,8 +301,18 @@ settings.import_theme:
   en: Import Theme
 settings.theme_imported:
   en: "Added %{name} to Custom"
+settings.delete_theme:
+  en: Delete theme
+settings.delete_theme_title:
+  en: "Delete “%{name}”?"
+settings.delete_theme_description:
+  en: This theme will be removed from Michelle.
+settings.delete_theme_selected:
+  en: This theme will be removed from Michelle. Any mode using it will switch to the default theme (System).
+settings.theme_delete_failed:
+  en: "Could not delete the theme. %{error}"
 settings.invalid_theme:
-  en: Choose a Michelle theme in TOML format with a light or dark palette.
+  en: Choose a Michelle TOML theme or a Ghostty theme with all 16 ANSI colors.
 settings.theme_import_failed:
   en: "Could not import the theme. %{error}"
 settings.color_scheme:
@@ -453,6 +463,8 @@ common.settings:
   en: Settings
 common.copy:
   en: Copy
+common.delete:
+  en: Delete
 common.remove:
   en: Remove
 common.rename:

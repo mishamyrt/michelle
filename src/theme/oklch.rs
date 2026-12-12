@@ -3,7 +3,7 @@ use super::contrast_ratio;
 use gpui::{Hsla, Rgba};
 use palette::{FromColor, IsWithinBounds, Oklch, Srgb, convert::FromColorUnclamped};
 
-fn oklch(color: Hsla) -> Oklch {
+pub(super) fn from_srgb(color: impl Into<Rgba>) -> Oklch {
     let Rgba { r, g, b, .. } = color.into();
     Oklch::from_color(Srgb::new(r, g, b))
 }
@@ -35,7 +35,7 @@ pub(super) fn for_white_text(accent: Hsla) -> Hsla {
     if readable(accent) {
         return accent;
     }
-    let base = oklch(accent);
+    let base = from_srgb(accent);
     let (mut low, mut high) = (0.0, base.l);
     let mut best = gpui::black();
     for _ in 0..12 {
@@ -64,8 +64,8 @@ mod tests {
             let fill = for_white_text(accent);
             let contrast = contrast_ratio(fill, gpui::white());
             assert!((4.5..4.6).contains(&contrast), "{hex:06x}: {contrast}");
-            let before = oklch(accent);
-            let after = oklch(fill);
+            let before = from_srgb(accent);
+            let after = from_srgb(fill);
             assert!(after.l < before.l);
             if before.chroma > 0.001 {
                 assert!((before.hue - after.hue).into_degrees().abs() < 1.0);

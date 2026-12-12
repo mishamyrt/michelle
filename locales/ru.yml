@@ -151,7 +151,12 @@ settings.theme_builtin: Встроенные
 settings.theme_custom: Свои
 settings.import_theme: Импортировать тему
 settings.theme_imported: "Тема «%{name}» добавлена в группу «Свои»"
-settings.invalid_theme: Выберите тему Michelle в формате TOML со светлой или тёмной палитрой.
+settings.delete_theme: Удалить тему
+settings.delete_theme_title: "Удалить тему «%{name}»?"
+settings.delete_theme_description: Тема будет удалена из Michelle.
+settings.delete_theme_selected: Тема будет удалена из Michelle. В режимах, где она выбрана, восстановится тема по умолчанию (System).
+settings.theme_delete_failed: "Не удалось удалить тему. %{error}"
+settings.invalid_theme: Выберите тему Michelle в формате TOML или тему Ghostty со всеми 16 цветами ANSI.
 settings.theme_import_failed: "Не удалось импортировать тему. %{error}"
 settings.color_scheme: Цветовая схема
 settings.color_scheme_description: Выберите системную, светлую или тёмную схему
@@ -226,6 +231,7 @@ computer_use.grant_access: Предоставить доступ
 computer_use.permission_check_failed: Не удалось проверить разрешения на управление компьютером
 common.settings: Настройки
 common.copy: Скопировать
+common.delete: Удалить
 common.remove: Удалить
 common.rename: Переименовать
 session.new_task: Новая задача

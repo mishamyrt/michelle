@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 mod colors;
 mod contrast;
+mod delete;
 mod import;
 mod oklch;
 mod palette;
@@ -19,6 +20,7 @@ mod terminal;
 pub use crate::ui::sp;
 pub use colors::{SelectionColors, Theme};
 pub(crate) use contrast::{contrast_ratio, contrast_text};
+pub(crate) use delete::delete_theme;
 pub(crate) use import::import_theme;
 use palette::Palette;
 use terminal::TerminalPalette;

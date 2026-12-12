@@ -3,14 +3,21 @@ use crate::ui::h_stack;
 use crate::ui::primitives::navigation::horizontal_navigation_target;
 use crate::ui::squircle::SquircleExt;
 
-impl Michelle {
-    fn theme_choices(&self, dark: bool) -> impl Iterator<Item = &ThemeDefinition> {
-        self.settings
-            .themes
-            .iter()
-            .filter(move |theme| theme.supports(dark))
-    }
+mod delete;
 
+fn theme_choices(
+    themes: &[ThemeDefinition],
+    dark: bool,
+) -> impl Iterator<Item = &ThemeDefinition> + Clone {
+    // The catalog keeps System first for fallback. Only the picker puts Custom first.
+    let (builtins, custom) = themes.split_at(themes.partition_point(|theme| !theme.is_custom()));
+    custom
+        .iter()
+        .chain(builtins)
+        .filter(move |theme| theme.supports(dark))
+}
+
+impl Michelle {
     pub(super) fn reveal_theme_choices(&self) {
         for dark in [false, true] {
             let selected =
@@ -20,9 +27,8 @@ impl Michelle {
     }
 
     pub(super) fn reveal_theme(&self, dark: bool, file: &Option<String>) {
-        if let Some(index) = self
-            .theme_choices(dark)
-            .position(|theme| theme.file == *file)
+        if let Some(index) =
+            theme_choices(&self.settings.themes, dark).position(|theme| theme.file == *file)
         {
             self.settings_ui.theme_scroll[usize::from(dark)].scroll_to_item(index);
         }
@@ -35,8 +41,7 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(file) = self
-            .theme_choices(dark)
+        let Some(file) = theme_choices(&self.settings.themes, dark)
             .nth(index)
             .map(|theme| theme.file.clone())
         else {
@@ -57,90 +62,93 @@ impl Michelle {
         };
         let selected =
             ThemeDefinition::selected(&self.settings.themes, &self.state.app_settings, dark);
-        let count = self.theme_choices(dark).count();
+        let choices = theme_choices(&self.settings.themes, dark);
+        let count = choices.clone().count();
+        let custom_count = choices
+            .clone()
+            .take_while(|theme| theme.is_custom())
+            .count();
         let scroll = &self.settings_ui.theme_scroll[usize::from(dark)];
         let shadow = theme
             .shadow
             .opacity(if theme.is_dark { 0.14 } else { 0.06 });
-        let first_custom = self
-            .theme_choices(dark)
-            .position(ThemeDefinition::is_custom)
-            .unwrap_or(count);
-        let cards = self
-            .theme_choices(dark)
-            .enumerate()
-            .map(|(index, definition)| {
-                let group = if index == 0 {
-                    Some((tr!("settings.theme_builtin"), first_custom - 1))
-                } else if index == first_custom {
-                    Some((tr!("settings.theme_custom"), count - 1))
-                } else {
-                    None
-                };
-                let current = definition.file == selected.file;
-                let focus = self.transcript_control_focus(format!("theme-{dark}-{index}"), cx);
-                let card = v_stack()
-                    .id((id, index))
-                    .track_focus(&focus)
-                    .tab_index(0)
-                    .tab_stop(current)
-                    .w(px(120.0))
-                    .flex_none()
-                    .items_center()
-                    .focus_visible(|style| style.underline())
-                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                        if !event.keystroke.modifiers.modified()
-                            && let Some(next) =
-                                horizontal_navigation_target(index, count, &event.keystroke.key)
-                        {
-                            this.choose_theme(dark, next, window, cx);
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .on_activation(cx, move |this, window, cx| {
-                        this.choose_theme(dark, index, window, cx)
-                    })
-                    .child(
-                        div()
-                            .rounded(px(18.0))
-                            .border_2()
-                            .border_color(if current {
-                                theme.accent
-                            } else {
-                                gpui::transparent_black()
-                            })
-                            .p(px(2.0))
-                            .child(theme_preview(definition.colors(dark)))
-                            .squircle(),
-                    )
-                    .child(
-                        h_stack()
-                            .h(px(20.0))
-                            .max_w_full()
-                            .px(px(4.0))
-                            .text_color(theme.text_secondary)
-                            .text_style(if current {
-                                TextStyle::SUBHEADLINE.bold()
-                            } else {
-                                TextStyle::SUBHEADLINE
-                            })
-                            .child(div().min_w_0().truncate().child(definition.name.clone())),
-                    );
-                // Scroll the end insets with the cards, including keyboard reveals.
-                v_stack()
-                    .flex_none()
-                    .when(index == 0, |column| column.pl(px(6.0)))
-                    .when(index + 1 == count, |column| column.pr(px(6.0)))
-                    .child(div().h(px(22.0)).when_some(group, |row, (title, last)| {
-                        row.child(theme_group_header(
-                            title,
-                            last,
-                            scroll.clone(),
-                            theme.text_tertiary,
-                        ))
-                    }))
-                    .child(card)
-            });
+        let cards = choices.enumerate().map(|(index, definition)| {
+            let group = if index == custom_count {
+                Some((tr!("settings.theme_builtin"), count - 1))
+            } else if index == 0 {
+                Some((tr!("settings.theme_custom"), custom_count - 1))
+            } else {
+                None
+            };
+            let current = definition.file == selected.file;
+            let focus = self.transcript_control_focus(format!("theme-{dark}-{index}"), cx);
+            let card = v_stack()
+                .id((id, index))
+                .track_focus(&focus)
+                .tab_index(0)
+                .tab_stop(current)
+                .w(px(120.0))
+                .flex_none()
+                .items_center()
+                .focus_visible(|style| style.underline())
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                    if !event.keystroke.modifiers.modified()
+                        && let Some(next) =
+                            horizontal_navigation_target(index, count, &event.keystroke.key)
+                    {
+                        this.choose_theme(dark, next, window, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .on_activation(cx, move |this, window, cx| {
+                    this.choose_theme(dark, index, window, cx)
+                })
+                .child(
+                    div()
+                        .rounded(px(18.0))
+                        .border_2()
+                        .border_color(if current {
+                            theme.accent
+                        } else {
+                            gpui::transparent_black()
+                        })
+                        .p(px(2.0))
+                        .child(theme_preview(definition.colors(dark)))
+                        .squircle(),
+                )
+                .child(
+                    h_stack()
+                        .h(px(20.0))
+                        .max_w_full()
+                        .px(px(4.0))
+                        .text_color(theme.text_secondary)
+                        .text_style(if current {
+                            TextStyle::SUBHEADLINE.bold()
+                        } else {
+                            TextStyle::SUBHEADLINE
+                        })
+                        .child(div().min_w_0().truncate().child(definition.name.clone())),
+                );
+            let card = if definition.is_custom() {
+                self.custom_theme_menu(card, definition, dark, index, cx)
+            } else {
+                card.into_any_element()
+            };
+            // Scroll the end insets with the cards, including keyboard reveals.
+            v_stack()
+                .flex_none()
+                .when(index == 0, |column| column.pl(px(6.0)))
+                .when(index + 1 == count, |column| column.pr(px(6.0)))
+                .child(div().h(px(22.0)).when_some(group, |row, (title, last)| {
+                    row.child(theme_group_header(
+                        title,
+                        last,
+                        scroll.clone(),
+                        theme.text_tertiary,
+                    ))
+                }))
+                .child(card)
+        });
         v_stack()
             .gap(px(8.0))
             .child(
@@ -291,6 +299,25 @@ fn theme_preview(colors: Theme) -> impl IntoElement {
 mod tests {
     use super::*;
 
+    #[test]
+    fn custom_themes_precede_system_in_both_pickers() {
+        let mut themes = ThemeDefinition::bundled();
+        assert_eq!(theme_choices(&themes, false).next().unwrap().name, "System");
+        for name in ["Zinc", "Amber"] {
+            let mut custom = ThemeDefinition::default();
+            custom.name = name.into();
+            custom.file = Some(format!("{name}.toml"));
+            ThemeDefinition::insert_custom(&mut themes, custom);
+        }
+        for dark in [false, true] {
+            let names = theme_choices(&themes, dark)
+                .take(3)
+                .map(|theme| theme.name.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(names, ["Amber", "Zinc", "System"]);
+        }
+    }
+
     #[gpui::test]
     fn headings_stick_then_yield_to_the_next_group(cx: &mut gpui::TestAppContext) {
         struct Strip(ScrollHandle);
@@ -308,9 +335,9 @@ mod tests {
                             index == 0 || index == 3,
                             |column| {
                                 let (title, last) = if index == 0 {
-                                    ("Built-in", 2)
+                                    ("Custom", 2)
                                 } else {
-                                    ("Custom", 5)
+                                    ("Built-in", 5)
                                 };
                                 column.child(theme_group_header(
                                     title.into(),
@@ -327,24 +354,24 @@ mod tests {
         let scroll = ScrollHandle::new();
         let (_, cx) = cx.add_window_view(|_, _| Strip(scroll.clone()));
         let left = scroll.bounds().left();
-        assert_eq!(cx.debug_bounds("Built-in").unwrap().left(), left + px(14.0));
+        assert_eq!(cx.debug_bounds("Custom").unwrap().left(), left + px(14.0));
         cx.update(|window, _| {
             scroll.set_offset(point(px(-200.0), px(0.0)));
             window.refresh();
         });
-        assert_eq!(cx.debug_bounds("Built-in").unwrap().left(), left + px(14.0));
+        assert_eq!(cx.debug_bounds("Custom").unwrap().left(), left + px(14.0));
         cx.update(|window, _| {
             scroll.set_offset(point(px(-330.0), px(0.0)));
             window.refresh();
         });
-        let previous = cx.debug_bounds("Built-in").unwrap();
-        let next = cx.debug_bounds("Custom").unwrap();
+        let previous = cx.debug_bounds("Custom").unwrap();
+        let next = cx.debug_bounds("Built-in").unwrap();
         assert_eq!(previous.right() + px(16.0), next.left());
         cx.update(|window, _| {
             scroll.scroll_to_item(5);
             window.refresh();
         });
-        assert!(cx.debug_bounds("Built-in").is_none());
-        assert_eq!(cx.debug_bounds("Custom").unwrap().left(), left + px(14.0));
+        assert!(cx.debug_bounds("Custom").is_none());
+        assert_eq!(cx.debug_bounds("Built-in").unwrap().left(), left + px(14.0));
     }
 }
