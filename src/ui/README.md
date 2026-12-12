@@ -203,10 +203,10 @@ builder order cannot re-enable it. `loading` alone will not disable an action.
 Button, IconButton and ToolbarButton render a shared reduce-motion-aware
 spinner while loading. Disabled controls retain focus and show 55% opacity;
 their semantic handler is omitted. Tooltip builders use the shared show delay.
-Toggle hosts an AppKit `NSSwitch` on macOS and participates in the GPUI form's
-focus order. Set `accessibility_label` to the row's label. `on_change` proposes
-the inverse of the rendered value. The owner keeps storage, pending-operation
-guards and notifications.
+Toggle hosts a native SwiftUI switch tinted with the current theme's accent
+and participates in the GPUI form's focus order. Set `accessibility_label` to the
+row's label. `on_change` proposes the inverse of the rendered value. The owner
+keeps storage, pending-operation guards and notifications.
 
 `icon_button`, `toolbar_button_segment` and `toolbar_split_button` remain used
 for raw menu triggers and the split toolbar's prepared halves. They keep their

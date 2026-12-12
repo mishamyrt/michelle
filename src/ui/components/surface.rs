@@ -18,6 +18,8 @@ impl Default for Surface {
 }
 
 impl Surface {
+    pub(crate) const RADIUS: f32 = 13.0;
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -46,7 +48,7 @@ pub(super) fn surface_defaults<E: Styled>(base: E, colors: Theme) -> E {
         base.w_full()
             .flex()
             .flex_col()
-            .rounded(px(13.0))
+            .rounded(px(Surface::RADIUS))
             .bg(colors.background_raised)
     })
 }

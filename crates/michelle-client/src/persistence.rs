@@ -236,9 +236,14 @@ pub struct PersistedWindowState {
 pub struct AppSettings {
     pub favorite_models: Vec<FavoriteModel>,
     pub theme: ThemePreference,
-    /// User theme filename. `None` selects the built-in Michelle palette.
+    /// Legacy single choice, migrated when loading desktop settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme_name: Option<String>,
+    /// Built-in key or user filename. An absent choice uses System.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub light_theme: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dark_theme: Option<String>,
     pub language: AppLanguage,
     /// Base text size for messages, documents and prompt input, in logical
     /// pixels. The legacy disk key preserves preferences and rollback support.
@@ -262,6 +267,8 @@ impl Default for AppSettings {
             favorite_models: Vec::new(),
             theme: ThemePreference::System,
             theme_name: None,
+            light_theme: None,
+            dark_theme: None,
             language: AppLanguage::default(),
             content_font_size: DEFAULT_CONTENT_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
@@ -799,7 +806,11 @@ impl PersistedState {
         }
     }
 
-    fn apply_app_settings(&mut self, settings: AppSettings) {
+    fn apply_app_settings(&mut self, mut settings: AppSettings) {
+        if let Some(file) = settings.theme_name.take() {
+            settings.light_theme.get_or_insert_with(|| file.clone());
+            settings.dark_theme.get_or_insert(file);
+        }
         self.app_settings = AppSettings {
             content_font_size: sanitized_content_font_size(settings.content_font_size),
             code_font_size: sanitized_code_font_size(settings.code_font_size),
@@ -1466,13 +1477,20 @@ mod tests {
         state.apply_app_settings(settings);
         assert_eq!(state.app_settings.theme, ThemePreference::Light);
         assert_eq!(
-            state.app_settings.theme_name.as_deref(),
+            state.app_settings.light_theme.as_deref(),
             Some("custom.toml")
         );
+        assert_eq!(
+            state.app_settings.dark_theme.as_deref(),
+            Some("custom.toml")
+        );
+        state.app_settings.light_theme = None;
         let serialized = serde_json::to_string(&state.app_settings).unwrap();
         let restored: AppSettings = serde_json::from_str(&serialized).unwrap();
         assert_eq!(restored.theme, ThemePreference::Light);
-        assert_eq!(restored.theme_name.as_deref(), Some("custom.toml"));
+        assert_eq!(restored.theme_name, None);
+        assert_eq!(restored.light_theme, None);
+        assert_eq!(restored.dark_theme.as_deref(), Some("custom.toml"));
     }
 
     #[test]

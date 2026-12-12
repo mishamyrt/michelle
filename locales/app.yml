@@ -287,8 +287,24 @@ web.error_daemon_token_required:
   en: Enter the daemon token
 settings.theme:
   en: Theme
-settings.theme_description:
-  en: Colors for the light and dark schemes
+settings.theme_light_mode:
+  en: Light Mode
+settings.theme_dark_mode:
+  en: Dark Mode
+settings.theme_active:
+  en: Active
+settings.theme_builtin:
+  en: Built-in
+settings.theme_custom:
+  en: Custom
+settings.import_theme:
+  en: Import Theme
+settings.theme_imported:
+  en: "Added %{name} to Custom"
+settings.invalid_theme:
+  en: Choose a Michelle theme in TOML format with a light or dark palette.
+settings.theme_import_failed:
+  en: "Could not import the theme. %{error}"
 settings.color_scheme:
   en: Color Scheme
 settings.color_scheme_description:

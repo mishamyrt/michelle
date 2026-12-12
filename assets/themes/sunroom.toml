@@ -1,0 +1,25 @@
+name = "Sunroom"
+
+[light]
+background = "#FFF6E7"
+foreground = "#402D23"
+cursor-color = "#B5441B"
+cursor-text = "#FFF6E7"
+selection-background = "#F8D9A5"
+selection-foreground = "#402D23"
+ansi = [
+    "#392D26", "#B63437", "#387238", "#926009", "#245FA1", "#8C4782", "#087277", "#796F63",
+    "#85776A", "#D34235", "#50873C", "#AF7018", "#3878B7", "#AD5194", "#138580", "#D8CDBD",
+]
+
+[dark]
+background = "#271D19"
+foreground = "#F6E6D0"
+cursor-color = "#FFAC65"
+cursor-text = "#271D19"
+selection-background = "#694224"
+selection-foreground = "#F6E6D0"
+ansi = [
+    "#52433E", "#EF7060", "#A2BD73", "#EBB461", "#76AEDE", "#CE8EB7", "#6BBEB3", "#D7C4AF",
+    "#9B8779", "#FF8973", "#B7D787", "#FFD080", "#92C7F5", "#E9A4D7", "#88D9CB", "#FFF2E4",
+]

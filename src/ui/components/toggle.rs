@@ -8,7 +8,7 @@ use gpui::{
     SharedString, Stateful, StyleRefinement, Styled, Window, div, prelude::*, px,
 };
 
-use crate::platform::native_switch::NativeSwitch;
+use crate::platform::native_switch::{NativeSwitch, SwitchState};
 
 /// A controlled switch: the owner accepts a proposed value and updates state.
 #[derive(IntoElement)]
@@ -103,11 +103,14 @@ impl RenderOnce for Toggle {
             if let Some(view) = native.read(cx) {
                 let size = view.size;
                 let focus = self.focus.unwrap_or_else(|| view.focus.clone());
-                let label = self.accessibility_label;
+                let state = SwitchState {
+                    on: self.on,
+                    enabled: !self.state.disabled,
+                    accent: theme.accent,
+                    label: self.accessibility_label,
+                };
                 let tooltip = self.tooltip.clone();
                 let activate = self.state.activate.clone();
-                let enabled = !self.state.disabled;
-                let on = self.on;
                 with_defaults(self.base.track_focus(&focus), |base| {
                     base.w(size.width)
                         .h(size.height)
@@ -120,7 +123,7 @@ impl RenderOnce for Toggle {
                         |_, _, _| (),
                         move |bounds, (), window, cx| {
                             if let Some(view) = native.read(cx) {
-                                view.update(on, enabled, &label, &tooltip, activate, focus);
+                                view.update(state, &tooltip, activate, focus);
                                 view.place(bounds, window.content_mask().bounds);
                             }
                         },
@@ -156,13 +159,13 @@ fn toggle_control(base: Stateful<Div>, on: bool, theme: Theme) -> Stateful<Div> 
             .rounded_full()
             .cursor_default()
             .bg(if on {
-                theme.inverse
+                theme.accent
             } else {
                 theme.background_inset
             })
             .border_1()
             .border_color(if on {
-                theme.inverse
+                theme.accent
             } else {
                 theme.border_strong
             })
@@ -170,7 +173,7 @@ fn toggle_control(base: Stateful<Div>, on: bool, theme: Theme) -> Stateful<Div> 
             .items_center()
             .when(on, |element| element.justify_end())
             .child(div().w(px(14.0)).h(px(14.0)).rounded_full().bg(if on {
-                theme.on_inverse
+                theme.on_accent
             } else {
                 theme.text_tertiary
             }))

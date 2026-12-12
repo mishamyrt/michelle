@@ -554,15 +554,11 @@ impl Michelle {
                             ))
                         },
                     )
-                    .child(tab_scroll_fade(
+                    .child(scrollbar::horizontal_edge_fades(
                         self.right_panel_ui.tabs_scroll_handle.clone(),
-                        TabScrollFadeSide::Left,
                         theme.background,
-                    ))
-                    .child(tab_scroll_fade(
-                        self.right_panel_ui.tabs_scroll_handle.clone(),
-                        TabScrollFadeSide::Right,
-                        theme.background,
+                        px(TAB_SCROLL_FADE_WIDTH),
+                        Pixels::ZERO,
                     )),
             );
 
@@ -981,18 +977,6 @@ fn right_panel_tab_icon(
     }
 }
 
-#[derive(Clone, Copy)]
-enum TabScrollFadeSide {
-    Left,
-    Right,
-}
-
-fn tab_scroll_fade_visibility(offset_x: Pixels, max_offset: Pixels) -> (bool, bool) {
-    let scrolled = -offset_x;
-    let threshold = px(0.5);
-    (scrolled > threshold, max_offset - scrolled > threshold)
-}
-
 fn fade_safe_tab_offset(
     current_offset: Pixels,
     max_offset: Pixels,
@@ -1049,54 +1033,6 @@ fn tab_scroll_reveal_guard(
     )
     .absolute()
     .size_full()
-}
-
-fn tab_scroll_fade(
-    scroll_handle: ScrollHandle,
-    side: TabScrollFadeSide,
-    surface: Hsla,
-) -> impl IntoElement {
-    canvas(
-        move |bounds, _, _| {
-            let (show_left, show_right) =
-                tab_scroll_fade_visibility(scroll_handle.offset().x, scroll_handle.max_offset().x);
-            let visible = match side {
-                TabScrollFadeSide::Left => show_left,
-                TabScrollFadeSide::Right => show_right,
-            };
-            visible.then(|| {
-                let transparent = surface.opacity(0.0);
-                let background = match side {
-                    TabScrollFadeSide::Left => linear_gradient(
-                        90.0,
-                        linear_color_stop(surface, 0.0),
-                        linear_color_stop(transparent, 1.0),
-                    ),
-                    TabScrollFadeSide::Right => linear_gradient(
-                        90.0,
-                        linear_color_stop(transparent, 0.0),
-                        linear_color_stop(surface, 1.0),
-                    ),
-                };
-                fill(bounds, background)
-            })
-        },
-        |_, fade, window, _| {
-            if let Some(fade) = fade {
-                window.paint_quad(fade);
-            }
-        },
-    )
-    .absolute()
-    .top_0()
-    .bottom_0()
-    .when(matches!(side, TabScrollFadeSide::Left), |element| {
-        element.left_0()
-    })
-    .when(matches!(side, TabScrollFadeSide::Right), |element| {
-        element.right_0()
-    })
-    .w(px(TAB_SCROLL_FADE_WIDTH))
 }
 
 fn background_summary_process_status_icon(
@@ -1762,23 +1698,6 @@ mod tests {
             right_panel_tab_id(&RightPanelSurface::File("src/main.rs".into())),
             right_panel_tab_id(&RightPanelSurface::File("tests/main.rs".into())),
         );
-    }
-
-    #[test]
-    fn tab_scroll_fades_only_show_toward_hidden_content() {
-        assert_eq!(
-            tab_scroll_fade_visibility(px(0.0), px(120.0)),
-            (false, true)
-        );
-        assert_eq!(
-            tab_scroll_fade_visibility(px(-40.0), px(120.0)),
-            (true, true)
-        );
-        assert_eq!(
-            tab_scroll_fade_visibility(px(-120.0), px(120.0)),
-            (true, false)
-        );
-        assert_eq!(tab_scroll_fade_visibility(px(0.0), px(0.0)), (false, false));
     }
 
     #[test]

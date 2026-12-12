@@ -6,10 +6,12 @@ use std::{
 
 use anyhow::Context as _;
 use gpui::{App, Global, Window, WindowAppearance};
+use michelle_client::persistence::AppSettings;
 use serde::Deserialize;
 
 mod colors;
 mod contrast;
+mod import;
 mod oklch;
 mod palette;
 mod terminal;
@@ -17,6 +19,7 @@ mod terminal;
 pub use crate::ui::sp;
 pub use colors::{SelectionColors, Theme};
 pub(crate) use contrast::{contrast_ratio, contrast_text};
+pub(crate) use import::import_theme;
 use palette::Palette;
 use terminal::TerminalPalette;
 pub(crate) use terminal::{TerminalColors, rgb_to_hsla};
@@ -42,13 +45,15 @@ fn native_override(preference: ThemePreference) -> Option<bool> {
     }
 }
 
-/// Resolved light and dark schemes. The filename is the stable settings key.
-#[derive(Debug)]
+/// The settings key is a user filename, a bundled ID, or None for System.
+#[derive(Clone, Debug)]
 pub struct ThemeDefinition {
     pub file: Option<String>,
     pub name: String,
     pub light: Theme,
     pub dark: Theme,
+    has_light: bool,
+    has_dark: bool,
 }
 
 #[derive(Deserialize)]
@@ -83,6 +88,8 @@ impl ThemeFile {
         Ok(ThemeDefinition {
             file: None,
             name,
+            has_light: self.light.is_some(),
+            has_dark: self.dark.is_some(),
             light: resolve_scheme(self.light, false).context("invalid [light] scheme")?,
             dark: resolve_scheme(self.dark, true).context("invalid [dark] scheme")?,
         })
@@ -100,13 +107,7 @@ fn builtin() -> &'static ThemeDefinition {
 
 impl Default for ThemeDefinition {
     fn default() -> Self {
-        let theme = builtin();
-        Self {
-            file: None,
-            name: theme.name.clone(),
-            light: theme.light,
-            dark: theme.dark,
-        }
+        builtin().clone()
     }
 }
 
@@ -115,16 +116,74 @@ impl ThemeDefinition {
         toml::from_str::<ThemeFile>(source)?.resolve(Some(builtin()))
     }
 
+    pub(crate) fn is_custom(&self) -> bool {
+        self.file
+            .as_deref()
+            .is_some_and(|id| !id.starts_with("builtin/"))
+    }
+
+    pub(crate) fn supports(&self, dark: bool) -> bool {
+        if dark { self.has_dark } else { self.has_light }
+    }
+
+    pub(crate) fn colors(&self, dark: bool) -> Theme {
+        if dark { self.dark } else { self.light }
+    }
+
+    pub(crate) fn selected<'a>(themes: &'a [Self], settings: &AppSettings, dark: bool) -> &'a Self {
+        let key = if dark {
+            &settings.dark_theme
+        } else {
+            &settings.light_theme
+        };
+        themes
+            .iter()
+            .find(|theme| theme.file == *key && theme.supports(dark))
+            .unwrap_or(&themes[0])
+    }
+
     pub(crate) fn resolve(
-        &self,
-        preference: ThemePreference,
+        themes: &[Self],
+        settings: &AppSettings,
         appearance: WindowAppearance,
     ) -> Theme {
-        if resolves_to_dark(preference, appearance) {
-            self.dark
-        } else {
-            self.light
+        let dark = resolves_to_dark(settings.theme, appearance);
+        Self::selected(themes, settings, dark).colors(dark)
+    }
+
+    pub(crate) fn bundled() -> Vec<Self> {
+        let mut themes = vec![Self::default()];
+        for (key, source) in [
+            ("sunroom", include_str!("../assets/themes/sunroom.toml")),
+            (
+                "breakwater",
+                include_str!("../assets/themes/breakwater.toml"),
+            ),
+            (
+                "fern-grove",
+                include_str!("../assets/themes/fern-grove.toml"),
+            ),
+            ("orbit", include_str!("../assets/themes/orbit.toml")),
+            ("rosewood", include_str!("../assets/themes/rosewood.toml")),
+        ] {
+            let mut theme = Self::parse(source).expect("valid bundled theme");
+            // A slash cannot occur in a user theme filename.
+            theme.file = Some(format!("builtin/{key}"));
+            themes.push(theme);
         }
+        themes
+    }
+
+    pub(crate) fn insert_custom(themes: &mut Vec<Self>, theme: Self) {
+        debug_assert!(theme.is_custom());
+        themes.retain(|other| other.file != theme.file);
+        let index = themes
+            .partition_point(|other| !other.is_custom() || other.custom_order(&theme).is_lt());
+        themes.insert(index, theme);
+    }
+
+    fn custom_order(&self, other: &Self) -> std::cmp::Ordering {
+        self.name.cmp(&other.name).then(self.file.cmp(&other.file))
     }
 
     fn load_directory(directory: &Path) -> io::Result<Vec<Self>> {
@@ -152,22 +211,26 @@ impl ThemeDefinition {
                 Err(error) => eprintln!("could not load theme {}: {error:#}", path.display()),
             }
         }
-        themes.sort_by(|left, right| left.name.cmp(&right.name).then(left.file.cmp(&right.file)));
-        themes.insert(0, Self::default());
+        themes.sort_by(Self::custom_order);
         Ok(themes)
     }
 }
 
+fn theme_directory() -> io::Result<std::path::PathBuf> {
+    dirs::data_dir()
+        .map(|directory| directory.join("Michelle/themes"))
+        .ok_or_else(|| io::Error::other("Application Support directory is unavailable"))
+}
+
 /// Called once on a background worker at startup; rendering reads the result.
 pub fn load_themes() -> Vec<ThemeDefinition> {
-    let loaded = dirs::data_dir()
-        .ok_or_else(|| io::Error::other("Application Support directory is unavailable"))
-        .and_then(|directory| ThemeDefinition::load_directory(&directory.join("Michelle/themes")));
+    let loaded =
+        theme_directory().and_then(|directory| ThemeDefinition::load_directory(&directory));
     match loaded {
         Ok(themes) => themes,
         Err(error) => {
             eprintln!("could not load themes: {error}");
-            vec![ThemeDefinition::default()]
+            Vec::new()
         }
     }
 }
@@ -228,16 +291,16 @@ pub fn init(cx: &mut App) {
 }
 
 pub fn apply_theme_preference(
-    preference: ThemePreference,
-    definition: &ThemeDefinition,
+    settings: &AppSettings,
+    themes: &[ThemeDefinition],
     animate: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let target_dark = definition
-        .resolve(preference, cx.window_appearance())
-        .is_dark;
-    let (light, dark) = (definition.light, definition.dark);
+    let preference = settings.theme;
+    let target_dark = resolves_to_dark(preference, cx.window_appearance());
+    let light = ThemeDefinition::selected(themes, settings, false).light;
+    let dark = ThemeDefinition::selected(themes, settings, true).dark;
     let apply = move |window: &mut Window, cx: &mut App| {
         let theme = if resolves_to_dark(preference, cx.window_appearance()) {
             dark
@@ -346,19 +409,24 @@ mod tests {
             assert_eq!(markdown.search_match, palette_color(3).opacity(0.20));
             assert_eq!(markdown.active_search_match, palette_color(3).opacity(0.48));
         }
+        let themes = std::slice::from_ref(&theme);
         for appearance in [
             WindowAppearance::Light,
             WindowAppearance::Dark,
             WindowAppearance::VibrantDark,
         ] {
+            let resolve = |preference| {
+                let settings = AppSettings {
+                    theme: preference,
+                    ..Default::default()
+                };
+                ThemeDefinition::resolve(themes, &settings, appearance)
+            };
+            assert_eq!(resolve(ThemePreference::Light), theme.light);
+            assert_eq!(resolve(ThemePreference::Dark), theme.dark);
             assert_eq!(
-                theme.resolve(ThemePreference::Light, appearance),
-                theme.light
-            );
-            assert_eq!(theme.resolve(ThemePreference::Dark, appearance), theme.dark);
-            assert_eq!(
-                theme.resolve(ThemePreference::System, appearance).is_dark,
-                appearance != WindowAppearance::Light,
+                resolve(ThemePreference::System).is_dark,
+                appearance != WindowAppearance::Light
             );
         }
     }
@@ -389,6 +457,8 @@ mod tests {
         let light_only = ThemeDefinition::parse(light).unwrap();
         let dark_only = ThemeDefinition::parse(&format!("name = 'Dark'\n[dark]{dark}")).unwrap();
         let example = ThemeDefinition::parse(EXAMPLE).unwrap();
+        assert!(light_only.supports(false) && !light_only.supports(true));
+        assert!(dark_only.supports(true) && !dark_only.supports(false));
         assert_eq!(light_only.light, example.light);
         assert_eq!(light_only.dark, Theme::dark());
         assert_eq!(dark_only.light, Theme::light());
@@ -412,20 +482,59 @@ mod tests {
     }
 
     #[test]
-    fn startup_catalog_keeps_michelle_and_only_loads_valid_toml_files() {
+    fn builtins_are_complete_and_choices_follow_the_active_appearance() {
+        let themes = ThemeDefinition::bundled();
+        assert_eq!(themes[0].name, "System");
+        assert_eq!(themes[0].file, None);
+        for theme in &themes {
+            for dark in [false, true] {
+                assert!(theme.supports(dark));
+                let colors = theme.colors(dark);
+                assert!(contrast_ratio(colors.background, colors.text) >= 4.5);
+                assert!(
+                    contrast_ratio(colors.selection.background, colors.selection.foreground) >= 4.5
+                );
+                assert!(contrast_ratio(colors.background, colors.accent) >= 3.0);
+            }
+        }
+        let mut settings = AppSettings {
+            light_theme: themes[1].file.clone(),
+            dark_theme: themes[2].file.clone(),
+            ..Default::default()
+        };
+        assert_eq!(
+            ThemeDefinition::resolve(&themes, &settings, WindowAppearance::Light),
+            themes[1].light
+        );
+        assert_eq!(
+            ThemeDefinition::resolve(&themes, &settings, WindowAppearance::VibrantDark),
+            themes[2].dark
+        );
+        settings.light_theme = Some("missing.toml".into());
+        assert_eq!(
+            ThemeDefinition::selected(&themes, &settings, false).name,
+            "System"
+        );
+        assert_eq!(
+            ThemeDefinition::selected(&themes, &settings, true).name,
+            themes[2].name
+        );
+    }
+
+    #[test]
+    fn startup_catalog_only_loads_valid_toml_files() {
         let directory =
             std::env::temp_dir().join(format!("michelle-themes-{}", uuid::Uuid::new_v4()));
         let themes = ThemeDefinition::load_directory(&directory).unwrap();
-        assert_eq!(themes.len(), 1);
-        assert_eq!(themes[0].name, "Michelle");
-        assert_eq!(themes[0].file, None);
+        assert!(themes.is_empty());
 
         fs::write(directory.join("incomplete.toml"), "name = 'Incomplete'").unwrap();
         fs::write(directory.join("ignored.txt"), EXAMPLE).unwrap();
         fs::create_dir(directory.join("directory.toml")).unwrap();
-        assert_eq!(
-            ThemeDefinition::load_directory(&directory).unwrap().len(),
-            1
+        assert!(
+            ThemeDefinition::load_directory(&directory)
+                .unwrap()
+                .is_empty()
         );
 
         fs::write(directory.join("custom.toml"), EXAMPLE).unwrap();
@@ -435,10 +544,9 @@ mod tests {
         )
         .unwrap();
         let themes = ThemeDefinition::load_directory(&directory).unwrap();
-        assert_eq!(themes.len(), 3);
-        assert_eq!(themes[0].name, "Michelle");
-        assert_eq!(themes[1].name, "Alpha");
-        assert_eq!(themes[2].file.as_deref(), Some("custom.toml"));
+        assert_eq!(themes.len(), 2);
+        assert_eq!(themes[0].name, "Alpha");
+        assert_eq!(themes[1].file.as_deref(), Some("custom.toml"));
         fs::remove_dir_all(directory).unwrap();
     }
 }

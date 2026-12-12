@@ -3,7 +3,8 @@ use super::*;
 
 pub(in crate::app) struct SettingsModel {
     pub(in crate::app) daemon_hostname: String,
-    pub(in crate::app) themes: Rc<Vec<ThemeDefinition>>,
+    pub(in crate::app) themes: Vec<ThemeDefinition>,
+    pub(in crate::app) themes_pending: bool,
     pub(in crate::app) daemon_reconfigure_pending: bool,
     pub(in crate::app) providers: providers::ProviderCatalog,
     pub(in crate::app) permissions: permissions::PermissionState,
@@ -302,18 +303,18 @@ impl Michelle {
         cx.notify();
     }
 
-    pub(super) fn selected_theme(&self) -> &ThemeDefinition {
-        self.settings
-            .themes
-            .iter()
-            .find(|theme| theme.file == self.state.app_settings.theme_name)
-            .unwrap_or(&self.settings.themes[0])
+    pub(super) fn resolved_theme(&self, cx: &App) -> Theme {
+        ThemeDefinition::resolve(
+            &self.settings.themes,
+            &self.state.app_settings,
+            cx.window_appearance(),
+        )
     }
 
     pub(in crate::app) fn apply_theme(&self, animate: bool, window: &mut Window, cx: &mut App) {
         crate::theme::apply_theme_preference(
-            self.state.app_settings.theme,
-            self.selected_theme(),
+            &self.state.app_settings,
+            &self.settings.themes,
             animate,
             window,
             cx,
@@ -327,11 +328,68 @@ impl Michelle {
         cx.spawn_in(window, async move |this, cx| {
             let themes = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.settings.themes = Rc::new(themes);
-                if this.settings.themes.len() > 1 {
+                this.settings.themes_pending = false;
+                this.settings.themes.extend(themes);
+                if this.resolved_theme(cx) != Theme::current(cx) {
                     this.apply_theme(false, window, cx);
-                    cx.notify();
                 }
+                this.reveal_theme_choices();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn import_theme(&mut self, cx: &mut Context<Self>) {
+        if self.settings.themes_pending {
+            return;
+        }
+        self.settings.themes_pending = true;
+        cx.notify();
+        let picker = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(tr!("settings.import_theme").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let result = match picker.await {
+                Ok(Ok(paths)) => match paths.and_then(|paths| paths.into_iter().next()) {
+                    Some(path) => cx
+                        .background_executor()
+                        .spawn(async move { crate::theme::import_theme(&path) })
+                        .await
+                        .map(Some),
+                    None => Ok(None),
+                },
+                _ => Err(std::io::Error::other("Could not open theme picker")),
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.settings.themes_pending = false;
+                match result {
+                    Ok(Some(theme)) => {
+                        let file = theme.file.clone();
+                        this.show_success_toast(tr!(
+                            "settings.theme_imported",
+                            name = theme.name.clone()
+                        ));
+                        ThemeDefinition::insert_custom(&mut this.settings.themes, theme);
+                        for dark in [false, true] {
+                            this.reveal_theme(dark, &file);
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                        this.show_toast(tr!("settings.invalid_theme"));
+                    }
+                    Err(error) => {
+                        this.show_toast(tr!(
+                            "settings.theme_import_failed",
+                            error = error.to_string()
+                        ));
+                    }
+                }
+                cx.notify();
             });
         })
         .detach();
@@ -339,15 +397,24 @@ impl Michelle {
 
     pub(super) fn set_theme(
         &mut self,
+        dark: bool,
         file: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.state.app_settings.theme_name == file {
+        let settings = &mut self.state.app_settings;
+        let choice = if dark {
+            &mut settings.dark_theme
+        } else {
+            &mut settings.light_theme
+        };
+        if *choice == file {
             return;
         }
-        self.state.app_settings.theme_name = file;
-        self.apply_theme(false, window, cx);
+        *choice = file;
+        if self.resolved_theme(cx) != Theme::current(cx) {
+            self.apply_theme(false, window, cx);
+        }
         self.save();
         cx.notify();
     }

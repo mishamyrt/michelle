@@ -1,0 +1,25 @@
+name = "Fern Grove"
+
+[light]
+background = "#EDF7EF"
+foreground = "#1F372E"
+cursor-color = "#007350"
+cursor-text = "#EDF7EF"
+selection-background = "#B9E7CF"
+selection-foreground = "#1F372E"
+ansi = [
+    "#213D33", "#B33443", "#247343", "#865903", "#265D9D", "#794699", "#026D6B", "#637869",
+    "#789687", "#C74B54", "#3D884F", "#996612", "#3972B5", "#905DAC", "#06877A", "#C8DDD0",
+]
+
+[dark]
+background = "#10241F"
+foreground = "#DCEFE3"
+cursor-color = "#54D8A5"
+cursor-text = "#10241F"
+selection-background = "#235442"
+selection-foreground = "#DCEFE3"
+ansi = [
+    "#304D44", "#E97578", "#69C88D", "#E0B861", "#78AEDA", "#C095D0", "#56C7C2", "#B6CFC4",
+    "#799C8C", "#FF9292", "#8EE2A2", "#F8D682", "#94C9F5", "#DDB1F0", "#78E3D4", "#E9FFF4",
+]

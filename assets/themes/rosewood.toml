@@ -1,0 +1,25 @@
+name = "Rosewood"
+
+[light]
+background = "#FFF1F2"
+foreground = "#432632"
+cursor-color = "#AB265F"
+cursor-text = "#FFF1F2"
+selection-background = "#F6CADA"
+selection-foreground = "#432632"
+ansi = [
+    "#40252E", "#B2233F", "#37723F", "#935308", "#295E9A", "#923E8E", "#096D72", "#82646A",
+    "#A08089", "#CD3658", "#498450", "#AD6618", "#3E73B4", "#A552A0", "#18838C", "#E4CED0",
+]
+
+[dark]
+background = "#2B1822"
+foreground = "#F9E2E9"
+cursor-color = "#FF87AC"
+cursor-text = "#2B1822"
+selection-background = "#69334C"
+selection-foreground = "#F9E2E9"
+ansi = [
+    "#553541", "#EE6479", "#83C698", "#E9AD71", "#89B1DD", "#DA8FC4", "#70C5BA", "#DDC0CC",
+    "#A78392", "#FF8C9B", "#9BE3AE", "#F9CB93", "#9DCBFC", "#F4A8DD", "#87DFD6", "#FFEEF5",
+]

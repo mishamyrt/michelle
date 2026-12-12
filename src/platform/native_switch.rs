@@ -4,33 +4,52 @@ use std::{
 };
 
 use gpui::{
-    App, AsyncWindowContext, Bounds, FocusHandle, Pixels, SharedString, Size, Window, point, px,
-    size,
+    App, AsyncWindowContext, Bounds, FocusHandle, Hsla, Pixels, Rgba, SharedString, Size, Window,
+    point, px, size,
 };
-use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
-    runtime::NSObject, sel,
-};
-use objc2_app_kit::{
-    NSAccessibility, NSControlStateValue, NSControlStateValueOff, NSControlStateValueOn, NSSwitch,
-    NSView,
-};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
+use objc2_app_kit::NSView;
 use objc2_foundation::{NSPoint, NSRect, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::appkit_frame;
 use crate::ui::primitives::activation::ActivationHandler;
 
+// native_switch.swift hosts a tinted SwiftUI Toggle. AppKit's NSSwitch
+// has no public tint setter. Both entry points run on the main thread.
+unsafe extern "C" {
+    fn michelle_switch_new(
+        host: &SwitchHost,
+        activate: extern "C" fn(&SwitchHost, bool),
+    ) -> *mut NSView;
+    fn michelle_switch_update(
+        view: &NSView,
+        on: bool,
+        enabled: bool,
+        label: Option<&NSString>,
+        red: f32,
+        green: f32,
+        blue: f32,
+        alpha: f32,
+    );
+}
+
+struct SwitchHostState {
+    menus: Rc<Cell<usize>>,
+    cx: AsyncWindowContext,
+    action: RefCell<Option<SwitchAction>>,
+}
+
 define_class!(
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
-    #[ivars = Rc<Cell<usize>>]
+    #[ivars = SwitchHostState]
     struct SwitchHost;
 
     impl SwitchHost {
         #[unsafe(method(hitTest:))]
         fn hit_test(&self, point: NSPoint) -> *mut NSView {
-            if self.ivars().get() > 0 {
+            if self.ivars().menus.get() > 0 {
                 return std::ptr::null_mut();
             }
             // SAFETY: AppKit expects an unretained view from hitTest:.
@@ -42,48 +61,43 @@ define_class!(
 struct SwitchAction {
     activate: ActivationHandler,
     focus: FocusHandle,
-    state: NSControlStateValue,
+    on: bool,
 }
 
-define_class!(
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[ivars = (AsyncWindowContext, RefCell<Option<SwitchAction>>)]
-    struct SwitchTarget;
+extern "C" fn activate_switch(host: &SwitchHost, proposed: bool) {
+    let state = host.ivars();
+    let Some((activate, focus)) = state
+        .action
+        .borrow()
+        .as_ref()
+        .filter(|action| action.on != proposed)
+        .map(|action| (action.activate.clone(), action.focus.clone()))
+    else {
+        return;
+    };
+    let _ = state.cx.clone().update(move |window, cx| {
+        window.focus(&focus, cx);
+        activate(window, cx);
+        // A form may reject the proposed state. Reconcile from its owner.
+        window.refresh();
+    });
+}
 
-    impl SwitchTarget {
-        #[unsafe(method(activate:))]
-        fn activate(&self, sender: &NSSwitch) {
-            if !sender.isEnabled() || sender.isHiddenOrHasHiddenAncestor() {
-                return;
-            }
-            let (cx, action) = self.ivars();
-            let Some((activate, focus)) = action
-                .borrow()
-                .as_ref()
-                .filter(|action| action.state != sender.state())
-                .map(|action| (action.activate.clone(), action.focus.clone()))
-            else {
-                return;
-            };
-            let _ = cx.clone().update(move |window, cx| {
-                window.focus(&focus, cx);
-                activate(window, cx);
-                // A form may reject the proposed state. Reconcile from its owner.
-                window.refresh();
-            });
-        }
-    }
-);
+#[derive(PartialEq)]
+pub(crate) struct SwitchState {
+    pub(crate) on: bool,
+    pub(crate) enabled: bool,
+    pub(crate) accent: Hsla,
+    pub(crate) label: Option<SharedString>,
+}
 
 /// One AppKit switch for the lifetime of a GPUI element.
 pub(crate) struct NativeSwitch {
     host: Retained<SwitchHost>,
-    view: Retained<NSSwitch>,
-    target: Retained<SwitchTarget>,
+    view: Retained<NSView>,
     pub(crate) size: Size<Pixels>,
     pub(crate) focus: FocusHandle,
-    label: RefCell<Option<SharedString>>,
+    state: RefCell<Option<SwitchState>>,
     tooltip: RefCell<Option<SharedString>>,
 }
 
@@ -95,77 +109,73 @@ impl NativeSwitch {
         };
         let mtm = MainThreadMarker::new()?;
         let menus = crate::ui::menu::window_menu_activity(window, cx);
-        // SAFETY: GPUI owns the live AppKit view. The switch retains its action target below.
-        let (parent, host, target, view) = unsafe {
+        let state = SwitchHostState {
+            menus,
+            cx: window.to_async(cx),
+            action: RefCell::default(),
+        };
+        // SAFETY: GPUI owns the live AppKit view on the main thread.
+        let (parent, host) = unsafe {
             let parent = handle.ns_view.cast::<NSView>().as_ref();
             let host: Retained<SwitchHost> = msg_send![
-                super(SwitchHost::alloc(mtm).set_ivars(menus)),
+                super(SwitchHost::alloc(mtm).set_ivars(state)),
                 initWithFrame: NSRect::ZERO
             ];
-            let target: Retained<SwitchTarget> = msg_send![
-                super(
-                    SwitchTarget::alloc(mtm).set_ivars((window.to_async(cx), RefCell::default()))
-                ),
-                init
-            ];
-            let view = NSSwitch::initWithFrame(NSSwitch::alloc(mtm), NSRect::ZERO);
-            view.setTarget(Some(&target));
-            view.setAction(Some(sel!(activate:)));
-            (parent, host, target, view)
+            (parent, host)
         };
-        view.setContinuous(false);
-        // Tab and keyboard activation follow the GPUI form's focus order.
-        view.setRefusesFirstResponder(true);
         host.setPrefersCompactControlSizeMetrics(true);
         host.setClipsToBounds(true);
         host.setHidden(true);
-        host.addSubview(&view);
+        // SAFETY: Swift returns a retained NSHostingView and holds a weak
+        // reference to this host for synchronous main-thread callbacks.
+        let view = unsafe { Retained::from_raw(michelle_switch_new(&host, activate_switch))? };
         parent.addSubview(&host);
-        view.sizeToFit();
         let natural_size = view.frame().size;
         Some(Self {
             host,
             view,
-            target,
             size: size(
                 px(natural_size.width as f32),
                 px(natural_size.height as f32),
             ),
             focus: cx.focus_handle(),
-            label: RefCell::default(),
+            state: RefCell::default(),
             tooltip: RefCell::default(),
         })
     }
 
     pub(crate) fn update(
         &self,
-        on: bool,
-        enabled: bool,
-        label: &Option<SharedString>,
+        state: SwitchState,
         tooltip: &Option<SharedString>,
         activate: Option<ActivationHandler>,
         focus: FocusHandle,
     ) {
-        let state = if on {
-            NSControlStateValueOn
-        } else {
-            NSControlStateValueOff
-        };
-        *self.target.ivars().1.borrow_mut() = activate.map(|activate| SwitchAction {
-            activate,
-            focus,
-            state,
-        });
-        if self.view.state() != state {
-            self.view.setState(state);
-        }
-        if self.view.isEnabled() != enabled {
-            self.view.setEnabled(enabled);
-        }
-        if *self.label.borrow() != *label {
-            let native_label = label.as_ref().map(|text| NSString::from_str(text));
-            self.view.setAccessibilityLabel(native_label.as_deref());
-            *self.label.borrow_mut() = label.clone();
+        *self.host.ivars().action.borrow_mut() =
+            activate
+                .filter(|_| state.enabled)
+                .map(|activate| SwitchAction {
+                    activate,
+                    focus,
+                    on: state.on,
+                });
+        if self.state.borrow().as_ref() != Some(&state) {
+            let label = state.label.as_ref().map(|text| NSString::from_str(text));
+            let color = Rgba::from(state.accent);
+            // SAFETY: This is the live hosting view returned by michelle_switch_new.
+            unsafe {
+                michelle_switch_update(
+                    &self.view,
+                    state.on,
+                    state.enabled,
+                    label.as_deref(),
+                    color.r,
+                    color.g,
+                    color.b,
+                    color.a,
+                );
+            }
+            *self.state.borrow_mut() = Some(state);
         }
         if *self.tooltip.borrow() != *tooltip {
             let native_tooltip = tooltip.as_ref().map(|text| NSString::from_str(text));

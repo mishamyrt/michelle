@@ -1,0 +1,25 @@
+name = "Breakwater"
+
+[light]
+background = "#EDF6FC"
+foreground = "#172F44"
+cursor-color = "#0067B4"
+cursor-text = "#EDF6FC"
+selection-background = "#BEDFF5"
+selection-foreground = "#172F44"
+ansi = [
+    "#1A3446", "#B03151", "#16744E", "#885909", "#005BA9", "#7545A3", "#006F83", "#5E7586",
+    "#728DA4", "#CE4561", "#26835E", "#A66A10", "#176EC3", "#9061BD", "#108396", "#C4D7E4",
+]
+
+[dark]
+background = "#0D1D2D"
+foreground = "#D9E9F7"
+cursor-color = "#56BBFF"
+cursor-text = "#0D1D2D"
+selection-background = "#16466E"
+selection-foreground = "#D9E9F7"
+ansi = [
+    "#34475C", "#F07489", "#53C49A", "#E7B76D", "#63ADF7", "#B88FED", "#5ACADB", "#B9CFE3",
+    "#7795B0", "#FF8EA0", "#76E3BA", "#FFCD89", "#83C4FF", "#D2A9FF", "#77E0F5", "#E9F5FF",
+]

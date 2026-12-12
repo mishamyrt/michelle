@@ -74,6 +74,45 @@ where
     })
 }
 
+pub(super) fn horizontal_fade_visibility(offset_x: Pixels, max_offset: Pixels) -> (bool, bool) {
+    let scrolled = -offset_x;
+    let threshold = px(0.5);
+    (scrolled > threshold, max_offset - scrolled > threshold)
+}
+
+/// Place after the scroller so the current layout determines both edges.
+pub fn horizontal_edge_fades(
+    scroll: ScrollHandle,
+    color: Hsla,
+    width: Pixels,
+    radius: Pixels,
+) -> impl IntoElement {
+    canvas(
+        move |_, _, _| horizontal_fade_visibility(scroll.offset().x, scroll.max_offset().x),
+        move |bounds, (left, right), window, _| {
+            // Leave room for the full corner diameter even for a narrow shadow.
+            let quad_width = width.max(radius * 2.0);
+            let fade_size = size(quad_width, bounds.size.height);
+            for (visible, x, angle) in [
+                (left, bounds.left(), 90.0),
+                (right, bounds.right() - quad_width, 270.0),
+            ] {
+                if visible {
+                    let edge = Bounds::new(point(x, bounds.top()), fade_size);
+                    let gradient = linear_gradient(
+                        angle,
+                        linear_color_stop(color, 0.0),
+                        linear_color_stop(color.opacity(0.0), width / quad_width),
+                    );
+                    window.paint_quad(fill(edge, gradient).corner_radii(radius));
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
 /// An overlay vertical scrollbar pinned to the right edge of its parent.
 ///
 /// The parent must be `relative()`; this element positions itself absolutely

@@ -1,16 +1,22 @@
 # Themes
 
-Michelle includes a [built-in theme](../assets/themes/michelle.toml).
-**Color Scheme** chooses System, Light, or Dark. System follows macOS appearance.
+In **Settings → Appearance**, choose a theme for **Light Mode** and another for
+**Dark Mode**. Both start with [System](../assets/themes/michelle.toml), the
+original Michelle palette. **Color Scheme** controls which mode is active.
+Choose **System** to follow macOS, or **Light** or **Dark** to keep one mode active.
 
-Copy the [example TOML](themes/example.toml) into
-`~/Library/Application Support/Michelle/themes/`, edit its `name` and colors,
-and restart Michelle. Select it under **Settings → Appearance → Theme**.
-Michelle loads themes once at startup. The filename identifies the theme in
-settings, so changing its display name preserves the selection.
+To add a theme, edit the name and colors in a copy of the
+[example TOML](themes/example.toml). Click **Import Theme** in **Appearance**
+and choose the file. Select its preview under **Custom** to apply it.
 
-A file can include `[light]`, `[dark]`, or both. Michelle uses its built-in
-palette for a missing scheme. Every supplied palette needs these fields.
+Michelle saves a copy in `~/Library/Application Support/Michelle/themes/`.
+If the filename is taken, Michelle reuses an identical copy or adds a number
+to the new filename. Restart Michelle to pick up manual edits in this folder.
+The filename identifies the theme in settings, so changing its display name
+preserves the selection.
+
+A file can include `[light]`, `[dark]`, or both. Each theme appears only
+in the rows for the schemes it supplies. Every supplied palette needs these fields.
 Use opaque hex colors such as `"#0D1117"`.
 
 | Field | Role |
@@ -33,4 +39,4 @@ roles from the palette. Copy the colors from a Ghostty theme into this TOML
 format and place each `palette = index=color` entry at the matching `ansi` index.
 
 Michelle skips invalid files and logs their errors. If the selected file is missing or invalid,
-Michelle uses the built-in theme with the selected color scheme.
+Michelle uses System for the affected mode.

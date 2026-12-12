@@ -192,6 +192,35 @@ fn boolean_controls_propose_values_from_the_latest_owner_render_and_keep_focus(
     }
 }
 
+#[gpui::test]
+fn enabled_toggle_tracks_the_active_theme_accent(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, cx| ToggleHarness {
+        checkbox: false,
+        focus: cx.focus_handle(),
+        value: true,
+        disabled: false,
+        proposed: Vec::new(),
+    });
+    for (mut theme, accent) in [
+        (crate::ui::Theme::light(), 0x007350),
+        (crate::ui::Theme::dark(), 0x54D8A5),
+    ] {
+        theme.accent = rgb(accent).into();
+        cx.update(|window, cx| {
+            crate::theme::set_theme(theme, cx);
+            window.refresh();
+        });
+        cx.update(|window, cx| {
+            let surfaces = crate::ui::squircle::test_support::painted_surfaces(window, cx);
+            assert!(
+                surfaces
+                    .iter()
+                    .any(|quad| quad.background.as_solid() == Some(theme.accent))
+            );
+        });
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum StyleKind {
     Button,

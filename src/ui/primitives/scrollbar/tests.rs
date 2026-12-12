@@ -1,5 +1,25 @@
 use super::*;
 
+#[test]
+fn horizontal_fades_only_show_toward_hidden_content() {
+    assert_eq!(
+        render::horizontal_fade_visibility(px(0.0), px(120.0)),
+        (false, true)
+    );
+    assert_eq!(
+        render::horizontal_fade_visibility(px(-40.0), px(120.0)),
+        (true, true)
+    );
+    assert_eq!(
+        render::horizontal_fade_visibility(px(-120.0), px(120.0)),
+        (true, false)
+    );
+    assert_eq!(
+        render::horizontal_fade_visibility(px(0.0), px(0.0)),
+        (false, false)
+    );
+}
+
 fn track() -> Bounds<Pixels> {
     Bounds::new(point(px(500.0), px(100.0)), size(px(11.0), px(400.0)))
 }

@@ -10,6 +10,7 @@ use crate::ui::{
     StatusTone, Surface, Toggle, v_stack,
 };
 
+mod appearance;
 mod history;
 pub(super) use history::SettingsHistory;
 pub(super) mod model;
@@ -38,6 +39,7 @@ impl SettingsPage {
 /// Focus, form fields and navigation for the Settings interface.
 pub(super) struct SettingsUi {
     pub(super) history: SettingsHistory,
+    pub(super) theme_scroll: [ScrollHandle; 2],
     pub(super) opening: bool,
     pub(super) menus: RefCell<HashMap<SharedString, ContextMenuHandle>>,
     pub(in crate::app) daemon_port_input: Entity<TextInput>,
@@ -105,9 +107,7 @@ impl SettingsWindow {
                 michelle.settings_ui.menus.borrow_mut().clear();
                 michelle.settings_ui.daemon_token_revealed = false;
                 michelle.set_toast_hovered(false, cx);
-                let expected = michelle
-                    .selected_theme()
-                    .resolve(michelle.state.app_settings.theme, cx.window_appearance());
+                let expected = michelle.resolved_theme(cx);
                 // Closing Settings can cancel the animated theme change before it commits.
                 if Theme::current(cx) != expected {
                     let _ = this.workspace.update(cx, |_, window, cx| {
@@ -353,6 +353,9 @@ impl Michelle {
         // Each page starts at its own top; a scroll position carried over
         // from the previous page would land mid-content.
         self.settings_ui.scroll.set_offset(gpui::Point::default());
+        if page == SettingsPage::Appearance {
+            self.reveal_theme_choices();
+        }
         if page == SettingsPage::Usage {
             self.ensure_usage_history(false, cx);
         }
@@ -447,6 +450,16 @@ impl Michelle {
                             .child(title),
                     ),
             ));
+        if page == SettingsPage::Appearance {
+            let focus = self.transcript_control_focus("import-theme", cx);
+            header = header.child(
+                Button::form("import-theme", tr!("settings.import_theme"), cx)
+                    .track_focus(&focus)
+                    .icon(icon("plus", 11.0, theme.text))
+                    .disabled(self.settings.themes_pending)
+                    .on_activation(cx, |this, _, cx| this.import_theme(cx)),
+            );
+        }
         let mut filters = None;
         if page == SettingsPage::Usage {
             let (views, actions) = self.render_usage_toolbar(cx);
@@ -848,36 +861,6 @@ impl Michelle {
             },
         );
 
-        let theme_selector = (self.settings.themes.len() > 1).then(|| {
-            let selected_theme = self.selected_theme();
-            let selected_file = selected_theme.file.clone();
-            let themes = self.settings.themes.clone();
-            let weak = cx.entity().downgrade();
-            let handle = self.settings_menu_handle("theme-selector", cx);
-            Picker::new(
-                "theme-selector",
-                selected_theme.name.clone(),
-                "theme-selector-menu",
-                &handle,
-                move |_| {
-                    themes
-                        .iter()
-                        .map(|theme| {
-                            let weak = weak.clone();
-                            let file = theme.file.clone();
-                            MenuItem::new(theme.name.clone(), move |window, cx| {
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.set_theme(file.clone(), window, cx);
-                                });
-                            })
-                            .selected(theme.file == selected_file)
-                        })
-                        .collect()
-                },
-            )
-            .max_w(px(260.0))
-        });
-
         let selected_content_font_size = self.state.app_settings.content_font_size;
         let weak = cx.entity().downgrade();
         let content_font_size_handle = self.settings_menu_handle("content-font-size-selector", cx);
@@ -949,39 +932,37 @@ impl Michelle {
             },
         );
 
-        Surface::new()
+        v_stack()
             .mt(px(4.0))
-            .when_some(theme_selector, |surface, selector| {
-                surface
+            .gap(px(18.0))
+            .child(
+                Surface::new().child(
+                    FormRow::new(tr!("settings.color_scheme"))
+                        .description(tr!("settings.color_scheme_description"))
+                        .control(scheme_selector),
+                ),
+            )
+            .child(self.theme_strip(false, cx))
+            .child(self.theme_strip(true, cx))
+            .child(
+                Surface::new()
                     .child(
-                        FormRow::new(tr!("settings.theme"))
-                            .description(tr!("settings.theme_description"))
-                            .control(selector),
+                        FormRow::new(tr!("language.title"))
+                            .description(tr!("language.description"))
+                            .control(language_selector),
                     )
                     .child(Divider::horizontal().inset(px(10.0)))
-            })
-            .child(
-                FormRow::new(tr!("settings.color_scheme"))
-                    .description(tr!("settings.color_scheme_description"))
-                    .control(scheme_selector),
-            )
-            .child(Divider::horizontal().inset(px(10.0)))
-            .child(
-                FormRow::new(tr!("language.title"))
-                    .description(tr!("language.description"))
-                    .control(language_selector),
-            )
-            .child(Divider::horizontal().inset(px(10.0)))
-            .child(
-                FormRow::new(tr!("settings.content_font_size"))
-                    .description(tr!("settings.content_font_size_description"))
-                    .control(content_font_size_selector),
-            )
-            .child(Divider::horizontal().inset(px(10.0)))
-            .child(
-                FormRow::new(tr!("settings.code_font_size"))
-                    .description(tr!("settings.code_font_size_description"))
-                    .control(code_font_size_selector),
+                    .child(
+                        FormRow::new(tr!("settings.content_font_size"))
+                            .description(tr!("settings.content_font_size_description"))
+                            .control(content_font_size_selector),
+                    )
+                    .child(Divider::horizontal().inset(px(10.0)))
+                    .child(
+                        FormRow::new(tr!("settings.code_font_size"))
+                            .description(tr!("settings.code_font_size_description"))
+                            .control(code_font_size_selector),
+                    ),
             )
             .into_any_element()
     }

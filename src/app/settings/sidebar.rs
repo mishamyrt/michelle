@@ -59,6 +59,8 @@ impl Row {
             ],
             Appearance => &[
                 "settings.theme",
+                "settings.theme_light_mode",
+                "settings.theme_dark_mode",
                 "settings.color_scheme",
                 "language.title",
                 "settings.content_font_size",
@@ -98,11 +100,16 @@ impl Row {
 
 fn matching_pages(rows: &[Row], query: &str) -> Vec<SettingsPage> {
     let query = query.to_lowercase();
+    let import = tr!("settings.import_theme").to_lowercase();
     rows.iter()
         .filter(|row| {
-            query
-                .split_whitespace()
-                .all(|word| row.keywords.contains(word))
+            query.split_whitespace().all(|word| {
+                // Match action prefixes so a search for the daemon's “port”
+                // doesn't also find “Import Theme”.
+                row.keywords.contains(word)
+                    || (row.page == SettingsPage::Appearance
+                        && import.split_whitespace().any(|part| part.starts_with(word)))
+            })
         })
         .map(|row| row.page)
         .collect()
@@ -368,6 +375,10 @@ mod tests {
         });
         assert_eq!(matching_pages(&rows, "  ").len(), rows.len());
         assert_eq!(matching_pages(&rows, &tr!("settings.skills")), [Skills]);
+        assert_eq!(
+            matching_pages(&rows, &tr!("settings.import_theme")),
+            [Appearance]
+        );
         let query = format!(
             "{}  {}",
             tr!("settings.code_font_size"),

@@ -1,0 +1,25 @@
+name = "Orbit"
+
+[light]
+background = "#F5F1FF"
+foreground = "#322851"
+cursor-color = "#7140C8"
+cursor-text = "#F5F1FF"
+selection-background = "#DED1FF"
+selection-foreground = "#322851"
+ansi = [
+    "#312A49", "#B22C50", "#167455", "#8A570C", "#3159AA", "#8244A3", "#006F80", "#716987",
+    "#877FA2", "#CB426A", "#368665", "#A26A19", "#4A71C6", "#A359C6", "#258597", "#DAD1EC",
+]
+
+[dark]
+background = "#1D192F"
+foreground = "#EBE4FF"
+cursor-color = "#C39BFF"
+cursor-text = "#1D192F"
+selection-background = "#4B396F"
+selection-foreground = "#EBE4FF"
+ansi = [
+    "#423A60", "#F47A99", "#67C6A7", "#E9B872", "#88A9F6", "#C092F0", "#6DCACE", "#C6BEDF",
+    "#9185B5", "#FF97B2", "#87DEC0", "#FFD38E", "#A8C5FF", "#DEACFF", "#89E2EF", "#F7F3FF",
+]

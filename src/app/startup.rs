@@ -138,13 +138,8 @@ impl Michelle {
                 window.display(cx).and_then(|display| display.uuid().ok()),
             ));
         }
-        crate::theme::apply_theme_preference(
-            state.app_settings.theme,
-            &ThemeDefinition::default(),
-            false,
-            window,
-            cx,
-        );
+        let themes = ThemeDefinition::bundled();
+        crate::theme::apply_theme_preference(&state.app_settings, &themes, false, window, cx);
         crate::platform::set_sidebar_material_width(window, sidebar_width);
         let project_paths = state
             .projects
@@ -904,7 +899,8 @@ impl Michelle {
                 daemon,
                 settings: settings::model::SettingsModel {
                     daemon_hostname,
-                    themes: Rc::new(vec![ThemeDefinition::default()]),
+                    themes,
+                    themes_pending: true,
                     daemon_reconfigure_pending: false,
                     providers: settings::providers::ProviderCatalog {
                         probes,
@@ -942,6 +938,7 @@ impl Michelle {
                 },
                 settings_ui: settings::SettingsUi {
                     history: settings::SettingsHistory::new(SettingsPage::General),
+                    theme_scroll: Default::default(),
                     opening: false,
                     menus: RefCell::new(HashMap::new()),
                     daemon_port_input,
