@@ -656,6 +656,7 @@ impl Michelle {
                 shell_ui: shell::ShellUi {
                     glass_toolbar: crate::platform::glass_button::Toolbar::new(window, cx),
                     sidebar_visible,
+                    sidebar_swipe: Default::default(),
                     sidebar_width,
                     sidebar_navigation_width: state.sidebar_navigation_width,
                     right_panel_visible,

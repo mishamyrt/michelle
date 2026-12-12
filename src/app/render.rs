@@ -291,6 +291,12 @@ impl Render for Michelle {
                 |element| element.on_action(cx.listener(Self::open_project_picker_action)),
             )
             .on_action(cx.listener(Self::toggle_sidebar_action))
+            .when(
+                !modal
+                    && self.state.app_settings.sidebar_gesture
+                        != crate::persistence::SidebarGesture::Off,
+                |root| root.on_scroll(cx.listener(Self::sidebar_scroll)),
+            )
             .on_action(cx.listener(Self::toggle_right_panel_action))
             .on_action(cx.listener(Self::open_terminal_action))
             .on_action(cx.listener(Self::toggle_command_palette_action))

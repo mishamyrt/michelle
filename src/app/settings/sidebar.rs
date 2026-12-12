@@ -46,6 +46,9 @@ impl Row {
         let fields: &[&str] = match self.page {
             General => &[
                 "settings.local_by_default",
+                "settings.sidebar_gesture",
+                "settings.sidebar_swipe",
+                "settings.sidebar_option_swipe",
                 "settings.render_math",
                 "settings.daemon",
                 "daemon.external_title",
@@ -391,6 +394,10 @@ mod tests {
             Some(Appearance)
         );
         assert_eq!(matching_pages(&rows, " cOdEx "), [Providers]);
+        assert_eq!(
+            matching_pages(&rows, &tr!("settings.sidebar_option_swipe")),
+            [General]
+        );
         assert_eq!(matching_pages(&rows, &tr!("settings.daemon")), [General]);
         assert_eq!(matching_pages(&rows, &tr!("daemon.port")), [General]);
         assert!(matching_pages(&rows, "no-such-setting").is_empty());

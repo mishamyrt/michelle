@@ -81,6 +81,23 @@ pub fn system_clock_format() -> ClockFormat {
 mod sidecar;
 pub use sidecar::configure_touch_scrolling;
 
+/// GPUI exposes scroll deltas after macOS applies Natural Scrolling.
+/// Keep the sidebar moving with the fingers in either configuration.
+pub(crate) fn horizontal_swipe_is_right(dx: gpui::Pixels) -> Option<bool> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEventPhase, NSEventType};
+
+    let event = NSApplication::sharedApplication(MainThreadMarker::new()?).currentEvent()?;
+    if event.r#type() != NSEventType::ScrollWheel
+        || !event
+            .phase()
+            .intersects(NSEventPhase::Began | NSEventPhase::Changed)
+    {
+        return None;
+    }
+    Some((dx > gpui::Pixels::ZERO) == event.isDirectionInvertedFromDevice())
+}
+
 pub fn show_about_panel() {
     use objc2::MainThreadMarker;
     use objc2_app_kit::NSApplication;

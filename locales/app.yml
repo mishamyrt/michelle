@@ -317,6 +317,16 @@ settings.code_font_size:
   en: Code font size
 settings.code_font_size_description:
   en: Text size in the file editor, diffs, code blocks, and tool output
+settings.sidebar_gesture:
+  en: Use a gesture to toggle a sidebar
+settings.sidebar_gesture_description:
+  en: Swipe right with two fingers to show the left sidebar, or left to hide it.
+settings.sidebar_swipe:
+  en: Swipe
+settings.sidebar_option_swipe:
+  en: Option-swipe
+settings.sidebar_gesture_off:
+  en: "Off"
 settings.render_math:
   en: Render math expressions
 settings.render_math_description:

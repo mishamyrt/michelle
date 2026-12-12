@@ -165,6 +165,16 @@ impl Michelle {
         cx.notify();
     }
 
+    pub(super) fn set_sidebar_gesture(&mut self, gesture: SidebarGesture, cx: &mut Context<Self>) {
+        if self.state.app_settings.sidebar_gesture == gesture {
+            return;
+        }
+        self.state.app_settings.sidebar_gesture = gesture;
+        self.shell_ui.sidebar_swipe = Default::default();
+        self.save();
+        cx.notify();
+    }
+
     pub(super) fn set_render_math(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if self.state.app_settings.render_math == enabled {
             return;

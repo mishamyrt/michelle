@@ -231,6 +231,15 @@ pub struct PersistedWindowState {
     pub display: Option<Uuid>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarGesture {
+    #[default]
+    Swipe,
+    OptionSwipe,
+    Off,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -254,6 +263,7 @@ pub struct AppSettings {
     /// applied.
     pub code_font_size: f32,
     pub render_math: bool,
+    pub sidebar_gesture: SidebarGesture,
     pub daemon_exposure: DaemonExposureSettings,
     /// Preferred target of the header's "open project in app" control, by
     /// catalog id. `None` — and an id no longer installed — fall back to the
@@ -273,6 +283,7 @@ impl Default for AppSettings {
             content_font_size: DEFAULT_CONTENT_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
             render_math: true,
+            sidebar_gesture: SidebarGesture::default(),
             daemon_exposure: DaemonExposureSettings::default(),
             open_in_app: None,
         }
@@ -1580,6 +1591,18 @@ mod tests {
             assert_eq!(settings.theme, ThemePreference::Dark);
             assert_eq!(settings.content_font_size, 18.0);
             assert!(!settings.render_math);
+        }
+    }
+
+    #[test]
+    fn sidebar_gesture_defaults_to_swipe_and_round_trips() {
+        let mut settings: AppSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(settings.sidebar_gesture, SidebarGesture::Swipe);
+        for gesture in [SidebarGesture::OptionSwipe, SidebarGesture::Off] {
+            settings.sidebar_gesture = gesture;
+            let saved = serde_json::to_value(&settings).unwrap();
+            let restored: AppSettings = serde_json::from_value(saved).unwrap();
+            assert_eq!(restored.sidebar_gesture, gesture);
         }
     }
 

@@ -159,6 +159,11 @@ settings.content_font_size: Размер текста контента
 settings.content_font_size_description: Размер текста сообщений, документов и вводимых запросов
 settings.code_font_size: Размер шрифта кода
 settings.code_font_size_description: Размер текста в редакторе файлов, изменениях, блоках кода и выводе инструментов
+settings.sidebar_gesture: Показывать и скрывать боковую панель жестом
+settings.sidebar_gesture_description: Смахните двумя пальцами вправо, чтобы показать левую панель, или влево, чтобы скрыть её.
+settings.sidebar_swipe: Смахивание
+settings.sidebar_option_swipe: Option-смахивание
+settings.sidebar_gesture_off: Выкл.
 settings.render_math: Отображать формулы
 settings.render_math_description: Показывать оформленные формулы в Markdown. Выключите, чтобы видеть исходный LaTeX.
 settings.theme_system: Системная

@@ -1,11 +1,13 @@
 //! Window state, cached pane presentation and shell coordination.
 use super::*;
 pub(super) mod model;
+mod sidebar_swipe;
 pub(super) use model::*;
 
 pub(super) struct ShellUi {
     pub(super) glass_toolbar: Option<crate::platform::glass_button::Toolbar>,
     pub(in crate::app) sidebar_visible: bool,
+    pub(in crate::app) sidebar_swipe: sidebar_swipe::SidebarSwipe,
     pub(in crate::app) sidebar_width: f32,
     pub(in crate::app) sidebar_navigation_width: Option<f32>,
     pub(in crate::app) right_panel_visible: bool,

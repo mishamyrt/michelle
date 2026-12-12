@@ -4,6 +4,7 @@ use gpui::{
 };
 
 use super::*;
+use crate::persistence::SidebarGesture;
 use crate::ui::primitives::navigation::next_picker_highlight;
 use crate::ui::{
     ActivationExt, Badge, Button, Divider, FormRow, IconButton, InfoRow, Label, Picker, Section,
@@ -534,6 +535,40 @@ impl Michelle {
         Toggle::new(id, on).accessibility_label(label)
     }
 
+    fn sidebar_gesture_picker(&self, cx: &mut Context<Self>) -> Picker {
+        use SidebarGesture::{Off, OptionSwipe, Swipe};
+
+        let selected = self.state.app_settings.sidebar_gesture;
+        let label = |gesture| match gesture {
+            Swipe => tr!("settings.sidebar_swipe"),
+            OptionSwipe => tr!("settings.sidebar_option_swipe"),
+            Off => tr!("settings.sidebar_gesture_off"),
+        };
+        let weak = cx.entity().downgrade();
+        let handle = self.settings_menu_handle("sidebar-gesture", cx);
+        Picker::new(
+            "sidebar-gesture",
+            label(selected),
+            "sidebar-gesture-menu",
+            &handle,
+            move |_| {
+                let item = |gesture| {
+                    let weak = weak.clone();
+                    MenuItem::new(label(gesture), move |_, cx| {
+                        let _ = weak.update(cx, |this, cx| this.set_sidebar_gesture(gesture, cx));
+                    })
+                    .selected(gesture == selected)
+                };
+                vec![
+                    item(Swipe),
+                    item(OptionSwipe),
+                    MenuItem::Separator,
+                    item(Off),
+                ]
+            },
+        )
+    }
+
     fn render_general_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         v_stack()
             .child(
@@ -543,20 +578,28 @@ impl Michelle {
                 ),
             )
             .child(
-                Surface::new().mt(px(10.0)).child(
-                    FormRow::new(tr!("settings.render_math"))
-                        .description(tr!("settings.render_math_description"))
-                        .control(
-                            Self::settings_toggle(
-                                "render-math-toggle",
-                                tr!("settings.render_math"),
-                                self.state.app_settings.render_math,
-                            )
-                            .on_change(cx, |this, enabled, _, cx| {
-                                this.set_render_math(enabled, cx)
-                            }),
-                        ),
-                ),
+                Surface::new()
+                    .mt(px(10.0))
+                    .child(
+                        FormRow::new(tr!("settings.sidebar_gesture"))
+                            .description(tr!("settings.sidebar_gesture_description"))
+                            .control(self.sidebar_gesture_picker(cx)),
+                    )
+                    .child(Divider::horizontal().inset(px(10.0)))
+                    .child(
+                        FormRow::new(tr!("settings.render_math"))
+                            .description(tr!("settings.render_math_description"))
+                            .control(
+                                Self::settings_toggle(
+                                    "render-math-toggle",
+                                    tr!("settings.render_math"),
+                                    self.state.app_settings.render_math,
+                                )
+                                .on_change(cx, |this, enabled, _, cx| {
+                                    this.set_render_math(enabled, cx)
+                                }),
+                            ),
+                    ),
             )
             .child(
                 Label::new(tr!("settings.daemon"))
