@@ -426,6 +426,7 @@ pub fn flatten_plain(
 /// elements and reuses every settled one.
 pub struct MarkdownView {
     parser: IncrementalParser,
+    dedent_code: bool,
     /// Raw source shared by message actions, allocated once per text revision.
     source: RefCell<Option<SharedString>>,
     /// Mended replacement for the final block while streaming.
@@ -459,6 +460,7 @@ impl MarkdownView {
     pub fn new() -> Self {
         Self {
             parser: IncrementalParser::new(),
+            dedent_code: false,
             source: RefCell::new(None),
             tail: Vec::new(),
             flats: RefCell::new(HashMap::new()),
@@ -476,6 +478,14 @@ impl MarkdownView {
         let view = Self::new();
         *view.veil.borrow_mut() = RowVeil::seeded();
         view
+    }
+
+    /// Render code excerpts relative to their common indentation.
+    pub fn with_dedented_code() -> Self {
+        Self {
+            dedent_code: true,
+            ..Self::seeded()
+        }
     }
 
     /// Reattach an existing parsed view without animating text that arrived
@@ -1664,6 +1674,35 @@ pub fn decode_data_url(url: &str) -> Option<std::sync::Arc<gpui::Image>> {
     (!bytes.is_empty()).then(|| std::sync::Arc::new(gpui::Image::from_bytes(format, bytes)))
 }
 
+fn dedent_code(code: &str) -> String {
+    // Match literal whitespace so mixed tabs and spaces keep their alignment.
+    let mut lines = code.lines().filter(|line| !line.trim().is_empty());
+    let Some(first) = lines.next() else {
+        return code.to_owned();
+    };
+    let mut prefix = &first[..first.len() - first.trim_start_matches([' ', '\t']).len()];
+    for line in lines {
+        let common = prefix
+            .bytes()
+            .zip(line.bytes())
+            .take_while(|(a, b)| a == b)
+            .count();
+        prefix = &prefix[..common];
+        if prefix.is_empty() {
+            return code.to_owned();
+        }
+    }
+
+    let mut result = String::with_capacity(code.len());
+    for line in code.split_inclusive('\n') {
+        result.push_str(
+            line.strip_prefix(prefix)
+                .unwrap_or_else(|| line.trim_start_matches([' ', '\t'])),
+        );
+    }
+    result
+}
+
 fn render_code_block(language: Option<&str>, code: &str, ctx: &Ctx) -> AnyElement {
     let key = ctx.next_key();
     // Tokenizing is the most expensive flatten in the document, so a settled
@@ -1672,9 +1711,14 @@ fn render_code_block(language: Option<&str>, code: &str, ctx: &Ctx) -> AnyElemen
         let lang = language.and_then(syntax::lang_for_tag);
         let mut code_font = font(MONO_FAMILY);
         code_font.weight = FontWeight::NORMAL;
+        let text = if ctx.cache.is_some_and(|view| view.dedent_code) {
+            dedent_code(code)
+        } else {
+            code.to_owned()
+        };
         FlatText {
-            text: SharedString::from(code.to_owned()),
-            runs: code_runs(code, lang, &code_font, ctx.palette),
+            runs: code_runs(&text, lang, &code_font, ctx.palette),
+            text: SharedString::from(text),
             links: Vec::new(),
             code_ranges: Vec::new(),
             math: None,
@@ -2177,6 +2221,18 @@ mod tests {
         let empty = flatten_plain("", SANS_FAMILY, FontWeight::NORMAL, palette().text);
         assert_runs_tile(&empty);
         assert!(empty.runs.is_empty());
+    }
+
+    #[test]
+    fn code_excerpts_keep_relative_indentation_and_blank_lines() {
+        assert_eq!(
+            dedent_code("          {\n            \"test\"\n          }"),
+            "{\n  \"test\"\n}"
+        );
+        assert_eq!(dedent_code("\t\tα\n \n\tβ\n"), "\tα\n\nβ\n");
+        assert_eq!(dedent_code("  single"), "single");
+        assert_eq!(dedent_code("  inner\nouter"), "  inner\nouter");
+        assert_eq!(dedent_code("  a\n\tb"), "  a\n\tb");
     }
 
     #[test]

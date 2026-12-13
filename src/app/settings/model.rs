@@ -322,13 +322,15 @@ impl Michelle {
     }
 
     pub(in crate::app) fn apply_theme(&self, animate: bool, window: &mut Window, cx: &mut App) {
-        crate::theme::apply_theme_preference(
-            &self.state.app_settings,
-            &self.settings.themes,
-            animate,
-            window,
-            cx,
-        );
+        with_theme_window::<Self>(animate, window, cx, |animate, window, cx| {
+            crate::theme::apply_theme_preference(
+                &self.state.app_settings,
+                &self.settings.themes,
+                animate,
+                window,
+                cx,
+            );
+        });
     }
 
     pub(in crate::app) fn load_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -500,5 +502,65 @@ impl Michelle {
         self.save();
         window.refresh();
         cx.notify();
+    }
+}
+
+// Only the workspace owns the snapshot and Metal overlay. The theme itself
+// is published once for all windows, including the one that initiated the change.
+fn with_theme_window<Workspace: 'static>(
+    animate: bool,
+    window: &mut Window,
+    cx: &mut App,
+    apply: impl Fn(bool, &mut Window, &mut App),
+) {
+    if !animate || window.window_handle().downcast::<Workspace>().is_some() {
+        apply(animate, window, cx);
+        return;
+    }
+    if let Some(workspace) = cx
+        .windows()
+        .into_iter()
+        .find(|handle| handle.downcast::<Workspace>().is_some())
+        && workspace
+            .update(cx, |_, window, cx| apply(true, window, cx))
+            .is_ok()
+    {
+        return;
+    }
+    apply(false, window, cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn only_the_workspace_can_host_an_animated_theme_change(cx: &mut gpui::TestAppContext) {
+        struct Workspace;
+        impl Render for Workspace {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        let target = |window: &mut Window, cx: &mut App| {
+            let result = Cell::new(None);
+            with_theme_window::<Workspace>(true, window, cx, |animate, host, _| {
+                assert!(
+                    result
+                        .replace(Some((animate, host.window_handle())))
+                        .is_none()
+                );
+            });
+            result.get().unwrap()
+        };
+        let settings = cx.add_empty_window();
+        let settings_handle = settings.update(|window, _| window.window_handle());
+        assert_eq!(settings.update(target), (false, settings_handle));
+
+        let (_, workspace) = settings.cx.add_window_view(|_, _| Workspace);
+        let handle = workspace.update(|window, _| window.window_handle());
+        assert_eq!(workspace.update(target), (true, handle));
+        assert_eq!(settings.update(target), (true, handle));
     }
 }

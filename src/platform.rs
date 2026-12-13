@@ -1,6 +1,8 @@
 use gpui::Window;
 
 pub(crate) mod glass_button;
+mod native_control;
+pub(crate) mod native_segments;
 pub(crate) mod native_switch;
 pub(crate) mod system_appearance;
 mod theme_snapshot;

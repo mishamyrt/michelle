@@ -155,7 +155,7 @@ impl Michelle {
                 h_stack()
                     .pl(px(10.0))
                     .gap(px(5.0))
-                    .child(Label::new(title).text_style(TextStyle::HEADLINE))
+                    .child(Label::new(title).text_style(TextStyle::BODY.bold()))
                     .when(theme.is_dark == dark, |heading| {
                         heading.child(
                             Label::new(format!("— {}", tr!("settings.theme_active")))

@@ -150,6 +150,9 @@ settings.theme_active: Активна
 settings.theme_builtin: Встроенные
 settings.theme_custom: Свои
 settings.import_theme: Импортировать тему
+settings.import_theme_formats: Пакет тем Michelle или тема Ghostty
+settings.import_theme_description: Темы Ghostty делятся на светлые и тёмные по цвету фона.
+settings.import_theme_action: Импортировать
 settings.theme_imported: "Тема «%{name}» добавлена в группу «Свои»"
 settings.delete_theme: Удалить тему
 settings.delete_theme_title: "Удалить тему «%{name}»?"
@@ -159,7 +162,6 @@ settings.theme_delete_failed: "Не удалось удалить тему. %{er
 settings.invalid_theme: Выберите тему Michelle в формате TOML или тему Ghostty со всеми 16 цветами ANSI.
 settings.theme_import_failed: "Не удалось импортировать тему. %{error}"
 settings.color_scheme: Цветовая схема
-settings.color_scheme_description: Выберите системную, светлую или тёмную схему
 settings.content_font_size: Размер текста контента
 settings.content_font_size_description: Размер текста сообщений, документов и вводимых запросов
 settings.code_font_size: Размер шрифта кода

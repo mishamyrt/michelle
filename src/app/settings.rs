@@ -8,7 +8,7 @@ use crate::persistence::SidebarGesture;
 use crate::ui::primitives::navigation::next_picker_highlight;
 use crate::ui::{
     ActivationExt, Badge, Button, Divider, FormRow, IconButton, InfoRow, Label, Picker, Section,
-    StatusTone, Surface, Toggle, v_stack,
+    Segment, SegmentedControl, StatusTone, Surface, Toggle, v_stack,
 };
 
 mod appearance;
@@ -108,13 +108,6 @@ impl SettingsWindow {
                 michelle.settings_ui.menus.borrow_mut().clear();
                 michelle.settings_ui.daemon_token_revealed = false;
                 michelle.set_toast_hovered(false, cx);
-                let expected = michelle.resolved_theme(cx);
-                // Closing Settings can cancel the animated theme change before it commits.
-                if Theme::current(cx) != expected {
-                    let _ = this.workspace.update(cx, |_, window, cx| {
-                        michelle.apply_theme(false, window, cx);
-                    });
-                }
             });
         })
         .detach();
@@ -451,16 +444,6 @@ impl Michelle {
                             .child(title),
                     ),
             ));
-        if page == SettingsPage::Appearance {
-            let focus = self.transcript_control_focus("import-theme", cx);
-            header = header.child(
-                Button::form("import-theme", tr!("settings.import_theme"), cx)
-                    .track_focus(&focus)
-                    .icon(icon("plus", 11.0, theme.text))
-                    .disabled(self.settings.themes_pending)
-                    .on_activation(cx, |this, _, cx| this.import_theme(cx)),
-            );
-        }
         let mut filters = None;
         if page == SettingsPage::Usage {
             let (views, actions) = self.render_usage_toolbar(cx);
@@ -603,7 +586,7 @@ impl Michelle {
             )
             .child(
                 Label::new(tr!("settings.daemon"))
-                    .text_style(TextStyle::HEADLINE)
+                    .text_style(TextStyle::BODY.bold())
                     .mt(px(20.0))
                     .mb(px(6.0)),
             )
@@ -881,28 +864,23 @@ impl Michelle {
     fn render_appearance_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let selected_scheme = self.state.app_settings.theme;
         let selected_language = self.state.app_settings.language;
-        let weak = cx.entity().downgrade();
-        let scheme_handle = self.settings_menu_handle("color-scheme-selector", cx);
-        let scheme_selector = Picker::new(
+        let scheme_selector = SegmentedControl::new(
             "color-scheme-selector",
-            selected_scheme.label(),
-            "color-scheme-selector-menu",
-            &scheme_handle,
-            move |_| {
-                ThemePreference::ALL
-                    .into_iter()
-                    .map(|preference| {
-                        let weak = weak.clone();
-                        MenuItem::new(preference.label(), move |window, cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                this.set_color_scheme(preference, window, cx);
-                            });
-                        })
-                        .selected(preference == selected_scheme)
-                    })
-                    .collect()
-            },
-        );
+            selected_scheme,
+            ThemePreference::ALL.map(|preference| {
+                let (id, symbol) = match preference {
+                    ThemePreference::System => ("scheme-system", "circle.lefthalf.filled"),
+                    ThemePreference::Light => ("scheme-light", "sun.max"),
+                    ThemePreference::Dark => ("scheme-dark", "moon"),
+                };
+                let focus = self.transcript_control_focus(id, cx);
+                Segment::new(id, preference, preference.label(), &focus).symbol(symbol)
+            }),
+        )
+        .native_tabs()
+        .on_change(cx, |this, preference, window, cx| {
+            this.set_color_scheme(preference, window, cx)
+        });
 
         let selected_content_font_size = self.state.app_settings.content_font_size;
         let weak = cx.entity().downgrade();
@@ -975,18 +953,41 @@ impl Michelle {
             },
         );
 
+        let import_focus = self.transcript_control_focus("import-theme", cx);
+        let import = Button::form("import-theme", tr!("settings.import_theme_action"), cx)
+            .track_focus(&import_focus)
+            .disabled(self.settings.themes_pending)
+            .on_activation(cx, |this, _, cx| this.import_theme(cx));
+
         v_stack()
             .mt(px(4.0))
             .gap(px(18.0))
             .child(
                 Surface::new().child(
                     FormRow::new(tr!("settings.color_scheme"))
-                        .description(tr!("settings.color_scheme_description"))
+                        .gap(px(12.0))
+                        .py(px(8.0))
                         .control(scheme_selector),
                 ),
             )
             .child(self.theme_strip(false, cx))
             .child(self.theme_strip(true, cx))
+            .child(
+                v_stack()
+                    .gap(px(8.0))
+                    .child(
+                        Label::new(tr!("settings.import_theme"))
+                            .text_style(TextStyle::BODY.bold())
+                            .pl(px(10.0)),
+                    )
+                    .child(
+                        Surface::new().child(
+                            FormRow::new(tr!("settings.import_theme_formats"))
+                                .description(tr!("settings.import_theme_description"))
+                                .control(import),
+                        ),
+                    ),
+            )
             .child(
                 Surface::new()
                     .child(

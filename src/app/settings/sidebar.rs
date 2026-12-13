@@ -103,7 +103,12 @@ impl Row {
 
 fn matching_pages(rows: &[Row], query: &str) -> Vec<SettingsPage> {
     let query = query.to_lowercase();
-    let import = tr!("settings.import_theme").to_lowercase();
+    let import = format!(
+        "{} {}",
+        tr!("settings.import_theme"),
+        tr!("settings.import_theme_formats")
+    )
+    .to_lowercase();
     rows.iter()
         .filter(|row| {
             query.split_whitespace().all(|word| {
@@ -382,6 +387,7 @@ mod tests {
             matching_pages(&rows, &tr!("settings.import_theme")),
             [Appearance]
         );
+        assert_eq!(matching_pages(&rows, "Ghostty"), [Appearance]);
         let query = format!(
             "{}  {}",
             tr!("settings.code_font_size"),

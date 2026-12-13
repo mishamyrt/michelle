@@ -374,6 +374,12 @@ metrics/breakdowns. Fixed Body typography and matching inset corner radii keep
 segment backgrounds inside the rounded border. Loading/data operations remain
 in Usage's model.
 
+Appearance calls `.native_tabs()` to host an AppKit `NSSegmentedControl`.
+On macOS 27 and later, the tabs role gives the selection a glass effect.
+Use `Segment::symbol` to pair an SF Symbol with a label.
+GPUI owns keyboard focus and the scroll mask. The control falls back to
+GPUI pill segments when the window has no AppKit view.
+
 `TabBar::new(id, &scroll_handle).tab(TabItem::new(id, label, &focus))` renders the
 existing horizontal scroller on one node. The owner supplies selected tabs,
 leading icons, optional `dirty_indicator` and `close_button` elements, and separate

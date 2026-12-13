@@ -5,10 +5,10 @@ In **Settings → Appearance**, choose a theme for **Light Mode** and another fo
 original Michelle palette. **Color Scheme** controls which mode is active.
 Choose **System** to follow macOS, or **Light** or **Dark** to keep one mode active.
 
-Click **Import Theme** in **Appearance** and choose a Michelle TOML file or
-a Ghostty theme, including a file without an extension. Select the preview
-under **Custom** to apply it. To create a Michelle theme, edit the name and
-colors in a copy of the [example TOML](themes/example.toml).
+In **Appearance**, click **Import** under **Import Theme** and choose a Michelle
+theme bundle (TOML) or a Ghostty theme, including a file without an extension.
+Select the preview under **Custom** to apply it. To create a Michelle theme,
+edit the name and colors in a copy of the [example TOML](themes/example.toml).
 
 Michelle saves a copy in `~/Library/Application Support/Michelle/themes/`.
 If the filename is taken, Michelle reuses an identical copy or adds a number

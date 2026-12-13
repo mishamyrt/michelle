@@ -75,62 +75,47 @@ pub(crate) fn apply(
     };
     let transition = Rc::new(ThemeTransition::default());
     TRANSITION.with_borrow_mut(|current| *current = Rc::downgrade(&transition));
-    // Let GPUI present the dismissed theme picker before capturing the old colors.
-    window.refresh();
-    window.on_next_frame(move |window, _| {
-        window.on_next_frame(move |window, cx| {
-            if !transition.is_current() {
-                return;
-            }
-            if cx.reduce_motion() || !window.is_visible() {
-                apply_theme(window, cx);
-                return;
-            }
-            let result = super::theme_snapshot::capture(
-                number,
-                layer.bounds(),
-                layer.drawableSize(),
-                SnapshotLoader::new(&layer, main_thread),
-            );
-            window
-                .spawn(cx, async move |cx| {
-                    let snapshot = futures_lite::future::race(
-                        async { result.recv().await.ok().flatten() },
-                        async {
-                            cx.background_executor().timer(CAPTURE_TIMEOUT).await;
-                            None
-                        },
-                    )
-                    .await;
-                    let _ = cx.update(|window, cx| {
-                        if !transition.is_current() {
-                            return;
-                        }
-                        if cx.reduce_motion() || !window.is_visible() {
-                            apply_theme(window, cx);
-                        } else if let Some(snapshot) = snapshot
-                            && let Some((view, _)) = native_view(window)
-                            && let Some(overlay) = SnapshotWindow::above(view, main_thread)
-                            && let Some(renderer) = SnapshotRenderer::new(
-                                &layer,
-                                &overlay.layer,
-                                snapshot,
-                                !target_dark,
-                                main_thread,
-                            )
-                        {
-                            let (animation, presented) =
-                                SnapshotAnimation::new(renderer, overlay, main_thread);
-                            transition.animation.replace(Some(animation));
-                            play(transition, presented, window, cx, apply_theme);
-                        } else {
-                            apply_theme(window, cx);
-                        }
-                    });
+    let result = super::theme_snapshot::capture(
+        number,
+        layer.bounds(),
+        layer.drawableSize(),
+        SnapshotLoader::new(&layer, main_thread),
+    );
+    window
+        .spawn(cx, async move |cx| {
+            let snapshot =
+                futures_lite::future::race(async { result.recv().await.ok().flatten() }, async {
+                    cx.background_executor().timer(CAPTURE_TIMEOUT).await;
+                    None
                 })
-                .detach();
-        });
-    });
+                .await;
+            let _ = cx.update(|window, cx| {
+                if !transition.is_current() {
+                    return;
+                }
+                if cx.reduce_motion() || !window.is_visible() {
+                    apply_theme(window, cx);
+                } else if let Some(snapshot) = snapshot
+                    && let Some((view, _)) = native_view(window)
+                    && let Some(overlay) = SnapshotWindow::above(view, main_thread)
+                    && let Some(renderer) = SnapshotRenderer::new(
+                        &layer,
+                        &overlay.layer,
+                        snapshot,
+                        !target_dark,
+                        main_thread,
+                    )
+                {
+                    let (animation, presented) =
+                        SnapshotAnimation::new(renderer, overlay, main_thread);
+                    transition.animation.replace(Some(animation));
+                    play(transition, presented, window, cx, apply_theme);
+                } else {
+                    apply_theme(window, cx);
+                }
+            });
+        })
+        .detach();
 }
 
 fn play(

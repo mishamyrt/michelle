@@ -299,6 +299,12 @@ settings.theme_custom:
   en: Custom
 settings.import_theme:
   en: Import Theme
+settings.import_theme_formats:
+  en: Import a Michelle theme bundle or a Ghostty theme
+settings.import_theme_description:
+  en: Ghostty themes appear in Light or Dark Mode based on their background color.
+settings.import_theme_action:
+  en: Import
 settings.theme_imported:
   en: "Added %{name} to Custom"
 settings.delete_theme:
@@ -317,8 +323,6 @@ settings.theme_import_failed:
   en: "Could not import the theme. %{error}"
 settings.color_scheme:
   en: Color Scheme
-settings.color_scheme_description:
-  en: Choose system, light, or dark appearance
 settings.content_font_size:
   en: Content font size
 settings.content_font_size_description:

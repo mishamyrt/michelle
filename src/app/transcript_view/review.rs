@@ -578,7 +578,9 @@ impl Michelle {
                             let body = {
                                 let mut views =
                                     self.transcript_model.chat_reviews.markdown.borrow_mut();
-                                let view = views.entry(thread).or_insert_with(MarkdownView::seeded);
+                                let view = views
+                                    .entry(thread)
+                                    .or_insert_with(MarkdownView::with_dedented_code);
                                 view.set_text(&finding.body, false);
                                 md::render::markdown(view, &context)
                             };

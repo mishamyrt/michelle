@@ -1,4 +1,5 @@
 use super::control::with_defaults;
+use crate::platform::native_segments::NativeSegments;
 use crate::ui::primitives::activation::with_activation;
 use crate::ui::primitives::navigation::horizontal_navigation_target;
 use crate::ui::squircle::SquircleExt;
@@ -13,6 +14,7 @@ pub struct Segment<T> {
     id: ElementId,
     value: T,
     label: SharedString,
+    symbol: Option<&'static str>,
     focus: FocusHandle,
 }
 
@@ -27,8 +29,14 @@ impl<T> Segment<T> {
             id: id.into(),
             value,
             label: label.into(),
+            symbol: None,
             focus: focus.clone(),
         }
+    }
+
+    pub(crate) fn symbol(mut self, name: &'static str) -> Self {
+        self.symbol = Some(name);
+        self
     }
 }
 
@@ -41,6 +49,7 @@ pub struct SegmentedControl<T: Clone + PartialEq + 'static> {
     options: Vec<Segment<T>>,
     size: ControlSize,
     pill: bool,
+    native: bool,
     change: Option<ChangeHandler<T>>,
 }
 
@@ -56,6 +65,7 @@ impl<T: Clone + PartialEq + 'static> SegmentedControl<T> {
             options: options.into_iter().collect(),
             size: ControlSize::Small,
             pill: false,
+            native: false,
             change: None,
         }
     }
@@ -68,6 +78,11 @@ impl<T: Clone + PartialEq + 'static> SegmentedControl<T> {
     pub(crate) fn pill(mut self) -> Self {
         self.pill = true;
         self
+    }
+
+    pub(crate) fn native_tabs(mut self) -> Self {
+        self.native = true;
+        self.pill()
     }
 
     pub fn on_change<E: 'static>(
@@ -92,8 +107,63 @@ impl<T: Clone + PartialEq + 'static> Styled for SegmentedControl<T> {
 }
 
 impl<T: Clone + PartialEq + 'static> RenderOnce for SegmentedControl<T> {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = Theme::current(cx);
+        if self.native
+            && let Some(index) = self
+                .options
+                .iter()
+                .position(|option| option.value == self.selected)
+            && let Some(id) = gpui::Element::id(&self.base)
+        {
+            let native =
+                window.use_keyed_state(id, cx, |window, cx| NativeSegments::new(window, cx));
+            if let Some(view) = native.read(cx) {
+                let options = self.options;
+                let count = options.len();
+                let size = view.configure(
+                    options
+                        .iter()
+                        .map(|option| (option.label.clone(), option.symbol)),
+                    index,
+                );
+                let change = self.change.map(|change| {
+                    Rc::new(move |next: usize, window: &mut Window, cx: &mut App| {
+                        if let Some(option) = options.get(next) {
+                            change(option.value.clone(), window, cx);
+                        }
+                    }) as ChangeHandler<usize>
+                });
+                return native_slot(
+                    self.base,
+                    &view.focus,
+                    index,
+                    count,
+                    change.clone(),
+                    colors.accent,
+                )
+                .w(size.width)
+                .h(size.height)
+                .child(
+                    gpui::canvas(
+                        |_, _, _| (),
+                        move |bounds, (), window, cx| {
+                            if let Some(view) = native.read(cx) {
+                                view.place(
+                                    bounds,
+                                    window.content_mask().bounds,
+                                    size,
+                                    index,
+                                    change,
+                                );
+                            }
+                        },
+                    )
+                    .size_full(),
+                )
+                .into_any_element();
+            }
+        }
         let targets = Rc::new(
             self.options
                 .iter()
@@ -187,5 +257,86 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for SegmentedControl<T> {
             segment.squircle()
         }))
         .squircle()
+        .into_any_element()
+    }
+}
+
+// AppKit handles pointer tracking. GPUI keeps one tab stop across selection changes.
+fn native_slot(
+    base: Stateful<Div>,
+    focus: &FocusHandle,
+    index: usize,
+    count: usize,
+    change: Option<ChangeHandler<usize>>,
+    accent: gpui::Hsla,
+) -> Stateful<Div> {
+    base.flex_none()
+        .rounded_full()
+        .track_focus(focus)
+        .tab_index(0)
+        .tab_stop(true)
+        .focus_visible(|style| {
+            style.shadow(vec![
+                gpui::BoxShadow::new(px(0.0), px(0.0), accent).spread_radius(px(2.0)),
+            ])
+        })
+        .on_key_down(move |event, window, cx| {
+            if event.keystroke.modifiers.modified() {
+                return;
+            }
+            let key = event.keystroke.key.as_str();
+            let next = match key {
+                "enter" | "space" => Some(index),
+                _ => horizontal_navigation_target(index, count, key),
+            };
+            if let (Some(next), Some(change)) = (next, &change) {
+                change(next, window, cx);
+                cx.stop_propagation();
+            }
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn native_segment_keyboard_keeps_focus_across_changes(cx: &mut gpui::TestAppContext) {
+        struct Picker {
+            focus: FocusHandle,
+            selected: usize,
+            changes: Vec<usize>,
+        }
+
+        impl gpui::Render for Picker {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let change = cx.listener(|this, next: &usize, _, cx| {
+                    this.selected = *next;
+                    this.changes.push(*next);
+                    cx.notify();
+                });
+                native_slot(
+                    div().id("scheme"),
+                    &self.focus,
+                    self.selected,
+                    3,
+                    Some(Rc::new(move |next, window, cx| change(&next, window, cx))),
+                    gpui::black(),
+                )
+            }
+        }
+
+        let (picker, cx) = cx.add_window_view(|_, cx| Picker {
+            focus: cx.focus_handle(),
+            selected: 0,
+            changes: Vec::new(),
+        });
+        let focus = picker.read_with(cx, |picker, _| picker.focus.clone());
+        cx.update(|window, cx| window.focus(&focus, cx));
+        cx.simulate_keystrokes("right end left home cmd-right shift-end enter space");
+        picker.read_with(cx, |picker, _| {
+            assert_eq!(picker.changes, [1, 2, 1, 0, 0, 0])
+        });
+        cx.update(|window, _| assert!(focus.is_focused(window)));
     }
 }
