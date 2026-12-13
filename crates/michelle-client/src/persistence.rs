@@ -491,6 +491,10 @@ impl PersistedState {
         true
     }
 
+    pub fn reset_project_display_name(&mut self, id: Uuid) -> bool {
+        self.project_display_names.remove(&id).is_some()
+    }
+
     /// Remove the project, its chats, and their sidebar presentation.
     pub fn remove_sidebar_project(&mut self, id: Uuid) -> bool {
         if !self

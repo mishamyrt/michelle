@@ -704,8 +704,8 @@ impl AgentSession {
     }
 
     /// Sets the user-owned title shown ahead of any provider fallback.
-    /// Empty names are rejected so a cancelled inline rename cannot hide the
-    /// existing title. Returns whether the stored title changed.
+    /// Pass [`Self::DEFAULT_TITLE`] to restore the automatic title.
+    /// Returns false for empty or unchanged names.
     pub fn set_title(&mut self, title: impl AsRef<str>) -> bool {
         let title = title.as_ref().trim();
         if title.is_empty() || self.title == title {

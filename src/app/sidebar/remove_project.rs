@@ -1,15 +1,7 @@
 use super::*;
-use crate::ui::{ActionRow, ButtonRole, Dialog, focus_dialog_input};
-
-pub(in crate::app) struct RemoveProjectDialog {
-    project_id: Uuid,
-    project_name: String,
-    cancel_focus: FocusHandle,
-    remove_focus: FocusHandle,
-}
 
 impl Michelle {
-    pub(super) fn open_remove_project_dialog(
+    pub(super) fn prompt_remove_project(
         &mut self,
         project_id: Uuid,
         window: &mut Window,
@@ -23,114 +15,59 @@ impl Michelle {
         else {
             return;
         };
-        let cancel_focus = cx.focus_handle();
-        self.sidebar_ui.remove_project_dialog = Some(RemoveProjectDialog {
-            project_id,
-            project_name: self.state.project_name(project).to_owned(),
-            cancel_focus: cancel_focus.clone(),
-            remove_focus: cx.focus_handle(),
-        });
-        let current_focus = cancel_focus.clone();
-        focus_dialog_input(window, cx, cancel_focus, move |this, _| {
-            this.sidebar_ui
-                .remove_project_dialog
-                .as_ref()
-                .is_some_and(|dialog| dialog.cancel_focus == current_focus)
-        });
-        cx.notify();
+        let confirmation = confirm_removal(self.state.project_name(project), window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let confirmed = confirmation.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let folder = this.state.sidebar_group_for_project(project_id);
+                if confirmed && this.remove_sidebar_project(project_id, cx) {
+                    if let Some(id) = folder {
+                        this.focus_sidebar_row(SidebarScope::Folder(id).row(), window, cx);
+                    } else {
+                        this.focus_sidebar_scope(window, cx);
+                    }
+                } else {
+                    this.focus_sidebar_row(
+                        SidebarRow::Header(SidebarGroup::Project(project_id)),
+                        window,
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
     }
+}
 
-    fn close_remove_project_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(dialog) = self.sidebar_ui.remove_project_dialog.take() else {
-            return;
-        };
-        self.focus_sidebar_row(
-            SidebarRow::Header(SidebarGroup::Project(dialog.project_id)),
-            window,
-            cx,
-        );
-        cx.notify();
-    }
+fn confirm_removal(
+    name: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl Future<Output = bool> + use<> {
+    crate::platform::prompt_destructive(
+        window,
+        cx,
+        &tr!("sidebar.remove_project_title", name = name),
+        &tr!("sidebar.remove_project_description"),
+        &tr!("common.cancel"),
+        &tr!("common.remove"),
+    )
+}
 
-    fn confirm_remove_project_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(dialog) = self.sidebar_ui.remove_project_dialog.as_ref() else {
-            return;
-        };
-        let project_id = dialog.project_id;
-        let collection = self.state.sidebar_group_for_project(project_id);
-        if self.remove_sidebar_project(project_id, cx) {
-            self.sidebar_ui.remove_project_dialog = None;
-            self.focus_sidebar_row(
-                SidebarRow::Collection(
-                    collection.map_or(SidebarCollection::Projects, SidebarCollection::Group),
-                ),
-                window,
-                cx,
-            );
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn only_remove_confirms_project_removal(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        for (button, expected) in [(tr!("common.cancel"), false), (tr!("common.remove"), true)] {
+            let answer = cx.update(|window, cx| confirm_removal("Michelle", window, cx));
+            let (title, detail) = cx.pending_prompt().unwrap();
+            assert!(title.contains("Michelle"));
+            assert_eq!(detail, tr!("sidebar.remove_project_description"));
+            cx.simulate_prompt_answer(&button);
+            assert_eq!(futures_lite::future::block_on(answer), expected);
         }
-    }
-
-    pub(in crate::app) fn render_remove_project_dialog(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let dialog = self.sidebar_ui.remove_project_dialog.as_ref()?;
-        Some(
-            Dialog::new("remove-project-dialog-layer", "remove-project-dialog-card")
-                .key_context("RemoveProjectDialog")
-                .on_action(cx.listener(|this, _: &DismissProjectRemoval, window, cx| {
-                    this.close_remove_project_dialog(window, cx);
-                }))
-                .max_w(px(320.0))
-                .on_dismiss(cx, |this, window, cx| {
-                    this.close_remove_project_dialog(window, cx)
-                })
-                .header(
-                    div()
-                        .px(px(22.0))
-                        .pt(px(20.0))
-                        .pb(px(8.0))
-                        .text_style(TextStyle::HEADLINE)
-                        .child(tr!(
-                            "sidebar.remove_project_title",
-                            name = &dialog.project_name
-                        )),
-                )
-                .child(
-                    div()
-                        .px(px(22.0))
-                        .child(tr!("sidebar.remove_project_description")),
-                )
-                .actions(
-                    div()
-                        .p(px(16.0))
-                        .flex()
-                        .justify_end()
-                        .gap(px(8.0))
-                        .child(
-                            ActionRow::new("remove-project-cancel", tr!("common.cancel"))
-                                .w_auto()
-                                .min_w(px(64.0))
-                                .justify_center()
-                                .track_focus(&dialog.cancel_focus)
-                                .on_activation(cx, |this, window, cx| {
-                                    this.close_remove_project_dialog(window, cx)
-                                }),
-                        )
-                        .child(
-                            ActionRow::new("remove-project-confirm", tr!("common.remove"))
-                                .w_auto()
-                                .min_w(px(64.0))
-                                .justify_center()
-                                .track_focus(&dialog.remove_focus)
-                                .primary()
-                                .role(ButtonRole::Destructive)
-                                .on_activation(cx, |this, window, cx| {
-                                    this.confirm_remove_project_dialog(window, cx)
-                                }),
-                        ),
-                )
-                .into_any_element(),
-        )
     }
 }

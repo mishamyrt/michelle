@@ -539,6 +539,12 @@ sidebar.create_folder:
   en: Create Folder
 sidebar.new_folder:
   en: New Folder
+sidebar.restore_default_title:
+  en: Restore Default Title
+sidebar.rename_to:
+  en: "Rename to “%{name}”"
+sidebar.clear_name:
+  en: Clear Name
 sidebar.waiting_for_you:
   en: "Waiting for You"
 sidebar.active:

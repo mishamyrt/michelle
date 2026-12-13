@@ -142,7 +142,6 @@ impl RenderOnce for SidebarItem {
 }
 
 /// Presentation only: callers own selection, focus handles, and activation.
-/// Content may also be an inline rename field or a session's text block.
 pub fn sidebar_item(
     id: impl Into<ElementId>,
     icon: &'static str,

@@ -1,5 +1,5 @@
 //! Compact search panel. Owners supply the input, navigation and result viewport.
-use gpui::{Div, ElementId, Entity, SharedString, canvas, div, fill, prelude::*, px};
+use gpui::{AnyElement, Div, ElementId, Entity, SharedString, canvas, div, fill, prelude::*, px};
 
 use super::{SelectableRow, TextField, TextInput};
 use crate::ui::{
@@ -15,6 +15,7 @@ const FIELD_HEIGHT: f32 = 30.0;
 pub struct SearchPalette {
     input: Entity<TextInput>,
     scope: Option<SharedString>,
+    trailing: Option<AnyElement>,
 }
 
 impl SearchPalette {
@@ -29,12 +30,21 @@ impl SearchPalette {
     }
 
     pub fn new(input: Entity<TextInput>) -> Self {
-        Self { input, scope: None }
+        Self {
+            input,
+            scope: None,
+            trailing: None,
+        }
     }
 
     /// Show the parent command in place of the search icon in a nested picker.
     pub fn scope(mut self, label: impl Into<SharedString>) -> Self {
         self.scope = Some(label.into());
+        self
+    }
+
+    pub fn trailing(mut self, action: impl IntoElement) -> Self {
+        self.trailing = Some(action.into_any_element());
         self
     }
 
@@ -91,6 +101,19 @@ impl SearchPalette {
                     .child(label),
             ),
         };
+        let field = field.when_some(self.trailing, |field, action| {
+            field.relative().pr(px(FIELD_HEIGHT)).child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .size(px(FIELD_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(action),
+            )
+        });
         Self::surface(theme).child(field)
     }
 

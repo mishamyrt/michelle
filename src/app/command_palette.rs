@@ -12,6 +12,7 @@ use nucleo_matcher::{Matcher, Utf32Str};
 
 mod chats;
 mod options;
+mod rename;
 mod scroll;
 mod worktrees;
 use super::model_picker::traits::ModelTrait;
@@ -20,6 +21,7 @@ use super::*;
 use crate::ui::squircle::{SquircleStyled, squircle};
 use crate::ui::{SearchPalette, StyledTypography, TextStyle};
 pub(super) use options::OptionMenu;
+pub(super) use rename::RenameTarget;
 
 actions!(
     michelle_command_palette,
@@ -31,6 +33,7 @@ actions!(
         SelectPageDown,
         SelectPageUp,
         Confirm,
+        CycleRenameFocus,
         OpenSubmenu,
         Back,
         Dismiss
@@ -68,6 +71,10 @@ const MAX_CARD_HEIGHT: f32 = 468.0;
 /// win either way.
 pub fn init(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("tab", CycleRenameFocus, Some("RenamePalette")),
+        KeyBinding::new("shift-tab", CycleRenameFocus, Some("RenamePalette")),
+        KeyBinding::new("enter", Confirm, Some("RenamePalette > TextInput")),
+        KeyBinding::new("escape", Dismiss, Some("RenamePalette")),
         KeyBinding::new("down", SelectNext, Some(SEARCH_CONTEXT)),
         KeyBinding::new("up", SelectPrevious, Some(SEARCH_CONTEXT)),
         KeyBinding::new("ctrl-n", SelectNext, Some(SEARCH_CONTEXT)),
@@ -141,6 +148,7 @@ impl PaletteSection {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PaletteIcon {
+    None,
     Choice(bool),
     Asset(&'static str),
     Provider(ProviderKind),
@@ -197,6 +205,7 @@ pub(super) enum PalettePicker {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum PaletteAction {
+    Rename(RenameTarget, String),
     NewTask,
     Chats,
     Resume,
@@ -237,6 +246,7 @@ impl PaletteAction {
 enum CommandPaletteView {
     #[default]
     Commands,
+    Rename(RenameTarget),
     Chats,
     Resume,
     ResumeProviders,
@@ -244,8 +254,9 @@ enum CommandPaletteView {
 }
 
 impl CommandPaletteView {
-    fn placeholder(self) -> String {
+    fn placeholder(self, state: &PersistedState) -> String {
         match self {
+            Self::Rename(target) => target.current_name(state),
             CommandPaletteView::Commands => tr!("command_palette.placeholder"),
             CommandPaletteView::Chats => tr!("command_palette.chats_placeholder"),
             CommandPaletteView::Options(OptionMenu::Workspace) => {
@@ -606,7 +617,10 @@ impl CommandPaletteUi {
             cx.propagate();
             return false;
         }
-        self.view != CommandPaletteView::Commands
+        !matches!(
+            self.view,
+            CommandPaletteView::Commands | CommandPaletteView::Rename(_)
+        )
     }
 
     pub(super) fn showing_picker(&self, picker: PalettePicker) -> bool {
@@ -765,7 +779,7 @@ impl Michelle {
             .wrapping_add(1);
         let focus_generation = self.command_palette.focus_generation;
         self.command_palette.search.update(cx, |input, cx| {
-            input.set_placeholder(view.placeholder(), cx);
+            input.set_placeholder(view.placeholder(&self.state), cx);
             input.clear(cx);
         });
         self.refresh_command_palette_results("", false, cx);
@@ -842,7 +856,7 @@ impl Michelle {
         action: PaletteAction,
         cx: &mut Context<Self>,
     ) {
-        let placeholder = self.command_palette.view.placeholder();
+        let placeholder = self.command_palette.view.placeholder(&self.state);
         let changed = self.command_palette.search.update(cx, |input, cx| {
             input.set_placeholder(placeholder, cx);
             let changed = input.content() != query;
@@ -903,7 +917,7 @@ impl Michelle {
     }
 
     pub(super) fn refresh_command_palette_localized_text(&mut self, cx: &mut Context<Self>) {
-        let placeholder = self.command_palette.view.placeholder();
+        let placeholder = self.command_palette.view.placeholder(&self.state);
         self.command_palette
             .search
             .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
@@ -1379,6 +1393,13 @@ impl Michelle {
         _cx: &App,
     ) {
         match self.command_palette.view {
+            CommandPaletteView::Rename(target) => {
+                self.command_palette.results = vec![target.choice(query)];
+                self.command_palette.selected = 0;
+                self.command_palette
+                    .scroll
+                    .set_offset(gpui::Point::default());
+            }
             CommandPaletteView::Resume => {
                 self.refresh_command_palette_resume_results(query, preserve_selection);
             }
@@ -1772,7 +1793,7 @@ impl Michelle {
                 self.command_palette.message_matches.clear();
                 self.command_palette.message_matches_query = None;
                 self.command_palette.search.update(cx, |input, cx| {
-                    input.set_placeholder(CommandPaletteView::Chats.placeholder(), cx);
+                    input.set_placeholder(CommandPaletteView::Chats.placeholder(&self.state), cx);
                     input.clear(cx);
                 });
                 self.refresh_chat_results("", false);
@@ -1804,6 +1825,7 @@ impl Michelle {
 
         self.close_command_palette(window, cx);
         match action {
+            PaletteAction::Rename(target, name) => self.confirm_rename(target, &name),
             PaletteAction::SetWorkspace(session_id, workspace) => {
                 if self.state.selected_session == Some(session_id) && self.can_configure_workspace()
                 {
@@ -2050,6 +2072,7 @@ impl Michelle {
             .map(SearchPalette::clip_row)
             .h(px(command_palette_row_height(item)))
             .map(|row| match item.icon {
+                PaletteIcon::None => row,
                 PaletteIcon::Choice(checked) => row.checkmark_at_start().selected(checked),
                 _ if importing => row.leading(motion::spinner(14.0, text_color)),
                 PaletteIcon::Asset(path) => row.leading(icon(path, 14.0, text_color)),
@@ -2120,6 +2143,7 @@ impl Michelle {
             CommandPaletteView::Resume => self.command_palette.provider_sessions_pending,
             CommandPaletteView::Chats => self.command_palette.message_search_pending,
             CommandPaletteView::Commands
+            | CommandPaletteView::Rename(_)
             | CommandPaletteView::ResumeProviders
             | CommandPaletteView::Options(_) => false,
         };
@@ -2338,6 +2362,8 @@ impl Michelle {
         let palette = SearchPalette::new(self.command_palette.search.clone());
         let palette = match self.command_palette.view {
             CommandPaletteView::Commands => palette,
+            CommandPaletteView::Rename(_) if search_query.is_empty() => palette,
+            CommandPaletteView::Rename(_) => palette.trailing(self.clear_name_button(&theme, cx)),
             CommandPaletteView::Chats => palette.scope(tr!("sidebar.chats")),
             CommandPaletteView::Options(menu) => palette.scope(menu.label()),
             CommandPaletteView::Resume => palette.scope(
@@ -2353,7 +2379,12 @@ impl Michelle {
             .build_window(&theme)
             .id("command-palette-card")
             .map(|card| {
-                Self::bind_palette_navigation(card, Self::move_command_palette_selection, cx)
+                if matches!(self.command_palette.view, CommandPaletteView::Rename(_)) {
+                    card.key_context("RenamePalette")
+                        .on_action(cx.listener(Self::cycle_rename_focus))
+                } else {
+                    Self::bind_palette_navigation(card, Self::move_command_palette_selection, cx)
+                }
             })
             .on_action(cx.listener(|this, _: &OpenSubmenu, window, cx| {
                 if this.command_palette.can_enter_submenu(cx) {

@@ -66,7 +66,6 @@ impl Michelle {
                 .clear_on_escape()
                 .placeholder(tr!("skills.search"))
         });
-        let rename_input = cx.new(|cx| TextInput::new(window, cx));
         let provider_path_input = cx.new(|cx| {
             TextInput::new(window, cx)
                 .select_all_on_focus_click()
@@ -486,21 +485,6 @@ impl Michelle {
                 }
             })
             .detach();
-            cx.subscribe_in(
-                &rename_input,
-                window,
-                |this: &mut Self, _, event: &InputEvent, window, cx| match event {
-                    InputEvent::Submit(_) => this.finish_sidebar_rename(window, cx),
-                    InputEvent::Edited if this.sidebar_ui.rename_row.is_some() => cx.notify(),
-                    _ => {}
-                },
-            )
-            .detach();
-            let rename_focus = rename_input.read(cx).focus();
-            cx.on_blur(&rename_focus, window, |this, _, cx| {
-                this.commit_sidebar_rename(cx);
-            })
-            .detach();
             cx.subscribe(
                 &usage_project_filter,
                 |_: &mut Self, _, event: &InputEvent, cx| {
@@ -807,10 +791,8 @@ impl Michelle {
                     onboarding_add_project_focus,
                     onboarding_projectless_focus,
 
-                    rename_row: None,
+                    clear_name_focus: cx.focus_handle(),
                     appearance: None,
-                    remove_project_dialog: None,
-                    rename_input,
                     group_header_focuses: RefCell::new(HashMap::new()),
                     list_state: sidebar_list_state,
                     scrollbar: ScrollbarState::new(),

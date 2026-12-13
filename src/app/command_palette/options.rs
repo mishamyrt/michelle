@@ -230,7 +230,7 @@ impl Michelle {
                 query = name.clone();
             }
         }
-        let placeholder = self.command_palette.view.placeholder();
+        let placeholder = self.command_palette.view.placeholder(&self.state);
         self.command_palette.search.update(cx, |input, cx| {
             input.set_placeholder(placeholder, cx);
             if query.is_empty() {

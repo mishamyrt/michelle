@@ -1,5 +1,6 @@
 use gpui::Window;
 
+mod alert;
 pub(crate) mod glass_button;
 mod native_control;
 pub(crate) mod native_segments;
@@ -8,6 +9,66 @@ pub(crate) mod system_appearance;
 mod theme_snapshot;
 mod theme_snapshot_renderer;
 pub(crate) mod theme_transition;
+
+fn native_view(window: &Window) -> Option<(&objc2_app_kit::NSView, objc2::MainThreadMarker)> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSView;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let main_thread = MainThreadMarker::new()?;
+    let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw()
+    else {
+        return None;
+    };
+    // GPUI owns the NSView for the lifetime of the window handle.
+    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    Some((view, main_thread))
+}
+
+/// GPUI exposes the cancel role, but only AppKit exposes destructive buttons.
+pub(crate) fn prompt_destructive(
+    window: &mut Window,
+    cx: &mut gpui::App,
+    title: &str,
+    detail: &str,
+    cancel: &str,
+    action: &str,
+) -> impl Future<Output = bool> + use<> {
+    use block2::RcBlock;
+    use gpui::{PromptButton, PromptLevel};
+    use std::cell::Cell;
+
+    let answer = if let Some((view, mtm)) = native_view(window)
+        && let Some(parent) = view.window()
+    {
+        let alert = alert::destructive_alert(mtm, title, detail, cancel, action);
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        let sender = Cell::new(Some(sender));
+        let completion = RcBlock::new(move |response: isize| {
+            if let Some(sender) = sender.take() {
+                let _ = sender.send(response as usize);
+            }
+        });
+        // Present after GPUI finishes dispatching the menu action.
+        cx.foreground_executor()
+            .spawn(async move {
+                if parent.isVisible() {
+                    alert.beginSheetModalForWindow_completionHandler(&parent, Some(&completion));
+                }
+            })
+            .detach();
+        receiver
+    } else {
+        window.prompt(
+            PromptLevel::Warning,
+            title,
+            Some(detail),
+            &[PromptButton::cancel(cancel), PromptButton::new(action)],
+            cx,
+        )
+    };
+    async move { matches!(answer.await, Ok(1)) }
+}
 
 fn appkit_frame(
     bounds: gpui::Bounds<gpui::Pixels>,

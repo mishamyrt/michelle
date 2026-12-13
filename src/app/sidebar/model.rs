@@ -1,4 +1,4 @@
-//! Sidebar projections, ordering, rename and daemon move operations.
+//! Sidebar projections, ordering and daemon move operations.
 use super::*;
 use crate::platform::ClockFormat;
 
@@ -204,9 +204,6 @@ impl Michelle {
     ) -> bool {
         if !self.remove_project(id, cx) {
             return false;
-        }
-        if self.sidebar_ui.rename_row == Some(SidebarRow::Header(SidebarGroup::Project(id))) {
-            self.sidebar_ui.rename_row = None;
         }
         if self.sidebar_ui.scope == SidebarScope::Project(SidebarGroup::Project(id)) {
             self.set_sidebar_scope(SidebarScope::Active, cx);
@@ -530,43 +527,6 @@ impl Michelle {
         if transferred || reordered {
             self.save_sidebar_presentation(cx);
         }
-    }
-
-    pub(in crate::app) fn rename_sidebar_collection(
-        &mut self,
-        id: Uuid,
-        name: &str,
-        cx: &mut Context<Self>,
-    ) {
-        if self.state.rename_sidebar_project_group(id, name) {
-            self.save_sidebar_presentation(cx);
-        }
-        cx.notify();
-    }
-
-    pub(in crate::app) fn rename_sidebar_session(
-        &mut self,
-        session_id: Uuid,
-        title: &str,
-        cx: &mut Context<Self>,
-    ) {
-        let title = title.trim().to_owned();
-        let should_update = !title.is_empty()
-            && self
-                .state
-                .sessions
-                .iter()
-                .find(|session| session.id == session_id)
-                .is_some_and(|session| session.title != title);
-        if should_update
-            && self
-                .state
-                .session_mut(session_id)
-                .is_some_and(|session| session.set_title(&title))
-        {
-            self.save();
-        }
-        cx.notify();
     }
 }
 /// Recency for sidebar ordering. A submitted turn promotes the
@@ -920,10 +880,6 @@ impl Michelle {
     ) -> bool {
         if !self.state.remove_sidebar_project_group(id) {
             return false;
-        }
-        if self.sidebar_ui.rename_row == Some(SidebarRow::Collection(SidebarCollection::Group(id)))
-        {
-            self.sidebar_ui.rename_row = None;
         }
         if self.sidebar_ui.scope == SidebarScope::Folder(id) {
             self.set_sidebar_scope(SidebarScope::Active, cx);

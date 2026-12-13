@@ -15,10 +15,10 @@ use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes};
 use objc2_quartz_core::{
     CAMetalDisplayLink, CAMetalDisplayLinkDelegate, CAMetalDisplayLinkUpdate, CAMetalLayer,
 };
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use smol::channel::{self, Receiver, Sender};
 
 use super::{
+    native_view,
     theme_snapshot::SnapshotWindow,
     theme_snapshot_renderer::{SnapshotLoader, SnapshotRenderer},
 };
@@ -307,17 +307,6 @@ impl SnapshotProgress {
         self.started
             .is_some_and(|started| started.elapsed() < DURATION)
     }
-}
-
-fn native_view(window: &Window) -> Option<(&NSView, MainThreadMarker)> {
-    let main_thread = MainThreadMarker::new()?;
-    let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw()
-    else {
-        return None;
-    };
-    // GPUI owns the NSView for the lifetime of the window handle.
-    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    Some((view, main_thread))
 }
 
 fn is_ordered_in(window: &Window) -> bool {

@@ -167,4 +167,5 @@ pub(crate) const SYMBOLS: &[&str] = &[
     "wifi",
     "wrench.and.screwdriver",
     "xmark",
+    "xmark.circle.fill",
 ];

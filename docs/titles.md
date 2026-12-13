@@ -16,13 +16,15 @@ provider that does not.
 
 | Field | Owner | Set by |
 | --- | --- | --- |
-| `title` | the user | inline rename; wins whenever it differs from `DEFAULT_TITLE` |
+| `title` | the user | Rename in the command palette |
 | `auto_title` | the provider | `DriverEvent::AutoTitleUpdated`, and the local fallback below |
 
 [`display_title`](../crates/michelle-protocol/src/model.rs#L940) resolves them:
 an explicit `title` first, then `auto_title`, then `DEFAULT_TITLE`
 (`"New task"`, [model.rs:841](../crates/michelle-protocol/src/model.rs#L841)).
 A provider title therefore never overwrites a name the user typed.
+Confirming an empty field in the rename palette restores `DEFAULT_TITLE`
+and reveals the latest `auto_title` when available.
 
 ### The local fallback
 

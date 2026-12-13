@@ -4,12 +4,12 @@ use michelle_client::persistence::SidebarProjectGroup;
 use crate::ui::{
     ActivationExt, Button, ButtonStyle, IconSize, StyledTypography, TextStyle,
     sidebar::{
-        SIDEBAR_HORIZONTAL_PADDING, SIDEBAR_ITEM_GAP, SIDEBAR_ITEM_HEIGHT,
-        SIDEBAR_SECTION_HEADER_HEIGHT, SIDEBAR_TOP_PADDING, SidebarDisclosure, SidebarItemProps,
-        sidebar_focus_ring, sidebar_item,
+        SIDEBAR_HORIZONTAL_PADDING, SIDEBAR_ITEM_GAP, SIDEBAR_ITEM_HEIGHT, SIDEBAR_TOP_PADDING,
+        SidebarDisclosure, SidebarItemProps, sidebar_focus_ring, sidebar_item,
     },
 };
 
+use super::command_palette::RenameTarget;
 use super::*;
 use appearance::{AppearanceTarget, appearance_item};
 use model::*;
@@ -30,9 +30,7 @@ pub(super) struct SidebarUi {
     pub(in crate::app) onboarding_projectless_focus: FocusHandle,
 
     pub(in crate::app) appearance: Option<appearance::AppearancePicker>,
-    pub(in crate::app) rename_row: Option<SidebarRow>,
-    pub(in crate::app) remove_project_dialog: Option<remove_project::RemoveProjectDialog>,
-    pub(in crate::app) rename_input: Entity<TextInput>,
+    pub(in crate::app) clear_name_focus: FocusHandle,
     pub(in crate::app) group_header_focuses: RefCell<HashMap<SidebarGroup, FocusHandle>>,
     pub(in crate::app) list_state: ListState,
     pub(in crate::app) scrollbar: Rc<ScrollbarState>,
@@ -42,36 +40,18 @@ pub(super) struct SidebarUi {
     pub(in crate::app) reorder_animation: RefCell<Option<sidebar::SidebarReorderAnimation>>,
 }
 
-actions!(
-    michelle_sidebar,
-    [
-        CancelSidebarRename,
-        FocusSidebar,
-        FocusSidebarProjects,
-        DismissProjectRemoval
-    ]
-);
+actions!(michelle_sidebar, [FocusSidebar, FocusSidebarProjects]);
 
-const SIDEBAR_RENAME_PARENT_CONTEXT: &str = "SidebarRename";
-const SIDEBAR_RENAME_FIELD_CONTEXT: &str = "SidebarRename > TextInput";
-
-/// Sidebar shortcuts, including Escape overrides for navigation and renaming.
 pub fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("tab", SelectNextTab, Some("SidebarAppearance")),
         KeyBinding::new("shift-tab", SelectPreviousTab, Some("SidebarAppearance")),
         KeyBinding::new("cmd-shift-e", FocusSidebar, None),
         KeyBinding::new("cmd-e", FocusSidebarProjects, None),
-        KeyBinding::new("escape", DismissProjectRemoval, Some("RemoveProjectDialog")),
         KeyBinding::new(
             "escape",
             FocusComposer,
             Some("SidebarNavigation && !TextInput"),
-        ),
-        KeyBinding::new(
-            "escape",
-            CancelSidebarRename,
-            Some(SIDEBAR_RENAME_FIELD_CONTEXT),
         ),
     ]);
 }
@@ -100,7 +80,6 @@ const PINNED_SCOPES: [SidebarScope; 2] = [SidebarScope::Waiting, SidebarScope::A
 const SIDEBAR_SESSION_ROW_GAP: f32 = 1.0;
 const SIDEBAR_THREAD_HEIGHT: f32 = 50.0;
 const SIDEBAR_GROUP_HEADER_HEIGHT: f32 = SIDEBAR_ITEM_HEIGHT;
-const SIDEBAR_COLLECTION_HEADER_HEIGHT: f32 = SIDEBAR_SECTION_HEADER_HEIGHT;
 const SIDEBAR_PROJECTS_TOP_PADDING: f32 = 16.0;
 const SIDEBAR_GROUP_SPACER_HEIGHT: f32 = 16.0;
 
@@ -599,7 +578,7 @@ fn sidebar_top_aligned_offset(
     index: usize,
     row_height: impl Fn(SidebarRow) -> Pixels,
 ) -> ListOffset {
-    // Leave the focused row or rename field fully below the fade.
+    // Leave the focused row fully below the fade.
     sidebar_bottom_aligned_offset(
         rows,
         index,
@@ -651,37 +630,12 @@ impl Michelle {
         self.apply_sidebar_drop(preview, cursor_y, cx);
     }
 
-    pub(super) fn commit_sidebar_rename(&mut self, cx: &mut Context<Self>) {
-        let Some(row) = self.sidebar_ui.rename_row.take() else {
-            return;
-        };
-        let name = self.sidebar_ui.rename_input.read(cx).content().to_owned();
-        match row {
-            SidebarRow::Session(id) => self.rename_sidebar_session(id, &name, cx),
-            SidebarRow::Collection(SidebarCollection::Group(id)) => {
-                self.rename_sidebar_collection(id, &name, cx);
-            }
-            SidebarRow::Header(SidebarGroup::Project(id)) => {
-                if self.state.rename_project_for_display(id, &name)
-                    && let Err(error) = self.store.save_app_files(&self.state)
-                {
-                    self.show_toast(tr!("errors.save_local_state", error = error.to_string()));
-                }
-                cx.notify();
-            }
-            _ => {}
-        }
-    }
-}
-
-impl Michelle {
     pub(super) fn focus_sidebar_action(
         &mut self,
         _: &FocusSidebar,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.commit_sidebar_rename(cx);
         self.set_sidebar_visible(true, cx);
         self.focus_sidebar_threads(self.sidebar_ui.scope, window, cx);
     }
@@ -692,7 +646,6 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.commit_sidebar_rename(cx);
         self.set_sidebar_visible(true, cx);
         if let Some(project) = self.selected_project()
             && !sidebar_project_is_projectless(
@@ -747,6 +700,15 @@ impl Michelle {
     }
 
     fn focus_sidebar_row(&self, row: SidebarRow, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(focus) = self.reveal_sidebar_row(row, cx) else {
+            return;
+        };
+        // Virtualized rows must be painted before their focus joins the dispatch tree.
+        window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+        cx.notify();
+    }
+
+    fn reveal_sidebar_row(&self, row: SidebarRow, cx: &mut Context<Self>) -> Option<FocusHandle> {
         let focus = match row {
             SidebarRow::Filter(scope) => self
                 .menu_handle(scope.key(), cx)
@@ -767,17 +729,15 @@ impl Michelle {
                 .menu_handle(SidebarRow::session_key(id), cx)
                 .trigger_focus_handle()
                 .clone(),
-            SidebarRow::Collection(SidebarCollection::Projects) | SidebarRow::GroupSpacer => return,
+            SidebarRow::Collection(SidebarCollection::Projects) | SidebarRow::GroupSpacer => {
+                return None;
+            }
         };
         if matches!(row, SidebarRow::Filter(_)) {
-            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
-            cx.notify();
-            return;
+            return Some(focus);
         }
         let rows = self.sidebar_rows_for(row);
-        let Some(index) = rows.iter().position(|candidate| *candidate == row) else {
-            return;
-        };
+        let index = rows.iter().position(|candidate| *candidate == row)?;
         let list = if row.session_id().is_some() {
             self.sync_sidebar_thread_rows(&rows);
             &self.sidebar_ui.thread_list
@@ -798,9 +758,7 @@ impl Michelle {
         } else {
             reveal_sidebar_list_row(list, &rows, index, row_height);
         }
-        // Virtualized rows must be painted before their focus joins the dispatch tree.
-        window.on_next_frame(move |window, cx| window.focus(&focus, cx));
-        cx.notify();
+        Some(focus)
     }
 
     fn sidebar_navigation_key_down(
@@ -815,8 +773,7 @@ impl Michelle {
             row,
             SidebarRow::Header(SidebarGroup::Project(_))
                 | SidebarRow::Collection(SidebarCollection::Group(_))
-        ) && self.sidebar_ui.rename_row.is_none()
-            && event.keystroke.modifiers.alt
+        ) && event.keystroke.modifiers.alt
             && event.keystroke.modifiers.shift
             && !event.keystroke.modifiers.control
             && !event.keystroke.modifiers.platform
@@ -843,10 +800,7 @@ impl Michelle {
             cx.stop_propagation();
             return true;
         }
-        if self.sidebar_ui.rename_row.is_some()
-            || event.keystroke.modifiers.modified()
-            || !matches!(key, "up" | "down" | "home" | "end")
-        {
+        if event.keystroke.modifiers.modified() || !matches!(key, "up" | "down" | "home" | "end") {
             return false;
         }
         let rows = self.sidebar_rows_for(row);
@@ -866,17 +820,13 @@ impl Michelle {
             .icon("folder.badge.plus"),
             MenuItem::new(tr!("sidebar.create_folder"), move |window, cx| {
                 let _ = weak.update(cx, |this, cx| {
-                    this.commit_sidebar_rename(cx);
                     if let Some(id) = this
                         .state
                         .create_sidebar_project_group(&tr!("sidebar.new_folder"))
                     {
                         this.save_sidebar_presentation(cx);
-                        this.begin_sidebar_rename(
-                            SidebarRow::Collection(SidebarCollection::Group(id)),
-                            window,
-                            cx,
-                        );
+                        let row = SidebarRow::Collection(SidebarCollection::Group(id));
+                        this.begin_sidebar_rename(row, window, cx);
                     }
                 });
             })
@@ -1227,7 +1177,6 @@ impl Michelle {
         let theme = Theme::current(cx);
         let scope = SidebarScope::Project(group);
         let row = SidebarRow::Header(group);
-        let renaming = interactive && self.sidebar_ui.rename_row == Some(row);
         let group_key = group.element_key();
         let label = scope.label(self);
         let collection = match group {
@@ -1235,16 +1184,11 @@ impl Michelle {
             SidebarGroup::Projectless => SidebarCollection::Projects,
         };
         let nested = matches!(collection, SidebarCollection::Group(_));
-        let title = if renaming {
-            self.sidebar_inline_rename_field(cx).into_any_element()
-        } else {
-            label.clone().into_any_element()
-        };
         let (symbol, color) = group.icon(&self.state, &theme);
         let header = sidebar_item(
             SharedString::from(format!("sidebar-group-toggle-{group_key}")),
             symbol,
-            title,
+            label.clone(),
             SidebarItemProps {
                 selected: self.sidebar_ui.scope == scope,
                 icon_color: Some(color),
@@ -1259,17 +1203,6 @@ impl Michelle {
             },
             &theme,
         );
-        if renaming {
-            return div()
-                .w_full()
-                .pb(px(SIDEBAR_ITEM_GAP))
-                .child(header)
-                .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
-                    if this.sidebar_ui.rename_row == Some(row) {
-                        this.commit_sidebar_rename(cx);
-                    }
-                }));
-        }
         let header = header.children(
             self.sidebar_header_task_counts(row, true)
                 .map(|counts| render_sidebar_task_counts(counts, &theme)),
@@ -1391,7 +1324,7 @@ impl Michelle {
                         }
                     }
                     AppearanceTarget::Project(id) | AppearanceTarget::ProjectColor(id) => {
-                        this.open_remove_project_dialog(id, window, cx);
+                        this.prompt_remove_project(id, window, cx);
                     }
                 });
             })
@@ -1425,17 +1358,7 @@ impl Michelle {
         let keyboard_menu = menu.clone();
         let group_name = SharedString::from(format!("project-collection-header-{collection:?}"));
         let row = SidebarRow::Collection(collection);
-        let renaming = interactive && self.sidebar_ui.rename_row == Some(row);
-        let title = if renaming {
-            self.sidebar_inline_rename_field(cx).into_any_element()
-        } else {
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(label.clone())
-                .into_any_element()
-        };
+        let title = div().flex_1().min_w_0().truncate().child(label.clone());
         let header = sidebar_item(
             group_name,
             "folder.fill",
@@ -1463,7 +1386,7 @@ impl Michelle {
             self.sidebar_header_task_counts(SidebarRow::Collection(collection), collapsed)
                 .map(|counts| render_sidebar_task_counts(counts, &theme)),
         )
-        .when(interactive && !renaming, |header| {
+        .when(interactive, |header| {
             header.child(
                 div()
                     .id("folder-disclosure")
@@ -1478,7 +1401,7 @@ impl Michelle {
                     })),
             )
         })
-        .when(interactive && !renaming, |header| {
+        .when(interactive, |header| {
             header
                 .track_focus(menu.trigger_focus_handle())
                 .tab_index(0)
@@ -1513,28 +1436,11 @@ impl Michelle {
                         cx.stop_propagation();
                     }
                 }))
-        })
-        .when(renaming, |header| {
-            header.on_mouse_down_out(cx.listener(move |this, _, _, cx| {
-                if this.sidebar_ui.rename_row == Some(row) {
-                    this.commit_sidebar_rename(cx);
-                }
-            }))
         });
         if !interactive {
             return div().w_full().child(header).into_any_element();
         }
-        let header = if renaming {
-            header
-        } else {
-            self.sidebar_reorderable_row(
-                header,
-                SidebarRow::Collection(collection),
-                label.into(),
-                false,
-                cx,
-            )
-        };
+        let header = self.sidebar_reorderable_row(header, row, label.into(), false, cx);
         let weak = cx.entity().downgrade();
         let anchor = menu.clone();
         context_menu(
@@ -1545,76 +1451,21 @@ impl Michelle {
         )
     }
 
-    fn sidebar_inline_rename_field(&self, cx: &mut Context<Self>) -> Div {
-        let theme = Theme::current(cx);
-        div()
-            .key_context(SIDEBAR_RENAME_PARENT_CONTEXT)
-            .on_action(cx.listener(|this, _: &CancelSidebarRename, window, cx| {
-                this.cancel_sidebar_rename(window, cx);
-            }))
-            .flex_1()
-            .min_w_0()
-            .border_1()
-            .border_color(transparent_black())
-            .shadow(vec![sidebar_focus_ring(theme.accent)])
-            .line_height(px(SIDEBAR_COLLECTION_HEADER_HEIGHT - 2.0))
-            .rounded(px(4.0))
-            .bg(theme.background_inset)
-            .child(self.sidebar_ui.rename_input.clone())
-    }
-
     fn begin_sidebar_rename(
         &mut self,
         row: SidebarRow,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.commit_sidebar_rename(cx);
-        let name = match row {
-            SidebarRow::Session(id) => self
-                .state
-                .sessions
-                .iter()
-                .find(|session| session.id == id)
-                .map(localized_session_title),
-            SidebarRow::Collection(SidebarCollection::Group(id)) => self
-                .state
-                .sidebar_project_groups
-                .iter()
-                .find(|group| group.id == id)
-                .map(|group| group.name.clone()),
-            SidebarRow::Header(SidebarGroup::Project(id)) => self
-                .state
-                .projects
-                .iter()
-                .find(|project| project.id == id)
-                .map(|project| self.state.project_name(project).to_owned()),
-            _ => None,
+        let target = match row {
+            SidebarRow::Session(id) => RenameTarget::Session(id),
+            SidebarRow::Collection(SidebarCollection::Group(id)) => RenameTarget::Folder(id),
+            SidebarRow::Header(SidebarGroup::Project(id)) => RenameTarget::Project(id),
+            _ => return,
         };
-        let Some(name) = name else {
-            return;
-        };
-        self.sidebar_ui.rename_row = Some(row);
-        self.sidebar_ui.rename_input.update(cx, |input, cx| {
-            input.set_content(name, cx);
-            input.select_all_text(cx);
-        });
-        if matches!(row, SidebarRow::Collection(_)) {
-            let rows = self.sidebar_rows_cached();
-            self.sidebar_ui.fold.take();
-            self.sync_sidebar_rows(&rows);
-            if let Some(index) = rows.iter().position(|candidate| *candidate == row) {
-                reveal_sidebar_list_row(
-                    &self.sidebar_ui.list_state,
-                    &rows,
-                    index,
-                    sidebar_row_height,
-                );
-            }
+        if let Some(focus) = self.reveal_sidebar_row(row, cx) {
+            self.open_rename_palette(target, focus, window, cx);
         }
-        let focus = self.sidebar_ui.rename_input.read(cx).focus();
-        window.on_next_frame(move |window, cx| window.focus(&focus, cx));
-        cx.notify();
     }
 
     fn open_new_task_for_sidebar_group(
@@ -1709,19 +1560,6 @@ impl Michelle {
                     )
             },
         )
-    }
-
-    pub(super) fn finish_sidebar_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(row) = self.sidebar_ui.rename_row {
-            self.commit_sidebar_rename(cx);
-            self.focus_sidebar_row(row, window, cx);
-        }
-    }
-
-    fn cancel_sidebar_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(row) = self.sidebar_ui.rename_row.take() {
-            self.focus_sidebar_row(row, window, cx);
-        }
     }
 
     // ── Empty states ───────────────────────────────────────────────────────

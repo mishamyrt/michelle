@@ -269,6 +269,9 @@ sidebar.color_teal: Бирюзовый
 sidebar.color_gray: Серый
 sidebar.create_folder: Создать папку
 sidebar.new_folder: Новая папка
+sidebar.restore_default_title: Восстановить имя по умолчанию
+sidebar.rename_to: "Переименовать в «%{name}»"
+sidebar.clear_name: Очистить имя
 sidebar.waiting_for_you: "Ждут ответа"
 sidebar.active: "Активные"
 sidebar.active_summary: "%{threads} · Ждут ответа: %{waiting}"

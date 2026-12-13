@@ -11,12 +11,16 @@ use objc2_foundation::{NSArray, NSDate, NSPoint, NSRect, NSRunLoop, NSSize, ns_s
 use std::cell::Cell;
 use std::rc::Rc;
 
+#[path = "../src/platform/alert.rs"]
+mod alert;
+
 #[path = "../src/ui/components/menu/native/tracking.rs"]
 mod tracking;
 
 fn main() {
     let mtm = MainThreadMarker::new().unwrap();
     let _app = NSApplication::sharedApplication(mtm);
+    only_remove_is_destructive(mtm);
     let screens = NSScreen::screens(mtm);
     if screens.is_empty() {
         eprintln!("Skipping AppKit checks without a display");
@@ -26,6 +30,19 @@ fn main() {
         display_link_during_menu_tracking(mtm, &screen);
     }
     focused_field_does_not_add_autofill(mtm);
+}
+
+fn only_remove_is_destructive(mtm: MainThreadMarker) {
+    let alert = alert::destructive_alert(mtm, "Remove project?", "Details", "Отмена", "Удалить");
+    let buttons = alert.buttons();
+    let cancel = buttons.objectAtIndex(0);
+    let remove = buttons.objectAtIndex(1);
+    assert!(!cancel.hasDestructiveAction());
+    assert_eq!(cancel.tag(), 0);
+    assert_eq!(cancel.keyEquivalent().to_string(), "\u{1b}");
+    assert!(remove.hasDestructiveAction());
+    assert_eq!(remove.tag(), 1);
+    assert!(remove.keyEquivalent().is_empty());
 }
 
 fn display_link_during_menu_tracking(mtm: MainThreadMarker, screen: &NSScreen) {

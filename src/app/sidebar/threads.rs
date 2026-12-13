@@ -177,7 +177,6 @@ impl Michelle {
         if self.sidebar_ui.scope == scope {
             return;
         }
-        self.commit_sidebar_rename(cx);
         let height_changed = self.sidebar_ui.scope.thread_height() != scope.thread_height();
         self.sidebar_ui.scope = scope;
         if let SidebarScope::Project(SidebarGroup::Project(id)) = scope {
@@ -590,42 +589,15 @@ impl Michelle {
             session.status,
             SessionStatus::Connecting | SessionStatus::Working
         );
-        let rename_input = (interactive && self.sidebar_ui.rename_row == Some(sidebar_row))
-            .then(|| self.sidebar_ui.rename_input.clone());
-        let renaming = rename_input.is_some();
-        let title = if let Some(rename_input) = rename_input {
-            div()
-                .id(SharedString::from(format!("rename-field-{session_key}")))
-                .key_context(SIDEBAR_RENAME_PARENT_CONTEXT)
-                .on_action(cx.listener(|this, _: &CancelSidebarRename, window, cx| {
-                    this.cancel_sidebar_rename(window, cx);
-                }))
-                .h(px(18.0))
-                .w_full()
-                .min_w_0()
-                .px(px(4.0))
-                .rounded(px(4.0))
-                .border_1()
-                .border_color(transparent_black())
-                .shadow(vec![sidebar_focus_ring(theme.accent)])
-                .bg(theme.background_inset)
-                .flex()
-                .items_center()
-                .text_style(TextStyle::BODY)
-                .text_color(theme.text)
-                .child(rename_input)
-                .into_any_element()
-        } else {
-            div()
-                .w_full()
-                .min_w_0()
-                .truncate()
-                .line_clamp(1)
-                .text_style(TextStyle::BODY)
-                .text_color(theme.text)
-                .child(SharedString::from(localized_session_title(session)))
-                .into_any_element()
-        };
+        let label = SharedString::from(localized_session_title(session));
+        let title = div()
+            .w_full()
+            .min_w_0()
+            .truncate()
+            .line_clamp(1)
+            .text_style(TextStyle::BODY)
+            .text_color(theme.text)
+            .child(label.clone());
         let michelle = cx.entity().downgrade();
         let keyboard_menu = menu.clone();
         let unseen = self.notifications.unseen_completions.contains(&session_id);
@@ -721,7 +693,7 @@ impl Michelle {
                             .child(name)
                     })),
             )
-            .when(interactive && !renaming, |element| {
+            .when(interactive, |element| {
                 element
                     .track_focus(&row_focus)
                     .tab_index(0)
@@ -761,50 +733,34 @@ impl Michelle {
                 .child(row)
                 .into_any_element();
         }
-        let row = if !renaming {
-            self.sidebar_reorderable_row(
-                row,
-                sidebar_row,
-                localized_session_title(session).into(),
-                self.sidebar_session_can_move_to_project(session),
-                cx,
-            )
-        } else {
-            row
-        };
-        let row = if renaming {
-            div()
-                .w_full()
-                .child(row)
-                .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
-                    if this.sidebar_ui.rename_row == Some(sidebar_row) {
-                        this.commit_sidebar_rename(cx);
-                    }
-                }))
-                .into_any_element()
-        } else {
-            context_menu(
-                div().w_full().child(row),
-                SharedString::from(format!("menu-{session_key}")),
-                &menu,
-                move |_| {
-                    let rename_michelle = michelle.clone();
-                    let remove_michelle = michelle.clone();
-                    vec![
-                        MenuItem::new(tr!("common.rename"), move |window, cx| {
-                            let _ = rename_michelle.update(cx, |michelle, cx| {
-                                michelle.begin_sidebar_rename(sidebar_row, window, cx);
-                            });
-                        }),
-                        MenuItem::Separator,
-                        MenuItem::new(tr!("common.remove"), move |_, cx| {
-                            let _ = remove_michelle
-                                .update(cx, |michelle, cx| michelle.remove_session(session_id, cx));
-                        }),
-                    ]
-                },
-            )
-        };
+        let row = self.sidebar_reorderable_row(
+            row,
+            sidebar_row,
+            label,
+            self.sidebar_session_can_move_to_project(session),
+            cx,
+        );
+        let row = context_menu(
+            div().w_full().child(row),
+            SharedString::from(format!("menu-{session_key}")),
+            &menu,
+            move |_| {
+                let rename_michelle = michelle.clone();
+                let remove_michelle = michelle.clone();
+                vec![
+                    MenuItem::new(tr!("common.rename"), move |window, cx| {
+                        let _ = rename_michelle.update(cx, |michelle, cx| {
+                            michelle.begin_sidebar_rename(sidebar_row, window, cx);
+                        });
+                    }),
+                    MenuItem::Separator,
+                    MenuItem::new(tr!("common.remove"), move |_, cx| {
+                        let _ = remove_michelle
+                            .update(cx, |michelle, cx| michelle.remove_session(session_id, cx));
+                    }),
+                ]
+            },
+        );
 
         div()
             .w_full()
