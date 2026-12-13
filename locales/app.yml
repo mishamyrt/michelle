@@ -360,9 +360,9 @@ settings.code_font_size:
 settings.code_font_size_description:
   en: Text size in the file editor, diffs, code blocks, and tool output
 settings.sidebar_gesture:
-  en: Use a gesture to toggle a sidebar
+  en: Use gestures to show and hide sidebars
 settings.sidebar_gesture_description:
-  en: Swipe right with two fingers to show the left sidebar, or left to hide it.
+  en: In either half of the window, swipe with two fingers toward the center to show that sidebar or toward the edge to hide it.
 settings.sidebar_swipe:
   en: Swipe
 settings.sidebar_option_swipe:

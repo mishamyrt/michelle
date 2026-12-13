@@ -180,8 +180,8 @@ settings.content_font_size: Размер текста контента
 settings.content_font_size_description: Размер текста сообщений, документов и вводимых запросов
 settings.code_font_size: Размер шрифта кода
 settings.code_font_size_description: Размер текста в редакторе файлов, изменениях, блоках кода и выводе инструментов
-settings.sidebar_gesture: Показывать и скрывать боковую панель жестом
-settings.sidebar_gesture_description: Смахните двумя пальцами вправо, чтобы показать левую панель, или влево, чтобы скрыть её.
+settings.sidebar_gesture: Показывать и скрывать боковые панели жестом
+settings.sidebar_gesture_description: В левой или правой половине окна смахните двумя пальцами к центру, чтобы показать панель с этой стороны, или к краю, чтобы скрыть её.
 settings.sidebar_swipe: Смахивание
 settings.sidebar_option_swipe: Option-смахивание
 settings.sidebar_gesture_off: Выкл.
