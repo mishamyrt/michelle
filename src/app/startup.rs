@@ -34,31 +34,17 @@ impl Michelle {
         });
         let user_input_answer = cx
             .new(|cx| TextInput::new(window, cx).placeholder(tr!("user_input.other_placeholder")));
-        let command_palette_search = cx.new(|cx| {
-            TextInput::new(window, cx)
-                .clear_on_escape()
-                .placeholder(tr!("command_palette.placeholder"))
-        });
-        let model_search = cx.new(|cx| {
-            TextInput::new(window, cx)
-                .clear_on_escape()
-                .placeholder(tr!("input.search_models"))
-        });
-        let branch_search = cx.new(|cx| {
-            TextInput::new(window, cx)
-                .clear_on_escape()
-                .placeholder(tr!("input.search_branches"))
-        });
-        let branch_create_input = cx.new(|cx| {
-            TextInput::new(window, cx)
-                .clear_on_escape()
-                .placeholder(tr!("input.new_branch_name"))
-        });
-        let project_search = cx.new(|cx| {
-            TextInput::new(window, cx)
-                .clear_on_escape()
-                .placeholder(tr!("input.search_projects"))
-        });
+        // The palette handles Escape itself so only the command list clears its query first.
+        let command_palette_search =
+            cx.new(|cx| TextInput::new(window, cx).placeholder(tr!("command_palette.placeholder")));
+        let model_search =
+            cx.new(|cx| TextInput::new(window, cx).placeholder(tr!("input.search_models")));
+        let branch_search =
+            cx.new(|cx| TextInput::new(window, cx).placeholder(tr!("input.search_branches")));
+        let branch_create_input =
+            cx.new(|cx| TextInput::new(window, cx).placeholder(tr!("input.new_branch_name")));
+        let project_search =
+            cx.new(|cx| TextInput::new(window, cx).placeholder(tr!("input.search_projects")));
         let daemon_port = state.app_settings.daemon_exposure.port.to_string();
         let daemon_origins = state.app_settings.daemon_exposure.allowed_origins_text();
         let daemon_port_input = cx.new(|cx| {
@@ -334,7 +320,6 @@ impl Michelle {
             let onboarding_add_project_focus = cx.focus_handle();
             let onboarding_projectless_focus = cx.focus_handle();
             let model_picker_empty_focus = cx.focus_handle();
-            let model_picker_favorite_focus = cx.focus_handle();
             let task_switcher_focus = cx.focus_handle();
             cx.on_focus_out(
                 &task_switcher_focus,
@@ -383,6 +368,8 @@ impl Michelle {
                     // app had focus — a checkout in a terminal, an edit in an
                     // editor. Coming back is the moment to re-check.
                     this.invalidate_workspace_queries(cx);
+                } else {
+                    this.close_command_palette(window, cx);
                 }
             })
             .detach();
@@ -849,6 +836,11 @@ impl Michelle {
                 },
                 composer_ui: composer::ComposerUi {
                     input: composer,
+                    model_focus: cx.focus_handle(),
+                    reasoning_focus: cx.focus_handle(),
+                    mode_focus: cx.focus_handle(),
+                    workspace_focus: cx.focus_handle(),
+                    branch_focus: cx.focus_handle(),
                     autocomplete: autocomplete::AutocompleteUi::new(),
                 },
                 sessions: sessions::model::SessionModel {
@@ -883,7 +875,6 @@ impl Michelle {
                 },
                 model_picker_ui: model_picker::ModelPickerUi::new(
                     model_search,
-                    model_picker_favorite_focus,
                     model_picker_empty_focus,
                 ),
                 branch_picker_ui: branch_picker::BranchPickerUi::new(

@@ -1,81 +1,38 @@
-//! The empty-state headline opens a project picker with a filter field and a
-//! virtualized list. The add-project and no-project actions are pinned below
-//! the list.
-//!
-//! Projects are ranked only while the picker is open.
-
-use crate::ui::squircle::{SquircleExt, SquircleStyled, squircle};
-use crate::ui::{IconSize, SelectableRow, SfSymbol};
-use gpui::BoxShadow;
+//! Searchable project picker shared by the empty chat greeting and the command palette.
+use super::command_palette::{self, PalettePicker};
+use super::*;
+use crate::ui::{IconSize, SearchPalette, SfSymbol};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Matcher, Utf32Str};
-
-use super::*;
-use crate::ui::primitives::navigation::next_picker_highlight;
 
 pub(super) mod model;
 use model::{ProjectPickerRow, group_project_entries, project_row_index, visible_project_entries};
 
 pub(in crate::app) struct ProjectPickerUi {
     pub(in crate::app) search: Entity<TextInput>,
-    pub(in crate::app) highlight: Option<usize>,
     pub(in crate::app) list_state: ListState,
-    pub(in crate::app) rows: RefCell<Vec<ProjectPickerRow>>,
-    pub(in crate::app) scrollbar: Rc<ScrollbarState>,
+    scrollbar: Rc<ScrollbarState>,
+    rows: Vec<ProjectPickerRow>,
+    actions: Vec<ProjectPickerAction>,
+    highlight: usize,
 }
 
 impl ProjectPickerUi {
-    pub(in crate::app) fn new(
-        project_search: Entity<TextInput>,
-        project_picker_list_state: ListState,
-    ) -> Self {
+    pub(in crate::app) fn new(search: Entity<TextInput>, list_state: ListState) -> Self {
         Self {
-            search: project_search,
-            highlight: None,
-            list_state: project_picker_list_state,
-            rows: RefCell::new(Vec::new()),
+            search,
+            list_state,
             scrollbar: ScrollbarState::new(),
+            rows: Vec::new(),
+            actions: Vec::new(),
+            highlight: 0,
         }
     }
 }
 
-const PROJECT_PICKER_ROW_HEIGHT: f32 = 28.0;
-/// Rows drawn before the list scrolls, including group headings.
-const PROJECT_PICKER_VISIBLE_ROWS: f32 = 11.0;
-const PROJECT_PICKER_WIDTH: f32 = 320.0;
+const PROJECT_PICKER_VISIBLE_ROWS: usize = 11;
 
-fn styled_project_picker_row(
-    row: SelectableRow,
-    highlighted: bool,
-    theme: &Theme,
-) -> SelectableRow {
-    row.h(px(PROJECT_PICKER_ROW_HEIGHT))
-        .px(px(11.0))
-        .gap(px(4.0))
-        .rounded(px(8.0))
-        .highlighted(highlighted)
-        .checkmark_at_start()
-        .font_weight(FontWeight::MEDIUM)
-        .bg(if highlighted {
-            theme.menu_selection.background
-        } else {
-            gpui::transparent_black()
-        })
-        .text_color(if highlighted {
-            theme.menu_selection.foreground
-        } else {
-            theme.text
-        })
-        .hover(|style| {
-            style
-                .bg(theme.menu_selection.background)
-                .text_color(theme.menu_selection.foreground)
-        })
-        .active(|style| style.opacity(1.0))
-}
-
-/// A keyboard-reachable target, in drawn order: the filtered project rows,
-/// then the two pinned actions.
+/// Selectable rows in display order, followed by the two pinned actions.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ProjectPickerAction {
     Select(Uuid),
@@ -84,380 +41,243 @@ enum ProjectPickerAction {
 }
 
 impl Michelle {
+    pub(super) fn can_choose_project(&self) -> bool {
+        super::render::can_choose_project(self.selected_session(), self.state.selected_project)
+    }
+
     pub(super) fn open_project_picker_action(
         &mut self,
         _: &crate::OpenProjectPicker,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let handle = self.project_picker_handle(cx);
-        if handle.is_open() {
-            return;
-        }
-        let other_open: Vec<_> = self
-            .shell_ui
-            .menus
-            .borrow()
-            .values()
-            .filter(|menu| menu.is_open())
-            .cloned()
-            .collect();
-        // Toggle observers update Michelle, so release this entity's lease first.
-        window.defer(cx, move |window, cx| {
-            for menu in other_open {
-                menu.close(window, cx);
-            }
-            crate::ui::menu::toggle_popover(&handle, MenuAlign::BelowLeft, window, cx);
-        });
+        self.toggle_palette_picker(PalettePicker::Projects, window, cx);
     }
 
-    /// Opening resets the filter and keyboard cursor and focuses the field.
-    /// Closing returns focus to the composer.
-    pub(super) fn project_picker_handle(&self, cx: &mut Context<Self>) -> ContextMenuHandle {
-        let weak = cx.entity().downgrade();
-        let search = self.project_picker_ui.search.clone();
-        let search_focus = search.read(cx).focus_handle(cx);
-        self.menu_handle_with("empty-state-project", cx, move |open, window, cx| {
-            let _ = weak.update(cx, |this, cx| {
-                this.project_picker_ui.highlight = None;
-                if open {
-                    // Forces the next sync to reset the list, which also
-                    // scrolls the current project back into view.
-                    this.project_picker_ui.rows.borrow_mut().clear();
-                    search.update(cx, |input, cx| input.clear(cx));
-                } else {
-                    let focus = this.composer_focus(cx);
-                    window.focus(&focus, cx);
-                }
-                cx.notify();
-            });
-            if open {
-                let search_focus = search_focus.clone();
-                window.on_next_frame(move |window, _| {
-                    window.on_next_frame(move |window, cx| window.focus(&search_focus, cx));
-                });
-            }
-        })
-    }
-
-    pub(super) fn render_project_picker<E>(
-        &self,
-        trigger: E,
-        handle: &ContextMenuHandle,
-        cx: &mut Context<Self>,
-    ) -> AnyElement
-    where
-        E: ParentElement + Styled + InteractiveElement + IntoElement + 'static,
-    {
-        let theme = Theme::current(cx);
-        let selected_project = self.state.selected_project;
-        let projectless_selected = self.selected_project().is_some_and(Project::is_projectless);
-        let projects = Rc::new(if handle.is_open() {
-            let entries = visible_project_entries(
-                &self.state,
-                self.project_picker_ui.search.read(cx).content(),
-                &mut self.project_picker.matcher.borrow_mut(),
-            );
-            group_project_entries(entries, &self.state.sidebar_project_groups)
-        } else {
-            Vec::new()
-        });
-        if handle.is_open() {
-            self.sync_project_picker_rows(&projects);
-        }
-        let actions = Rc::new(
-            projects
-                .iter()
-                .filter_map(ProjectPickerRow::project_id)
-                .map(ProjectPickerAction::Select)
-                .chain([
-                    ProjectPickerAction::NewProject,
-                    ProjectPickerAction::NoProject,
-                ])
-                .collect::<Vec<_>>(),
-        );
-        let highlight = self
-            .project_picker_ui
-            .highlight
-            .filter(|index| *index < actions.len());
-        let highlighted_action = highlight.and_then(|index| actions.get(index)).copied();
-        let weak = cx.entity().downgrade();
-        let search = self.project_picker_ui.search.clone();
-        let list_state = self.project_picker_ui.list_state.clone();
-        let scrollbar_state = self.project_picker_ui.scrollbar.clone();
-
-        popover(
-            trigger,
-            handle,
-            MenuAlign::BelowLeft,
-            move |popover, window, app_cx| {
-                let search_focused = search.read(app_cx).is_visually_focused(window);
-                let rows = if projects.is_empty() {
-                    div()
-                        .h(px(64.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(sp(12.5))
-                        .text_color(theme.text_faint)
-                        .child(tr!("project.none_found"))
-                        .into_any_element()
-                } else {
-                    let list_projects = projects.clone();
-                    let list_weak = weak.clone();
-                    let list_popover = popover.clone();
-                    let height = (projects.len() as f32).min(PROJECT_PICKER_VISIBLE_ROWS)
-                        * PROJECT_PICKER_ROW_HEIGHT;
-                    div()
-                        .id("project-picker-list")
-                        .relative()
-                        .w_full()
-                        .h(px(height))
-                        .flex_none()
-                        .child(
-                            list(list_state.clone(), move |index, _window, _cx| {
-                                let Some(row) = list_projects.get(index) else {
-                                    return div().into_any_element();
-                                };
-                                let (project_id, name) = match row {
-                                    ProjectPickerRow::Header(name) => {
-                                        return div()
-                                            .h(px(PROJECT_PICKER_ROW_HEIGHT))
-                                            .flex()
-                                            .pl(px(10.0))
-                                            .pr(px(10.0))
-                                            .items_center()
-                                            .text_style(TextStyle::SUBHEADLINE.bold())
-                                            .text_color(theme.text_tertiary)
-                                            .truncate()
-                                            .child(name.clone())
-                                            .into_any_element();
-                                    }
-                                    ProjectPickerRow::Project(id, name) => (id, name),
-                                };
-                                let project_id = *project_id;
-                                let select_weak = list_weak.clone();
-                                let select_popover = list_popover.clone();
-                                styled_project_picker_row(
-                                    SelectableRow::new(
-                                        SharedString::from(format!("project-row-{project_id}")),
-                                        name.clone(),
-                                    )
-                                    .selected(selected_project == Some(project_id)),
-                                    highlighted_action
-                                        == Some(ProjectPickerAction::Select(project_id)),
-                                    &theme,
-                                )
-                                .on_click(move |_, window, cx| {
-                                    select_popover.close(window, cx);
-                                    window.refresh();
-                                    let _ = select_weak.update(cx, |this, cx| {
-                                        this.apply_project_picker_action(
-                                            ProjectPickerAction::Select(project_id),
-                                            cx,
-                                        );
-                                    });
-                                })
-                                .into_any_element()
-                            })
-                            .size_full(),
-                        )
-                        .child(scrollbar::vertical(&list_state, &scrollbar_state))
-                        .into_any_element()
-                };
-
-                let pinned_row = |action: ProjectPickerAction,
-                                  id: &'static str,
-                                  icon_path: &'static str,
-                                  label: String,
-                                  selected: bool| {
-                    let weak = weak.clone();
-                    let popover = popover.clone();
-                    let index = actions.iter().position(|candidate| *candidate == action);
-                    styled_project_picker_row(
-                        SelectableRow::new(id, label).selected(selected),
-                        highlight.is_some() && highlight == index,
-                        &theme,
-                    )
-                    .leading(SfSymbol::new(icon_path).size(IconSize::Small))
-                    .on_click(move |_, window, cx| {
-                        popover.close(window, cx);
-                        window.refresh();
-                        let _ = weak.update(cx, |this, cx| {
-                            this.apply_project_picker_action(action, cx);
-                        });
-                    })
-                };
-
-                let navigate = |key: &'static str| {
-                    let weak = weak.clone();
-                    let action_count = actions.len();
-                    move |cx: &mut App| {
-                        let _ = weak.update(cx, |this, cx| {
-                            this.move_project_picker_highlight(key, action_count, cx);
-                        });
-                    }
-                };
-                let next = navigate("down");
-                let previous = navigate("up");
-                let next_tab = navigate("down");
-                let previous_tab = navigate("up");
-                let confirm_weak = weak.clone();
-                let confirm_actions = actions.clone();
-                let confirm_popover = popover.clone();
-
-                div()
-                    .w(px(PROJECT_PICKER_WIDTH))
-                    .relative()
-                    .p(px(5.0))
-                    .rounded(px(12.0))
-                    .text_style(TextStyle::BODY)
-                    .shadow_lg()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        squircle()
-                            .rounded(px(12.0))
-                            .bg(theme.background_raised)
-                            .border(px(0.5))
-                            .border_color(theme.border_strong)
-                            .border_inside()
-                            .absolute_expand(),
-                    )
-                    .on_action(move |_: &SelectNextEntry, _, cx| next(cx))
-                    .on_action(move |_: &SelectPreviousEntry, _, cx| previous(cx))
-                    // Nothing here cycles tabs, so tab steps through the rows
-                    // like the command palette's.
-                    .on_action(move |_: &SelectNextTab, _, cx| next_tab(cx))
-                    .on_action(move |_: &SelectPreviousTab, _, cx| previous_tab(cx))
-                    .on_action(move |_: &ConfirmEntry, window, cx| {
-                        // Read the live cursor: a keystroke can arrive before
-                        // the frame that redraws the last move.
-                        let action = confirm_weak
-                            .update(cx, |this, _| {
-                                confirm_actions
-                                    .get(this.project_picker_ui.highlight.unwrap_or(0))
-                                    .copied()
-                            })
-                            .ok()
-                            .flatten();
-                        let Some(action) = action else {
-                            return;
-                        };
-                        // Close before applying: the toggle observer updates
-                        // `Michelle`, so it cannot run inside the update below.
-                        confirm_popover.close(window, cx);
-                        window.refresh();
-                        let _ = confirm_weak.update(cx, |this, cx| {
-                            this.apply_project_picker_action(action, cx);
-                        });
-                    })
-                    .child(
-                        div()
-                            .id("project-picker-search")
-                            .w_full()
-                            .h(px(32.0))
-                            .flex_none()
-                            .mb(px(10.0))
-                            .px(px(10.0))
-                            .squircle()
-                            .rounded(px(9.0))
-                            .border(px(0.5))
-                            .shadow(if search_focused {
-                                vec![
-                                    BoxShadow::new(px(0.0), px(0.0), theme.accent)
-                                        .spread_radius(px(1.5))
-                                        .inset(),
-                                    BoxShadow::new(px(0.0), px(2.0), theme.accent.alpha(0.25))
-                                        .blur_radius(px(3.0)),
-                                ]
-                            } else {
-                                vec![]
-                            })
-                            .border_color(theme.border_strong)
-                            .bg(theme.background_raised)
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(icon("magnifyingglass", 14.0, theme.text_tertiary))
-                            .child(div().min_w_0().flex_1().child(search.clone())),
-                    )
-                    .child(rows)
-                    .child(div().mx(px(6.0)).my(px(4.0)).h(px(1.0)).bg(theme.border))
-                    .child(pinned_row(
-                        ProjectPickerAction::NewProject,
-                        "project-picker-new",
-                        "folder.badge.plus",
-                        tr!("project.new_project"),
-                        false,
-                    ))
-                    .child(pinned_row(
-                        ProjectPickerAction::NoProject,
-                        "project-picker-none",
-                        "xmark",
-                        tr!("project.no_project"),
-                        projectless_selected,
-                    ))
-                    .into_any_element()
-            },
-        )
-    }
-
-    /// Keep the virtualized list's item count in step with the filtered rows.
-    /// Rows have one fixed height, so a changed set only needs its count.
-    fn sync_project_picker_rows(&self, rows: &[ProjectPickerRow]) {
-        let mut cached = self.project_picker_ui.rows.borrow_mut();
-        if cached.as_slice() == rows {
-            return;
-        }
-        *cached = rows.to_vec();
+    pub(super) fn prepare_project_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.project_picker_ui
-            .list_state
-            .reset_with_uniform_height(rows.len(), px(PROJECT_PICKER_ROW_HEIGHT));
+            .search
+            .update(cx, |input, cx| input.clear(cx));
+        self.refresh_project_picker_rows(cx);
+        let focus = self.project_picker_ui.search.read(cx).focus();
+        crate::ui::focus_dialog_input(window, cx, focus, |this, _| {
+            this.command_palette.showing_picker(PalettePicker::Projects)
+        });
     }
 
-    /// Move the drawn selection. The filter field keeps focus throughout, so
-    /// typing continues to narrow the list.
-    fn move_project_picker_highlight(
+    fn refresh_project_picker_rows(&mut self, cx: &mut Context<Self>) {
+        if !self.command_palette.showing_picker(PalettePicker::Projects) {
+            return;
+        }
+        let picker = &mut self.project_picker_ui;
+        let entries = visible_project_entries(
+            &self.state,
+            picker.search.read(cx).content(),
+            &mut self.project_picker.matcher,
+        );
+        picker.rows = group_project_entries(entries, &self.state.sidebar_project_groups);
+        picker.actions = picker
+            .rows
+            .iter()
+            .filter_map(ProjectPickerRow::project_id)
+            .map(ProjectPickerAction::Select)
+            .chain([
+                ProjectPickerAction::NewProject,
+                ProjectPickerAction::NoProject,
+            ])
+            .collect();
+        picker.highlight = 0;
+        picker
+            .list_state
+            .reset_with_uniform_height(picker.rows.len(), px(SearchPalette::ROW_HEIGHT));
+        cx.notify();
+    }
+
+    fn move_project_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let picker = &mut self.project_picker_ui;
+        if let Some(next) =
+            command_palette::next_selection_index(picker.highlight, picker.actions.len(), delta)
+        {
+            picker.highlight = next;
+            if let Some(row) = project_row_index(&picker.rows, next) {
+                picker.list_state.scroll_to_reveal_item(row);
+            }
+            cx.notify();
+        }
+    }
+
+    fn confirm_project_choice(
         &mut self,
-        key: &str,
-        action_count: usize,
+        action: ProjectPickerAction,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let current = self
-            .project_picker_ui
-            .highlight
-            .filter(|index| *index < action_count);
-        let Some(next) = next_picker_highlight(current, action_count, key) else {
-            return;
-        };
-        self.project_picker_ui.highlight = Some(next);
-        // The pinned actions sit outside the list and are always visible.
-        if let Some(row_index) = project_row_index(&self.project_picker_ui.rows.borrow(), next) {
-            self.project_picker_ui
-                .list_state
-                .scroll_to_reveal_item(row_index);
+        self.close_command_palette(window, cx);
+        if self.can_choose_project() {
+            self.apply_project_picker_action(action, cx);
         }
-        cx.notify();
+    }
+
+    fn project_choice_row(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        label: impl Into<SharedString>,
+        action: ProjectPickerAction,
+        theme: &Theme,
+        cx: &Context<Self>,
+    ) -> crate::ui::SelectableRow {
+        let picker = &self.project_picker_ui;
+        let selected = match action {
+            ProjectPickerAction::Select(id) => self.state.selected_project == Some(id),
+            ProjectPickerAction::NoProject => {
+                self.selected_project().is_some_and(Project::is_projectless)
+            }
+            ProjectPickerAction::NewProject => false,
+        };
+        SearchPalette::row(
+            id,
+            label.into(),
+            picker.actions.get(picker.highlight) == Some(&action),
+            theme,
+        )
+        .checkmark_at_start()
+        .selected(selected)
+        .on_highlight(cx.listener(move |this, _, _, cx| {
+            let picker = &mut this.project_picker_ui;
+            if let Some(index) = picker
+                .actions
+                .iter()
+                .position(|candidate| *candidate == action)
+            {
+                picker.highlight = index;
+                cx.notify();
+            }
+        }))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.confirm_project_choice(action, window, cx);
+        }))
+    }
+
+    pub(super) fn render_palette_projects(
+        &self,
+        max_height: f32,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::current(cx);
+        let picker = &self.project_picker_ui;
+        let rows = if picker.rows.is_empty() {
+            div()
+                .h(px(64.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_style(TextStyle::CALL_OUT)
+                .text_color(theme.text_faint)
+                .child(tr!("project.none_found"))
+                .into_any_element()
+        } else {
+            let footer = 2.0 * SearchPalette::ROW_HEIGHT + 9.0;
+            let available =
+                max_height - SearchPalette::HEADER_HEIGHT - SearchPalette::INSET - footer;
+            let height = SearchPalette::results_height(
+                picker.rows.len().min(PROJECT_PICKER_VISIBLE_ROWS),
+                available,
+            );
+            div()
+                .id("project-picker-list")
+                .relative()
+                .w_full()
+                .h(px(height))
+                .flex_none()
+                .child(
+                    list(
+                        picker.list_state.clone(),
+                        cx.processor(move |this, index: usize, _, cx| {
+                            match &this.project_picker_ui.rows[index] {
+                                ProjectPickerRow::Header(name) => {
+                                    SearchPalette::heading(name.clone(), &theme).into_any_element()
+                                }
+                                ProjectPickerRow::Project(id, name) => this
+                                    .project_choice_row(
+                                        SharedString::from(format!("project-row-{id}")),
+                                        name.clone(),
+                                        ProjectPickerAction::Select(*id),
+                                        &theme,
+                                        cx,
+                                    )
+                                    .into_any_element(),
+                            }
+                        }),
+                    )
+                    .size_full()
+                    .pt(px(SearchPalette::RESULTS_GAP)),
+                )
+                .child(scrollbar::vertical(&picker.list_state, &picker.scrollbar))
+                .into_any_element()
+        };
+        let card = SearchPalette::new(picker.search.clone())
+            .scope(
+                tr!("command_palette.choose_project")
+                    .trim_end_matches('…')
+                    .to_owned(),
+            )
+            .build_window(&theme)
+            .id("project-picker")
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_action(
+                cx.listener(|this, _: &command_palette::Dismiss, window, cx| {
+                    this.dismiss_command_palette(window, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &command_palette::Back, window, cx| {
+                if this.project_picker_ui.search.read(cx).content().is_empty() {
+                    this.dismiss_command_palette(window, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .on_action(
+                cx.listener(|this, _: &command_palette::Confirm, window, cx| {
+                    let picker = &this.project_picker_ui;
+                    if let Some(&action) = picker.actions.get(picker.highlight) {
+                        this.confirm_project_choice(action, window, cx);
+                    }
+                }),
+            );
+        Self::bind_palette_navigation(card, Self::move_project_selection, cx)
+            .child(rows)
+            .child(div().mx(px(6.0)).my(px(4.0)).h(px(1.0)).bg(theme.border))
+            .child(
+                self.project_choice_row(
+                    "project-picker-new",
+                    tr!("project.new_project"),
+                    ProjectPickerAction::NewProject,
+                    &theme,
+                    cx,
+                )
+                .leading(SfSymbol::new("folder.badge.plus").size(IconSize::Small)),
+            )
+            .child(
+                self.project_choice_row(
+                    "project-picker-none",
+                    tr!("project.no_project"),
+                    ProjectPickerAction::NoProject,
+                    &theme,
+                    cx,
+                )
+                .leading(SfSymbol::new("xmark").size(IconSize::Small)),
+            )
+            .into_any_element()
     }
 }
 
-pub(super) fn subscribe_search(search_input: &Entity<TextInput>, cx: &mut Context<Michelle>) {
-    cx.subscribe(
-        search_input,
-        |this: &mut Michelle, search, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Edited) {
-                if search.read(cx).content().trim().is_empty() {
-                    this.project_picker_ui.highlight = None;
-                } else {
-                    this.project_picker_ui.highlight = Some(0);
-                    this.project_picker_ui.list_state.scroll_to_reveal_item(0);
-                }
-                cx.notify();
-            }
-        },
-    )
+pub(super) fn subscribe_search(search: &Entity<TextInput>, cx: &mut Context<Michelle>) {
+    cx.subscribe(search, |this, _, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Edited) {
+            this.refresh_project_picker_rows(cx);
+        }
+    })
     .detach();
 }
 

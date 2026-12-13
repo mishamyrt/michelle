@@ -37,6 +37,7 @@ actions!(
     michelle_menu,
     [
         DismissMenu,
+        BackToParent,
         SelectNextEntry,
         SelectPreviousEntry,
         SelectNextTab,
@@ -73,8 +74,8 @@ mod tests;
 
 pub use item::MenuItem;
 pub use placement::MenuAlign;
-pub(crate) use state::window_menu_activity;
 pub use state::{ContextMenuHandle, init};
+pub(crate) use state::{child_menu_surface, window_menu_activity};
 pub(crate) use surface::native_dropdown_menu_with_enabled;
 pub use surface::{
     context_menu, dropdown_menu, native_dropdown_menu, popover, toggle_dropdown, toggle_popover,

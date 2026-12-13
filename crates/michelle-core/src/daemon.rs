@@ -623,8 +623,14 @@ impl Backend for MichelleBackend {
                     project: None,
                 })
             }
-            Command::SearchSessionMessages { query, limit } => {
-                let matches = self.task_store.session_message_search(query, limit)()?;
+            Command::SearchSessionMessages {
+                query,
+                limit,
+                session_ids,
+            } => {
+                let matches =
+                    self.task_store
+                        .session_message_search(query, limit, session_ids)()?;
                 Ok(ResponsePayload::SessionMessageMatches { matches })
             }
             Command::ListProviderSessions { provider, limit } => {

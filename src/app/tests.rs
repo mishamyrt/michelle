@@ -1821,7 +1821,7 @@ fn computer_use_navigation_is_available_in_all_builds() {
 #[test]
 fn switched_off_providers_leave_the_picker_except_for_their_locked_session() {
     use super::model_picker::model::{ModelPickerRow, visible_picker_rows};
-    use crate::model::{FavoriteModel, ProviderModel, ProviderProbe};
+    use crate::model::{ProviderModel, ProviderProbe};
     let probe = |provider, model: &str| ProviderProbe {
         provider,
         installed: true,
@@ -1833,39 +1833,28 @@ fn switched_off_providers_leave_the_picker_except_for_their_locked_session() {
         probe(ProviderKind::Claude, "claude-sonnet-5"),
         probe(ProviderKind::Codex, "gpt-5.6-sol"),
     ];
-    let favorites = [FavoriteModel {
-        provider: ProviderKind::Claude,
-        model: "claude-sonnet-5".into(),
-    }];
     let disabled = [ProviderKind::Claude];
-    let rows = visible_picker_rows(&probes, &favorites, &disabled, None, "");
+    let rows = visible_picker_rows(&probes, &disabled, None, "");
     assert_eq!(rows.len(), 2);
     assert!(matches!(
         rows[0],
-        ModelPickerRow::Header(Some(ProviderKind::Codex))
+        ModelPickerRow::Header(ProviderKind::Codex)
     ));
-    assert!(visible_picker_rows(&probes, &favorites, &disabled, None, "claude").is_empty());
-    let rows = visible_picker_rows(
-        &probes,
-        &favorites,
-        &disabled,
-        Some(ProviderKind::Claude),
-        "",
-    );
-    assert_eq!(rows.len(), 4);
-    assert!(matches!(rows[0], ModelPickerRow::Header(None)));
+    assert!(visible_picker_rows(&probes, &disabled, None, "claude").is_empty());
+    let rows = visible_picker_rows(&probes, &disabled, Some(ProviderKind::Claude), "");
+    assert_eq!(rows.len(), 2);
     assert!(matches!(
-        rows[2],
-        ModelPickerRow::Header(Some(ProviderKind::Claude))
+        rows[0],
+        ModelPickerRow::Header(ProviderKind::Claude)
     ));
 }
 
 #[test]
-fn model_picker_groups_favorites_first_without_removing_provider_rows() {
+fn model_picker_lists_each_model_under_its_provider_and_skips_headers() {
     use super::model_picker::model::{
         ModelPickerRow, next_model_picker_highlight, visible_picker_rows,
     };
-    use crate::model::{FavoriteModel, ProviderModel, ProviderProbe};
+    use crate::model::{ProviderModel, ProviderProbe};
     let probe = |provider, installed, names: &[&str]| ProviderProbe {
         provider,
         installed,
@@ -1881,51 +1870,30 @@ fn model_picker_groups_favorites_first_without_removing_provider_rows() {
         probe(ProviderKind::Claude, true, &["Claude Sonnet"]),
         probe(ProviderKind::Cursor, false, &["auto"]),
     ];
-    let favorites = [
-        FavoriteModel {
-            provider: ProviderKind::Codex,
-            model: "GPT Terra".into(),
-        },
-        FavoriteModel {
-            provider: ProviderKind::Claude,
-            model: "Claude Sonnet".into(),
-        },
-        FavoriteModel {
-            provider: ProviderKind::Cursor,
-            model: "auto".into(),
-        },
-    ];
-    let rows = visible_picker_rows(&probes, &favorites, &[], None, "");
-    assert_eq!(rows.len(), 8);
-    assert!(matches!(rows[0], ModelPickerRow::Header(None)));
-    assert!(
-        matches!(&rows[1], ModelPickerRow::Model { model_id, in_favorites: true, .. } if model_id == "GPT Terra")
-    );
+    let rows = visible_picker_rows(&probes, &[], None, "");
     assert!(matches!(
-        rows[3],
-        ModelPickerRow::Header(Some(ProviderKind::Claude))
+        rows.as_slice(),
+        [
+            ModelPickerRow::Header(ProviderKind::Claude),
+            ModelPickerRow::Model { .. },
+            ModelPickerRow::Header(ProviderKind::Codex),
+            ModelPickerRow::Model { .. },
+            ModelPickerRow::Model { .. },
+        ]
     ));
-    assert!(matches!(
-        rows[5],
-        ModelPickerRow::Header(Some(ProviderKind::Codex))
-    ));
-    assert!(rows[1].same_model(&rows[7]));
-    assert!(!rows[1].same_model_row(&rows[7]));
     assert_eq!(next_model_picker_highlight(None, &rows, "down"), Some(1));
-    assert_eq!(next_model_picker_highlight(Some(2), &rows, "down"), Some(4));
-    assert_eq!(next_model_picker_highlight(Some(1), &rows, "up"), Some(7));
+    assert_eq!(next_model_picker_highlight(Some(1), &rows, "down"), Some(3));
+    assert_eq!(next_model_picker_highlight(Some(1), &rows, "up"), Some(4));
     assert_eq!(next_model_picker_highlight(Some(4), &rows, "home"), Some(1));
-    assert_eq!(next_model_picker_highlight(Some(4), &rows, "end"), Some(7));
-    let rows = visible_picker_rows(&probes, &favorites, &[], None, "codex terra");
-    assert_eq!(rows.len(), 4);
-    assert!(rows[1].same_model(&rows[3]));
-    let rows = visible_picker_rows(&probes, &favorites, &[], None, "sol");
-    assert_eq!(rows.len(), 2);
+    assert_eq!(next_model_picker_highlight(Some(1), &rows, "end"), Some(4));
+    let filtered = visible_picker_rows(&probes, &[], None, "codex terra");
+    assert_eq!(filtered.len(), 2);
     assert!(matches!(
-        rows[0],
-        ModelPickerRow::Header(Some(ProviderKind::Codex))
+        filtered[0],
+        ModelPickerRow::Header(ProviderKind::Codex)
     ));
-    let rows = visible_picker_rows(&probes, &favorites, &[], None, "sonnet terra");
+    assert!(filtered[1].same_model(&rows[4]));
+    let rows = visible_picker_rows(&probes, &[], None, "sonnet terra");
     assert!(rows.is_empty());
     assert_eq!(next_model_picker_highlight(None, &rows, "down"), None);
 }

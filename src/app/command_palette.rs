@@ -1,4 +1,4 @@
-//! The window-wide command palette opened with the platform's primary shortcut + K.
+//! Window-wide commands and active chat search.
 //!
 //! The search field keeps real focus while the list cursor is drawn, matching
 //! native pickers and Zed's command palette. Metadata results rebuild when the
@@ -10,10 +10,16 @@ use gpui::{KeyBinding, StyledText, TextRun, actions};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Matcher, Utf32Str};
 
+mod chats;
+mod options;
+mod scroll;
+mod worktrees;
+use super::model_picker::traits::ModelTrait;
 use super::task_switcher::MAX_RECENT_TASKS;
 use super::*;
 use crate::ui::squircle::{SquircleStyled, squircle};
-use crate::ui::{StyledTypography, TextStyle};
+use crate::ui::{SearchPalette, StyledTypography, TextStyle};
+pub(super) use options::OptionMenu;
 
 actions!(
     michelle_command_palette,
@@ -25,6 +31,8 @@ actions!(
         SelectPageDown,
         SelectPageUp,
         Confirm,
+        OpenSubmenu,
+        Back,
         Dismiss
     ]
 );
@@ -41,21 +49,19 @@ const RECENT_TASK_SHORTCUTS: [(&str, &str); MAX_RECENT_TASKS] = [
     ("cmd-4", "⌘4"),
     ("cmd-5", "⌘5"),
 ];
-const MAX_TASK_RESULTS: usize = 12;
 const MAX_RESUME_RESULTS: usize = 30;
 const PROVIDER_SESSION_CATALOG_LIMIT: usize = 250;
-const MESSAGE_SEARCH_LIMIT: usize = 50;
 const MESSAGE_SEARCH_CACHE_CAPACITY: usize = 24;
 const PAGE_STEP: isize = 7;
 const MESSAGE_SEARCH_DEBOUNCE: Duration = Duration::from_millis(90);
-const SEARCH_ROW_HEIGHT: f32 = 60.0;
-const SECTION_HEADER_HEIGHT: f32 = 30.0;
-const UNLABELED_SECTION_TOP_MARGIN: f32 = 8.0;
-const RESULT_ROW_HEIGHT: f32 = 37.0;
-const CONTENT_RESULT_ROW_HEIGHT: f32 = 64.0;
-const EMPTY_RESULTS_HEIGHT: f32 = 180.0;
-const RESULTS_BOTTOM_PADDING: f32 = 8.0;
-const MAX_CARD_HEIGHT: f32 = 480.0;
+const SEARCH_ROW_HEIGHT: f32 = SearchPalette::HEADER_HEIGHT;
+const SECTION_HEADER_HEIGHT: f32 = SearchPalette::ROW_HEIGHT;
+const RESULTS_GAP: f32 = SearchPalette::RESULTS_GAP;
+const RESULT_ROW_HEIGHT: f32 = SearchPalette::ROW_HEIGHT;
+const CONTENT_RESULT_ROW_HEIGHT: f32 = 44.0;
+const EMPTY_RESULTS_HEIGHT: f32 = 150.0;
+const CARD_INSETS: f32 = SEARCH_ROW_HEIGHT + SearchPalette::INSET;
+const MAX_CARD_HEIGHT: f32 = 468.0;
 
 /// Bind list navigation beneath the focused one-line input. This is registered
 /// after the input's bindings, although the more-specific key context would
@@ -73,9 +79,9 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("pagedown", SelectPageDown, Some(SEARCH_CONTEXT)),
         KeyBinding::new("pageup", SelectPageUp, Some(SEARCH_CONTEXT)),
         KeyBinding::new("enter", Confirm, Some(SEARCH_CONTEXT)),
-        // Bound at the palette, not the field: the query field's own
-        // clear-on-escape outranks this (deeper context) while it has text,
-        // and an empty field propagates the keystroke down to it.
+        KeyBinding::new("right", OpenSubmenu, Some(SEARCH_CONTEXT)),
+        KeyBinding::new("left", Back, Some(SEARCH_CONTEXT)),
+        KeyBinding::new("backspace", Back, Some(SEARCH_CONTEXT)),
         KeyBinding::new("escape", Dismiss, Some("CommandPalette")),
     ]);
     cx.bind_keys(
@@ -90,41 +96,52 @@ pub fn init(cx: &mut App) {
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum PaletteSection {
-    RecentTasks,
-    Tasks,
+    Chats,
     Sessions,
     Providers,
+    Mode,
+    Workspace,
+    Worktrees,
+    Reasoning,
+    ServiceTier,
+    ContextWindow,
     Commands,
     Settings,
 }
 
 impl PaletteSection {
     fn has_header(self) -> bool {
-        self != Self::Providers
+        !matches!(
+            self,
+            Self::Commands
+                | Self::Chats
+                | Self::Providers
+                | Self::Mode
+                | Self::Workspace
+                | Self::Reasoning
+        )
     }
 
     fn label(self) -> String {
         crate::i18n::translate(match self {
-            Self::RecentTasks => "command_palette.recent_tasks",
-            Self::Tasks => "command_palette.tasks",
+            Self::Chats => "sidebar.chats",
             Self::Sessions => "command_palette.sessions",
             Self::Providers => "command_palette.providers",
+            Self::Mode => "command_palette.mode",
+            Self::Workspace => "command_palette.workspace",
+            Self::Worktrees => "command_palette.worktrees",
+            Self::Reasoning => "models.reasoning",
+            Self::ServiceTier => "models.service_tier",
+            Self::ContextWindow => "models.context_window",
             Self::Commands => "command_palette.commands",
             Self::Settings => "command_palette.settings",
         })
-    }
-
-    fn query_rank(self) -> usize {
-        match self {
-            Self::Commands | Self::Sessions | Self::Providers => 0,
-            Self::RecentTasks | Self::Tasks => 1,
-            Self::Settings => 2,
-        }
     }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PaletteIcon {
+    Choice(bool),
     Asset(&'static str),
     Provider(ProviderKind),
 }
@@ -170,9 +187,18 @@ impl PaletteIdentifier {
     }
 }
 
+/// These pickers own a virtualized list and a search field independent of their parent.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum PalettePicker {
+    Projects,
+    Models,
+    Branches,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum PaletteAction {
     NewTask,
+    Chats,
     Resume,
     ChooseResumeProvider,
     SelectResumeProvider(ProviderKind),
@@ -181,8 +207,11 @@ enum PaletteAction {
     FocusComposer,
     OpenTerminal,
     CopyIdentifier(PaletteIdentifier),
-    ChooseModel,
-    ModelTraits,
+    Picker(PalettePicker),
+    SetWorkspace(Uuid, SessionWorkspace),
+    Options(OptionMenu),
+    SetTrait(Uuid, ModelTrait, String),
+    SetMode(Uuid, RuntimeMode),
     ToggleUsage,
     CollapseSidebarGroups,
     ToggleSidebar,
@@ -191,12 +220,41 @@ enum PaletteAction {
     SelectTask(Uuid),
 }
 
+impl PaletteAction {
+    fn has_submenu(&self) -> bool {
+        matches!(
+            self,
+            Self::Chats
+                | Self::Resume
+                | Self::ChooseResumeProvider
+                | Self::Picker(_)
+                | Self::Options(_)
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum CommandPaletteView {
     #[default]
     Commands,
+    Chats,
     Resume,
     ResumeProviders,
+    Options(OptionMenu),
+}
+
+impl CommandPaletteView {
+    fn placeholder(self) -> String {
+        match self {
+            CommandPaletteView::Commands => tr!("command_palette.placeholder"),
+            CommandPaletteView::Chats => tr!("command_palette.chats_placeholder"),
+            CommandPaletteView::Options(_) => tr!("command_palette.options_placeholder"),
+            CommandPaletteView::Resume => tr!("command_palette.resume_placeholder"),
+            CommandPaletteView::ResumeProviders => {
+                tr!("command_palette.resume_provider_placeholder")
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -246,14 +304,12 @@ struct ScoredPaletteItem {
 
 fn recent_task_result_index(results: &[CommandPaletteItem], slot: usize) -> Option<usize> {
     results
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| item.section == PaletteSection::RecentTasks)
-        .nth(slot)
-        .map(|(index, _)| index)
+        .get(slot)
+        .filter(|item| item.section == PaletteSection::Chats && item.shortcut.is_some())
+        .map(|_| slot)
 }
 
-fn next_selection_index(selected: usize, len: usize, delta: isize) -> Option<usize> {
+pub(super) fn next_selection_index(selected: usize, len: usize, delta: isize) -> Option<usize> {
     if len == 0 {
         return None;
     }
@@ -374,51 +430,60 @@ fn same_provider_session(left: &ProviderResumeCursor, right: &ProviderResumeCurs
     left.provider() == right.provider() && left.native_id() == right.native_id()
 }
 
-fn command_palette_results_height(results: &[CommandPaletteItem], show_empty_state: bool) -> f32 {
-    let content_height = if show_empty_state {
-        EMPTY_RESULTS_HEIGHT
-    } else {
-        let mut previous_section = None;
-        results
-            .iter()
-            .map(|item| {
-                let section_leading_height = if previous_section != Some(item.section) {
-                    if item.section.has_header() {
-                        SECTION_HEADER_HEIGHT
-                    } else {
-                        UNLABELED_SECTION_TOP_MARGIN
-                    }
-                } else {
-                    0.0
-                };
-                if previous_section != Some(item.section) {
-                    previous_section = Some(item.section);
-                }
-                section_leading_height + command_palette_row_height(item)
-            })
-            .sum()
-    };
-    content_height + RESULTS_BOTTOM_PADDING
+fn command_palette_results_height(
+    results: &[CommandPaletteItem],
+    show_empty_state: bool,
+    available: f32,
+) -> f32 {
+    if show_empty_state {
+        return EMPTY_RESULTS_HEIGHT.min(available);
+    }
+    let mut previous = None;
+    let mut height = RESULTS_GAP.min(available);
+    for item in results {
+        let mut next = height + command_palette_row_height(item);
+        if previous != Some(item.section) {
+            if item.section.has_header() {
+                next += SECTION_HEADER_HEIGHT;
+            } else if previous.is_some() {
+                next += RESULTS_GAP;
+            }
+        }
+        if next > available {
+            return available;
+        }
+        height = next;
+        previous = Some(item.section);
+    }
+    height
+}
+
+fn command_palette_layer(top: f32) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id("command-palette-layer")
+        .absolute()
+        .inset_0()
+        .occlude()
+        .px(px(24.0))
+        .pt(px(top))
+        .flex()
+        .items_start()
+        .justify_center()
 }
 
 fn command_palette_results_container(
     height: f32,
-    first_section: Option<PaletteSection>,
+    has_results: bool,
     scroll: &ScrollHandle,
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id("command-palette-results")
-        .h(px(height))
-        .flex_none()
+        .map(|list| SearchPalette::viewport(list, height))
+        .pb(px(SearchPalette::INSET))
         .overflow_y_scroll()
         .track_scroll(scroll)
-        .px(px(8.0))
-        .pb(px(RESULTS_BOTTOM_PADDING.min(height)))
         // GPUI includes padding, but excludes the first child's margin, in scroll limits.
-        .when(
-            first_section.is_some_and(|section| !section.has_header()),
-            |list| list.pt(px(UNLABELED_SECTION_TOP_MARGIN)),
-        )
+        .when(has_results, |list| list.pt(px(RESULTS_GAP)))
 }
 
 fn reveal_command_palette_item(scroll: &ScrollHandle, index: usize) {
@@ -427,11 +492,11 @@ fn reveal_command_palette_item(scroll: &ScrollHandle, index: usize) {
         return;
     };
     let bounds = scroll.bounds();
-    let height = (bounds.size.height - px(RESULTS_BOTTOM_PADDING)).max(px(0.0));
-    let bottom = bounds.top() + height;
+    let top = bounds.top() + px(RESULTS_GAP);
+    let bottom = bounds.bottom() - px(SearchPalette::INSET);
     let mut offset = scroll.offset();
-    if item.size.height > height || item.top() + offset.y < bounds.top() {
-        offset.y = bounds.top() - item.top();
+    if item.size.height > bottom - top || item.top() + offset.y < top {
+        offset.y = top - item.top();
     } else if item.bottom() + offset.y > bottom {
         offset.y = bottom - item.bottom();
     }
@@ -439,18 +504,40 @@ fn reveal_command_palette_item(scroll: &ScrollHandle, index: usize) {
     scroll.set_offset(offset);
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PaletteEntry {
+    Commands,
+    Direct,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DismissTarget {
+    Close,
+    PickerParent,
+    CommandsFromChats,
+    CommandsFromResume,
+    CommandsFromOptions(OptionMenu),
+    Resume,
+}
+
 pub(super) struct CommandPaletteUi {
     search: Entity<TextInput>,
-    open: bool,
+    entry: Option<PaletteEntry>,
+    picker: Option<PalettePicker>,
     focus_generation: u64,
     previous_focus: Option<FocusHandle>,
     view: CommandPaletteView,
+    commands_query: String,
+    resume_query: String,
     results: Vec<CommandPaletteItem>,
+    chat_list: ListState,
+    chat_scrollbar: Rc<ScrollbarState>,
     message_searches: QueryCache<String, Vec<crate::persistence::SessionMessageMatch>>,
     active_message_query: Option<String>,
     message_matches_query: Option<String>,
     message_matches: HashMap<Uuid, crate::persistence::SessionMessageMatch>,
     message_search_pending: bool,
+    worktrees: worktrees::WorktreeList,
     provider_sessions: Vec<ProviderSessionSummary>,
     resume_provider: ProviderKind,
     provider_sessions_pending: bool,
@@ -466,16 +553,22 @@ impl CommandPaletteUi {
     pub(super) fn new(search: Entity<TextInput>) -> Self {
         Self {
             search,
-            open: false,
+            entry: None,
+            picker: None,
             focus_generation: 0,
             previous_focus: None,
             view: CommandPaletteView::Commands,
+            commands_query: String::new(),
+            resume_query: String::new(),
             results: Vec::new(),
+            chat_list: ListState::new(0, ListAlignment::Top, px(100.0)),
+            chat_scrollbar: ScrollbarState::new(),
             message_searches: QueryCache::new(MESSAGE_SEARCH_CACHE_CAPACITY),
             active_message_query: None,
             message_matches_query: None,
             message_matches: HashMap::new(),
             message_search_pending: false,
+            worktrees: worktrees::WorktreeList::new(),
             provider_sessions: Vec::new(),
             resume_provider: ProviderKind::default(),
             provider_sessions_pending: false,
@@ -488,8 +581,63 @@ impl CommandPaletteUi {
         }
     }
 
+    fn can_enter_submenu(&self, cx: &App) -> bool {
+        let input = self.search.read(cx);
+        input.selected_range().is_empty()
+            && input.cursor() == input.content().len()
+            && self
+                .results
+                .get(self.selected)
+                .is_some_and(|item| item.action.has_submenu())
+    }
+
+    fn can_go_back(&self, cx: &mut App) -> bool {
+        if !self.search.read(cx).content().is_empty() {
+            cx.propagate();
+            return false;
+        }
+        self.view != CommandPaletteView::Commands
+    }
+
+    pub(super) fn showing_picker(&self, picker: PalettePicker) -> bool {
+        self.is_open() && self.picker == Some(picker)
+    }
+
+    pub(super) fn showing_options(&self, menu: OptionMenu) -> bool {
+        self.is_open() && self.picker.is_none() && self.view == CommandPaletteView::Options(menu)
+    }
+
     pub(super) fn is_open(&self) -> bool {
-        self.open
+        self.entry.is_some()
+    }
+
+    /// Only a visit through the command list gives a subpanel a way back to it.
+    fn dismiss_target(&self) -> DismissTarget {
+        match (self.entry, self.picker, self.view) {
+            (Some(_), None, CommandPaletteView::ResumeProviders) => DismissTarget::Resume,
+            (Some(PaletteEntry::Commands), Some(_), _) => DismissTarget::PickerParent,
+            (Some(PaletteEntry::Commands), None, CommandPaletteView::Chats) => {
+                DismissTarget::CommandsFromChats
+            }
+            (Some(PaletteEntry::Commands), None, CommandPaletteView::Resume) => {
+                DismissTarget::CommandsFromResume
+            }
+            (Some(PaletteEntry::Commands), None, CommandPaletteView::Options(menu)) => {
+                DismissTarget::CommandsFromOptions(menu)
+            }
+            _ => DismissTarget::Close,
+        }
+    }
+
+    fn clear_root_query(&self, cx: &mut App) -> bool {
+        if self.view != CommandPaletteView::Commands
+            || self.picker.is_some()
+            || self.search.read(cx).content().is_empty()
+        {
+            return false;
+        }
+        self.search.update(cx, |input, cx| input.clear(cx));
+        true
     }
 }
 
@@ -500,8 +648,16 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.command_palette.open {
-            self.open_command_palette(window, cx);
+        if !self.command_palette.is_open() {
+            self.open_command_palette(
+                PaletteEntry::Direct,
+                CommandPaletteView::Commands,
+                window,
+                cx,
+            );
+        }
+        if self.command_palette.picker.is_some() {
+            self.leave_palette_picker(window, cx);
         }
         self.open_command_palette_resume_view(None, cx);
     }
@@ -512,14 +668,56 @@ impl Michelle {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.command_palette.open {
-            self.close_command_palette(window, cx);
-        } else {
-            self.open_command_palette(window, cx);
-        }
+        self.toggle_palette_view(CommandPaletteView::Commands, window, cx);
     }
 
-    fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_chat_search_action(
+        &mut self,
+        _: &crate::ToggleChatSearch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_palette_view(CommandPaletteView::Chats, window, cx);
+    }
+
+    fn toggle_palette_view(
+        &mut self,
+        view: CommandPaletteView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.command_palette.is_open() {
+            let same = self.command_palette.view == view && self.command_palette.picker.is_none();
+            self.close_command_palette(window, cx);
+            if same {
+                return;
+            }
+        }
+        let entry = if view == CommandPaletteView::Commands {
+            PaletteEntry::Commands
+        } else {
+            PaletteEntry::Direct
+        };
+        self.open_command_palette(entry, view, window, cx);
+    }
+
+    fn open_composer_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_command_palette(
+            PaletteEntry::Direct,
+            CommandPaletteView::Commands,
+            window,
+            cx,
+        );
+        self.command_palette.previous_focus = Some(self.composer_focus(cx));
+    }
+
+    fn open_command_palette(
+        &mut self,
+        entry: PaletteEntry,
+        view: CommandPaletteView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let open_menus = self
             .shell_ui
             .menus
@@ -536,8 +734,10 @@ impl Michelle {
             Some(self.composer_focus(cx))
         };
 
-        self.command_palette.open = true;
-        self.command_palette.view = CommandPaletteView::Commands;
+        self.command_palette.entry = Some(entry);
+        self.command_palette.commands_query.clear();
+        self.command_palette.resume_query.clear();
+        self.command_palette.view = view;
         self.command_palette.focus_generation =
             self.command_palette.focus_generation.wrapping_add(1);
         self.command_palette.message_searches.clear();
@@ -554,9 +754,10 @@ impl Michelle {
             .provider_session_generation
             .wrapping_add(1);
         let focus_generation = self.command_palette.focus_generation;
-        self.command_palette
-            .search
-            .update(cx, |input, cx| input.clear(cx));
+        self.command_palette.search.update(cx, |input, cx| {
+            input.set_placeholder(view.placeholder(), cx);
+            input.clear(cx);
+        });
         self.refresh_command_palette_results("", false, cx);
 
         // Closing an open GPUI menu can call its toggle observers back into
@@ -577,7 +778,8 @@ impl Michelle {
             window.on_next_frame(move |window, cx| {
                 let mut should_focus = false;
                 let _ = weak.update(cx, |this, _| {
-                    should_focus = this.command_palette.open
+                    should_focus = this.command_palette.is_open()
+                        && this.command_palette.picker.is_none()
                         && this.command_palette.focus_generation == focus_generation;
                 });
                 if should_focus {
@@ -588,11 +790,12 @@ impl Michelle {
         cx.notify();
     }
 
-    fn close_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.command_palette.open {
+    pub(super) fn close_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.command_palette.is_open() {
             return;
         }
-        self.command_palette.open = false;
+        self.command_palette.entry = None;
+        self.command_palette.picker = None;
         self.command_palette.focus_generation =
             self.command_palette.focus_generation.wrapping_add(1);
         self.command_palette.active_message_query = None;
@@ -619,152 +822,95 @@ impl Michelle {
             .command_palette
             .provider_session_generation
             .wrapping_add(1);
-        self.command_palette.search.update(cx, |input, cx| {
-            input.set_placeholder(tr!("command_palette.placeholder"), cx);
-            input.clear(cx);
-        });
-        self.refresh_command_palette_results("", false, cx);
-        cx.notify();
+        let query = std::mem::take(&mut self.command_palette.commands_query);
+        self.restore_palette_selection(query, PaletteAction::Resume, cx);
     }
 
-    fn leave_command_palette_resume_provider_view(&mut self, cx: &mut Context<Self>) {
-        self.command_palette.view = CommandPaletteView::Resume;
-        self.command_palette.search.update(cx, |input, cx| {
-            input.set_placeholder(tr!("command_palette.resume_placeholder"), cx);
-            input.clear(cx);
+    fn restore_palette_selection(
+        &mut self,
+        query: String,
+        action: PaletteAction,
+        cx: &mut Context<Self>,
+    ) {
+        let placeholder = self.command_palette.view.placeholder();
+        let changed = self.command_palette.search.update(cx, |input, cx| {
+            input.set_placeholder(placeholder, cx);
+            let changed = input.content() != query;
+            if changed {
+                input.set_content(query.clone(), cx);
+            }
+            changed
         });
-        self.refresh_command_palette_results("", false, cx);
-        cx.notify();
+        if !changed {
+            self.refresh_command_palette_results(&query, false, cx);
+        }
+        self.defer_palette_selection(action, cx);
     }
 
-    fn dismiss_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.command_palette.view {
-            CommandPaletteView::Commands => self.close_command_palette(window, cx),
-            CommandPaletteView::Resume => self.leave_command_palette_resume_view(cx),
-            CommandPaletteView::ResumeProviders => {
-                self.leave_command_palette_resume_provider_view(cx)
+    fn defer_palette_selection(&self, action: PaletteAction, cx: &mut Context<Self>) {
+        // Setting the query emits Edited, which resets the cursor. Restore it
+        // after that subscription runs, using the action's new filtered index.
+        let weak = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = weak.update(cx, |this, cx| {
+                if let Some(index) = this
+                    .command_palette
+                    .results
+                    .iter()
+                    .position(|row| row.action == action)
+                {
+                    this.command_palette.selected = index;
+                    this.scroll_to_palette_selection();
+                }
+                cx.notify();
+            });
+        });
+    }
+
+    pub(super) fn dismiss_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.command_palette.dismiss_target() {
+            DismissTarget::Close => self.close_command_palette(window, cx),
+            DismissTarget::PickerParent => self.leave_palette_picker(window, cx),
+            DismissTarget::CommandsFromChats => {
+                self.command_palette.active_message_query = None;
+                self.command_palette.message_search_pending = false;
+                self.command_palette.view = CommandPaletteView::Commands;
+                let query = std::mem::take(&mut self.command_palette.commands_query);
+                self.restore_palette_selection(query, PaletteAction::Chats, cx);
+            }
+            DismissTarget::CommandsFromResume => self.leave_command_palette_resume_view(cx),
+            DismissTarget::CommandsFromOptions(menu) => {
+                self.command_palette.view = CommandPaletteView::Commands;
+                let query = std::mem::take(&mut self.command_palette.commands_query);
+                self.restore_palette_selection(query, PaletteAction::Options(menu), cx);
+            }
+            DismissTarget::Resume => {
+                self.command_palette.view = CommandPaletteView::Resume;
+                let query = std::mem::take(&mut self.command_palette.resume_query);
+                self.restore_palette_selection(query, PaletteAction::ChooseResumeProvider, cx);
             }
         }
     }
 
     pub(super) fn refresh_command_palette_localized_text(&mut self, cx: &mut Context<Self>) {
-        let placeholder = match self.command_palette.view {
-            CommandPaletteView::Commands => tr!("command_palette.placeholder"),
-            CommandPaletteView::Resume => tr!("command_palette.resume_placeholder"),
-            CommandPaletteView::ResumeProviders => {
-                tr!("command_palette.resume_provider_placeholder")
-            }
-        };
+        let placeholder = self.command_palette.view.placeholder();
         self.command_palette
             .search
             .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
-        if self.command_palette.open {
+        if self.command_palette.is_open() {
             let query = self.command_palette.search.read(cx).content().to_owned();
             self.refresh_command_palette_results(&query, true, cx);
         }
     }
 
-    pub(super) fn command_palette_query_edited(&mut self, query: &str, cx: &mut Context<Self>) {
-        if !self.command_palette.open {
-            return;
+    /// Git discovery can finish after the user has already opened the palette.
+    pub(super) fn refresh_branch_command(&mut self, cx: &mut Context<Self>) {
+        if self.command_palette.is_open()
+            && self.command_palette.view == CommandPaletteView::Commands
+        {
+            let query = self.command_palette.search.read(cx).content().to_owned();
+            self.refresh_command_palette_results(&query, true, cx);
         }
-        if matches!(
-            self.command_palette.view,
-            CommandPaletteView::Resume | CommandPaletteView::ResumeProviders
-        ) {
-            self.refresh_command_palette_results(query, false, cx);
-            cx.notify();
-            return;
-        }
-        let query = query.trim().to_owned();
-        self.command_palette.active_message_query = (!query.is_empty()).then(|| query.clone());
-        let fetch = if query.is_empty() {
-            self.command_palette.message_matches_query = None;
-            self.command_palette.message_matches.clear();
-            self.command_palette.message_search_pending = false;
-            None
-        } else {
-            match self.command_palette.message_searches.read(&query) {
-                Query::Ready(matches) => {
-                    self.command_palette.message_matches_query = Some(query.clone());
-                    self.command_palette.message_matches = matches
-                        .iter()
-                        .cloned()
-                        .map(|matched| (matched.session_id, matched))
-                        .collect();
-                    self.command_palette.message_search_pending = false;
-                    None
-                }
-                Query::Pending => {
-                    self.command_palette.message_search_pending = true;
-                    None
-                }
-                Query::Missing(token) => {
-                    self.command_palette.message_search_pending = true;
-                    Some(token)
-                }
-            }
-        };
-        self.refresh_command_palette_results(&query, false, cx);
-        cx.notify();
-
-        let Some(token) = fetch else {
-            return;
-        };
-        let search = self
-            .store
-            .session_message_search(query.clone(), MESSAGE_SEARCH_LIMIT);
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(MESSAGE_SEARCH_DEBOUNCE)
-                .await;
-            let current = this
-                .update(cx, |this, _| {
-                    this.command_palette.open
-                        && this.command_palette.active_message_query.as_deref()
-                            == Some(query.as_str())
-                })
-                .unwrap_or(false);
-            if !current {
-                let _ = this.update(cx, |this, _| {
-                    this.command_palette.message_searches.abandon(token)
-                });
-                return;
-            }
-
-            let matches = cx
-                .background_executor()
-                .spawn(async move { search().unwrap_or_default() })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if !this
-                    .command_palette
-                    .message_searches
-                    .fulfill(token, matches)
-                {
-                    return;
-                }
-                if !this.command_palette.open
-                    || this.command_palette.active_message_query.as_deref() != Some(query.as_str())
-                {
-                    return;
-                }
-                let Query::Ready(matches) = this.command_palette.message_searches.read(&query)
-                else {
-                    return;
-                };
-                this.command_palette.message_matches_query = Some(query.clone());
-                this.command_palette.message_matches = matches
-                    .iter()
-                    .cloned()
-                    .map(|matched| (matched.session_id, matched))
-                    .collect();
-                this.command_palette.message_search_pending = false;
-                this.refresh_command_palette_results(&query, false, cx);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     fn command_palette_commands(&self) -> Vec<CommandPaletteItem> {
@@ -775,6 +921,15 @@ impl Michelle {
             current
         };
         let mut commands = vec![
+            CommandPaletteItem::command(
+                PaletteSection::Commands,
+                tr!("command_palette.search_chats"),
+                "bubble.left",
+                Some("⌘K"),
+                PaletteAction::Chats,
+                "search recent active chats switch session conversation недавние активные чаты поиск",
+                next(),
+            ),
             CommandPaletteItem::command(
                 PaletteSection::Commands,
                 tr!("command_palette.new_task"),
@@ -804,6 +959,22 @@ impl Michelle {
             ),
         ];
 
+        if self.can_choose_project() {
+            commands.push(CommandPaletteItem::command(
+                PaletteSection::Commands,
+                tr!("command_palette.choose_project"),
+                "folder.fill",
+                super::render::project_picker_shortcut_available(
+                    self.selected_session(),
+                    self.selected_project(),
+                )
+                .then_some("⌥⌘P"),
+                PaletteAction::Picker(PalettePicker::Projects),
+                "choose switch select existing project folder выбрать сменить проект папка",
+                next(),
+            ));
+        }
+
         let can_choose_model = self
             .selected_session()
             .is_some_and(|session| session.can_choose_model(session.provider));
@@ -813,7 +984,7 @@ impl Michelle {
                 tr!("command_palette.choose_model"),
                 "cpu",
                 Some("⌘/"),
-                PaletteAction::ChooseModel,
+                PaletteAction::Picker(PalettePicker::Models),
                 "choose change select model provider agent",
                 next(),
             ));
@@ -825,8 +996,44 @@ impl Michelle {
                 tr!("command_palette.model_reasoning"),
                 "brain",
                 Some("⌥⌘/"),
-                PaletteAction::ModelTraits,
+                PaletteAction::Options(OptionMenu::Reasoning),
                 "model reasoning thinking effort settings service tier context window",
+                next(),
+            ));
+        }
+
+        if let Some(session) = self.selected_session() {
+            commands.push(CommandPaletteItem::command(
+                PaletteSection::Commands,
+                tr!("command_palette.choose_mode"),
+                session.runtime_mode.icon(),
+                None,
+                PaletteAction::Options(OptionMenu::Mode),
+                "choose change mode access permissions approval",
+                next(),
+            ));
+        }
+
+        if self.can_configure_workspace() {
+            commands.push(CommandPaletteItem::command(
+                PaletteSection::Commands,
+                tr!("command_palette.choose_workspace"),
+                "folder.fill",
+                None,
+                PaletteAction::Options(OptionMenu::Workspace),
+                "choose change workspace local worktree рабочая папка воркспейс",
+                next(),
+            ));
+        }
+
+        if self.can_choose_branch() {
+            commands.push(CommandPaletteItem::command(
+                PaletteSection::Commands,
+                tr!("command_palette.choose_branch"),
+                "arrow.triangle.branch",
+                Some("⌃⌘B"),
+                PaletteAction::Picker(PalettePicker::Branches),
+                "choose change switch checkout create git branch base ветка создать переключить",
                 next(),
             ));
         }
@@ -944,77 +1151,6 @@ impl Michelle {
             commands.push(item);
         }
         commands
-    }
-
-    fn command_palette_task_items<'a>(
-        &self,
-        sessions: impl IntoIterator<Item = &'a AgentSession>,
-    ) -> Vec<CommandPaletteItem> {
-        let projects = self
-            .state
-            .projects
-            .iter()
-            .map(|project| {
-                (
-                    project.id,
-                    (
-                        self.state.project_display_name(project),
-                        project.path.to_string_lossy().into_owned(),
-                    ),
-                )
-            })
-            .collect::<HashMap<_, _>>();
-        sessions
-            .into_iter()
-            .enumerate()
-            .map(move |(order, session)| {
-                let (project, project_path) = projects
-                    .get(&session.project_id)
-                    .cloned()
-                    .unwrap_or_else(|| (tr!("project.no_project_name"), String::new()));
-                let (workspace_path, branch) = match &session.workspace {
-                    SessionWorkspace::Local => (String::new(), None),
-                    SessionWorkspace::NewWorktree { base_branch } => {
-                        (String::new(), base_branch.as_deref())
-                    }
-                    SessionWorkspace::Worktree { path, branch } => {
-                        (path.to_string_lossy().into_owned(), Some(branch.as_str()))
-                    }
-                };
-                let mut details = vec![project.clone()];
-                if let Some(branch) = branch {
-                    details.push(format!("#{branch}"));
-                }
-                if Some(session.id) == self.state.selected_session {
-                    details.push(tr!("command_palette.current"));
-                }
-                let detail = details.join(" · ");
-                let label = session.display_title().to_owned();
-                let content_match = self
-                    .command_palette
-                    .message_matches
-                    .get(&session.id)
-                    .cloned();
-                CommandPaletteItem {
-                    section: PaletteSection::Tasks,
-                    search_text: format!(
-                        "{label} {project} {project_path} {workspace_path} {} {} {} {} task session chat conversation",
-                        branch.unwrap_or_default(),
-                        session.provider.short_name(),
-                        session.provider.display_name(),
-                        session.model.as_deref().unwrap_or_default(),
-                    ),
-                    label,
-                    detail: Some(detail),
-                    icon: PaletteIcon::Provider(session.provider),
-                    shortcut: None,
-                    action: PaletteAction::SelectTask(session.id),
-                    content_match,
-                    order,
-                    recency: session.updated_at,
-                }
-            })
-            .collect()
     }
 
     fn command_palette_resume_candidates(&self) -> Vec<CommandPaletteItem> {
@@ -1153,12 +1289,12 @@ impl Michelle {
                     .position(|item| item.action == action)
             })
             .unwrap_or_else(|| usize::from(self.command_palette.results.len() > 1));
-        let scroll_index = self.command_palette_scroll_index(self.command_palette.selected);
-        self.command_palette.scroll.scroll_to_item(scroll_index);
+        self.scroll_to_palette_selection();
     }
 
-    fn refresh_command_palette_resume_provider_results(
+    fn refresh_palette_choices(
         &mut self,
+        mut candidates: Vec<CommandPaletteItem>,
         query: &str,
         preserve_selection: bool,
     ) {
@@ -1169,7 +1305,6 @@ impl Michelle {
                 .map(|item| item.action.clone())
         });
         let query = query.trim();
-        let mut candidates = self.command_palette_resume_provider_candidates();
         if !query.is_empty() {
             let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
             let mut utf32 = Vec::new();
@@ -1185,9 +1320,10 @@ impl Michelle {
                 })
                 .collect::<Vec<_>>();
             scored.sort_by(|left, right| {
-                right
-                    .score
-                    .cmp(&left.score)
+                left.item
+                    .section
+                    .cmp(&right.item.section)
+                    .then(right.score.cmp(&left.score))
                     .then(left.item.order.cmp(&right.item.order))
             });
             candidates = scored.into_iter().map(|scored| scored.item).collect();
@@ -1203,14 +1339,21 @@ impl Michelle {
             })
             .or_else(|| {
                 self.command_palette.results.iter().position(|item| {
-                    item.action
-                        == PaletteAction::SelectResumeProvider(self.command_palette.resume_provider)
+                    matches!(item.icon, PaletteIcon::Choice(true)) && query.is_empty()
+                        || item.action
+                            == PaletteAction::SelectResumeProvider(
+                                self.command_palette.resume_provider,
+                            )
                 })
             })
             .unwrap_or(0);
-        self.command_palette
-            .scroll
-            .scroll_to_item(self.command_palette_scroll_index(self.command_palette.selected));
+        if self.command_palette.view == CommandPaletteView::Options(OptionMenu::Workspace) {
+            self.command_palette
+                .worktrees
+                .update(&self.command_palette.results, self.command_palette.selected);
+        } else {
+            self.scroll_to_palette_selection();
+        }
     }
 
     fn refresh_command_palette_results(
@@ -1222,143 +1365,39 @@ impl Michelle {
         match self.command_palette.view {
             CommandPaletteView::Resume => {
                 self.refresh_command_palette_resume_results(query, preserve_selection);
-                return;
             }
             CommandPaletteView::ResumeProviders => {
-                self.refresh_command_palette_resume_provider_results(query, preserve_selection);
-                return;
-            }
-            CommandPaletteView::Commands => {}
-        }
-        let query = query.trim();
-        if query.is_empty() {
-            let mut results = self.command_palette_commands();
-            let recent_tasks = self.recent_tasks();
-            if !recent_tasks.is_empty() {
-                let recent_items = self
-                    .command_palette_task_items(recent_tasks)
-                    .into_iter()
-                    .map(|mut item| {
-                        let (_, shortcut) = RECENT_TASK_SHORTCUTS[item.order];
-                        item.section = PaletteSection::RecentTasks;
-                        item.shortcut = Some(shortcut);
-                        item.content_match = None;
-                        item
-                    });
-                results.splice(0..0, recent_items);
-            }
-            self.command_palette.results = results;
-            self.command_palette.selected = 0;
-            self.command_palette.scroll.scroll_to_item(0);
-            return;
-        }
-
-        let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
-        let message_matches_are_current =
-            self.command_palette.message_matches_query.as_deref() == Some(query);
-        let mut utf32 = Vec::new();
-        let candidates = self
-            .state
-            .sessions
-            .iter()
-            .filter(|session| session.has_started());
-        let mut tasks = self
-            .command_palette_task_items(candidates)
-            .into_iter()
-            .filter_map(|mut item| {
-                let metadata_score = pattern.score(
-                    Utf32Str::new(&item.search_text, &mut utf32),
-                    &mut self.command_palette.matcher,
+                self.refresh_palette_choices(
+                    self.command_palette_resume_provider_candidates(),
+                    query,
+                    preserve_selection,
                 );
-                let content_score = item.content_match.as_ref().and_then(|matched| {
-                    pattern.score(
-                        Utf32Str::new(&matched.snippet, &mut utf32),
-                        &mut self.command_palette.matcher,
-                    )
-                });
-                let current_content_match =
-                    message_matches_are_current && item.content_match.is_some();
-                if content_score.is_none() && !current_content_match {
-                    // Pending queries retain the last resolved transcript
-                    // snapshot, but an unrelated old excerpt should neither
-                    // keep a row alive nor be displayed under the new query.
-                    item.content_match = None;
-                }
-                metadata_score
-                    .into_iter()
-                    .chain(content_score)
-                    .max()
-                    .or_else(|| current_content_match.then_some(0))
-                    .map(|score| ScoredPaletteItem { score, item })
-            })
-            .collect::<Vec<_>>();
-        tasks.sort_by(|a, b| {
-            b.score
-                .cmp(&a.score)
-                .then(b.item.recency.cmp(&a.item.recency))
-                .then(a.item.order.cmp(&b.item.order))
-        });
-        tasks.truncate(MAX_TASK_RESULTS);
-
-        let mut commands = self
-            .command_palette_commands()
-            .into_iter()
-            .filter_map(|item| {
-                pattern
-                    .score(
-                        Utf32Str::new(&item.search_text, &mut utf32),
-                        &mut self.command_palette.matcher,
-                    )
-                    .map(|score| ScoredPaletteItem { score, item })
-            })
-            .collect::<Vec<_>>();
-        commands.sort_by(|a, b| {
-            a.item
-                .section
-                .query_rank()
-                .cmp(&b.item.section.query_rank())
-                .then(b.score.cmp(&a.score))
-                .then(a.item.order.cmp(&b.item.order))
-        });
-
-        let selected_action = preserve_selection.then(|| {
-            self.command_palette
-                .results
-                .get(self.command_palette.selected)
-                .map(|item| item.action.clone())
-        });
-        let mut scored_results = tasks;
-        scored_results.extend(commands);
-        // Stable sorting keeps each section's existing score/recency order.
-        scored_results.sort_by_key(|scored| scored.item.section.query_rank());
-        let next_results = scored_results
-            .into_iter()
-            .map(|scored| scored.item)
-            .collect::<Vec<_>>();
-        // This is the palette equivalent of TanStack Query's
-        // `keepPreviousData`: never replace useful rows with a transient blank
-        // frame while the transcript query is still in flight.
-        if should_keep_previous_command_palette_results(
-            next_results.len(),
-            self.command_palette.message_search_pending,
-            self.command_palette.results.len(),
-        ) {
-            self.command_palette.selected = 0;
-            self.command_palette.scroll.scroll_to_item(0);
-            return;
+            }
+            CommandPaletteView::Options(menu) => {
+                self.refresh_palette_choices(self.palette_options(menu), query, preserve_selection);
+            }
+            CommandPaletteView::Commands => {
+                self.refresh_palette_choices(
+                    self.command_palette_commands(),
+                    query,
+                    preserve_selection,
+                );
+            }
+            CommandPaletteView::Chats => {
+                self.refresh_chat_results(query.trim(), preserve_selection)
+            }
         }
-        self.command_palette.results = next_results;
-        self.command_palette.selected = selected_action
-            .flatten()
-            .and_then(|action| {
-                self.command_palette
-                    .results
-                    .iter()
-                    .position(|item| item.action == action)
-            })
-            .unwrap_or(0);
-        let scroll_index = self.command_palette_scroll_index(self.command_palette.selected);
-        self.command_palette.scroll.scroll_to_item(scroll_index);
+    }
+
+    fn scroll_to_palette_selection(&self) {
+        let palette = &self.command_palette;
+        if palette.selected == 0 {
+            // Revealing the first row alone can leave its padding and heading scrolled away.
+            palette.scroll.set_offset(gpui::Point::default());
+        }
+        palette
+            .scroll
+            .scroll_to_item(self.command_palette_scroll_index(palette.selected));
     }
 
     fn command_palette_scroll_index(&self, selected: usize) -> usize {
@@ -1381,10 +1420,16 @@ impl Michelle {
             return;
         };
         self.command_palette.selected = next;
-        reveal_command_palette_item(
-            &self.command_palette.scroll,
-            self.command_palette_scroll_index(next),
-        );
+        if self.command_palette.view == CommandPaletteView::Chats {
+            self.command_palette.chat_list.scroll_to_reveal_item(next);
+        } else if self.command_palette.view == CommandPaletteView::Options(OptionMenu::Workspace) {
+            self.command_palette.worktrees.reveal(next);
+        } else {
+            reveal_command_palette_item(
+                &self.command_palette.scroll,
+                self.command_palette_scroll_index(next),
+            );
+        }
         cx.notify();
     }
 
@@ -1407,6 +1452,8 @@ impl Michelle {
     }
 
     fn open_command_palette_resume_provider_view(&mut self, cx: &mut Context<Self>) {
+        self.command_palette.resume_query =
+            self.command_palette.search.read(cx).content().to_owned();
         self.command_palette.view = CommandPaletteView::ResumeProviders;
         self.command_palette.search.update(cx, |input, cx| {
             input.set_placeholder(tr!("command_palette.resume_provider_placeholder"), cx);
@@ -1416,11 +1463,21 @@ impl Michelle {
         cx.notify();
     }
 
+    fn save_command_palette_query(&mut self, cx: &App) {
+        if self.command_palette.view == CommandPaletteView::Commands {
+            self.command_palette.commands_query =
+                self.command_palette.search.read(cx).content().to_owned();
+        }
+        self.command_palette.active_message_query = None;
+        self.command_palette.message_search_pending = false;
+    }
+
     fn open_command_palette_resume_view(
         &mut self,
         provider: Option<ProviderKind>,
         cx: &mut Context<Self>,
     ) {
+        self.save_command_palette_query(cx);
         let provider = provider.unwrap_or_else(|| self.default_resume_provider());
         self.command_palette.view = CommandPaletteView::Resume;
         self.command_palette.resume_provider = provider;
@@ -1446,7 +1503,7 @@ impl Michelle {
         cx.spawn(async move |michelle, cx| {
             let result = cx.background_executor().spawn(async move { fetch() }).await;
             let _ = michelle.update(cx, |michelle, cx| {
-                if !michelle.command_palette.open
+                if !michelle.command_palette.is_open()
                     || michelle.command_palette.provider_session_generation != generation
                     || michelle.command_palette.resume_provider != provider
                 {
@@ -1593,7 +1650,7 @@ impl Michelle {
         cx.spawn(async move |michelle, cx| {
             let result = cx.background_executor().spawn(async move { fetch() }).await;
             let update = michelle.update(cx, |michelle, cx| {
-                if !michelle.command_palette.open
+                if !michelle.command_palette.is_open()
                     || michelle.command_palette.view != CommandPaletteView::Resume
                     || michelle.command_palette.provider_session_generation != generation
                     || michelle
@@ -1621,7 +1678,7 @@ impl Michelle {
             };
             let _ = window_handle.update(cx, |_, window, cx| {
                 let _ = michelle.update(cx, |michelle, cx| {
-                    if michelle.command_palette.open
+                    if michelle.command_palette.is_open()
                         && michelle.command_palette.view == CommandPaletteView::Resume
                         && michelle.command_palette.provider_session_generation == generation
                     {
@@ -1631,6 +1688,43 @@ impl Michelle {
             });
         })
         .detach();
+    }
+
+    pub(super) fn toggle_palette_picker(
+        &mut self,
+        picker: PalettePicker,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.command_palette.showing_picker(picker) {
+            self.dismiss_command_palette(window, cx);
+            return;
+        }
+        if picker == PalettePicker::Projects && !self.can_choose_project() {
+            return;
+        }
+        if picker == PalettePicker::Branches && !self.can_choose_branch() {
+            return;
+        }
+        if !self.command_palette.is_open() {
+            self.open_composer_palette(window, cx);
+        }
+        self.command_palette.picker = Some(picker);
+        match picker {
+            PalettePicker::Projects => self.prepare_project_picker(window, cx),
+            PalettePicker::Models => self.prepare_model_picker(window, cx),
+            PalettePicker::Branches => self.prepare_branch_picker(window, cx),
+        }
+        cx.notify();
+    }
+
+    fn leave_palette_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.command_palette.picker = None;
+        let focus = self.command_palette.search.read(cx).focus();
+        crate::ui::focus_dialog_input(window, cx, focus, |this, _| {
+            this.command_palette.is_open() && this.command_palette.picker.is_none()
+        });
+        cx.notify();
     }
 
     fn execute_command_palette_selection(
@@ -1650,6 +1744,29 @@ impl Michelle {
         };
 
         match action {
+            PaletteAction::Picker(picker) => {
+                self.command_palette.selected = index;
+                self.toggle_palette_picker(picker, window, cx);
+                return;
+            }
+            PaletteAction::Chats => {
+                self.save_command_palette_query(cx);
+                self.command_palette.view = CommandPaletteView::Chats;
+                self.command_palette.message_searches.clear();
+                self.command_palette.message_matches.clear();
+                self.command_palette.message_matches_query = None;
+                self.command_palette.search.update(cx, |input, cx| {
+                    input.set_placeholder(CommandPaletteView::Chats.placeholder(), cx);
+                    input.clear(cx);
+                });
+                self.refresh_chat_results("", false);
+                cx.notify();
+                return;
+            }
+            PaletteAction::Options(menu) => {
+                self.open_palette_options(menu, cx);
+                return;
+            }
             PaletteAction::Resume => {
                 self.open_command_palette_resume_view(None, cx);
                 return;
@@ -1671,6 +1788,27 @@ impl Michelle {
 
         self.close_command_palette(window, cx);
         match action {
+            PaletteAction::SetWorkspace(session_id, workspace) => {
+                if self.state.selected_session == Some(session_id) && self.can_configure_workspace()
+                {
+                    self.select_workspace(workspace, cx);
+                }
+            }
+            PaletteAction::SetMode(session_id, mode) => {
+                if self.state.selected_session == Some(session_id) {
+                    self.set_runtime_mode(mode, cx);
+                }
+            }
+            PaletteAction::SetTrait(session_id, kind, id) => {
+                if self.state.selected_session == Some(session_id)
+                    && self
+                        .model_trait_choices()
+                        .iter()
+                        .any(|option| option.kind == kind && option.id == id)
+                {
+                    self.apply_model_trait(kind, id, cx);
+                }
+            }
             PaletteAction::NewTask => self.new_session_action(&NewSession, window, cx),
             PaletteAction::OpenProject => self.new_project_action(&NewProject, window, cx),
             PaletteAction::FocusComposer => self.focus_composer_action(&FocusComposer, window, cx),
@@ -1695,32 +1833,24 @@ impl Michelle {
                 let focus = self.composer_focus(cx);
                 window.focus(&focus, cx);
             }
-            PaletteAction::ChooseModel
-            | PaletteAction::ModelTraits
-            | PaletteAction::ToggleUsage => {
+            PaletteAction::ToggleUsage => {
                 let focus = self.composer_focus(cx);
                 window.focus(&focus, cx);
                 let weak = cx.entity().downgrade();
                 window.on_next_frame(move |window, cx| {
-                    let _ = weak.update(cx, |this, cx| match action {
-                        PaletteAction::ChooseModel => {
-                            this.toggle_model_picker_action(&ToggleModelPicker, window, cx)
-                        }
-                        PaletteAction::ModelTraits => {
-                            this.toggle_model_traits_action(&ToggleModelTraits, window, cx)
-                        }
-                        PaletteAction::ToggleUsage => {
-                            this.toggle_usage_panel_action(&ToggleUsagePanel, window, cx)
-                        }
-                        _ => unreachable!(),
+                    let _ = weak.update(cx, |this, cx| {
+                        this.toggle_usage_panel_action(&ToggleUsagePanel, window, cx)
                     });
                 });
             }
-            PaletteAction::Resume
+            PaletteAction::Picker(_)
+            | PaletteAction::Chats
+            | PaletteAction::Options(_)
+            | PaletteAction::Resume
             | PaletteAction::ChooseResumeProvider
             | PaletteAction::SelectResumeProvider(_)
             | PaletteAction::ResumeProviderSession(_) => {
-                unreachable!("resume actions are handled before closing the palette")
+                unreachable!("submenus and resume actions are handled above")
             }
         }
     }
@@ -1730,59 +1860,288 @@ impl Michelle {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.command_palette.open {
+        if !self.command_palette.is_open() {
             return None;
         }
-        let theme = Theme::current(cx);
         let viewport_height = f32::from(window.viewport_size().height);
-        let top = (viewport_height * 0.09).clamp(48.0, 72.0);
-        let card_max_height =
-            (viewport_height - top - 36.0).clamp(SEARCH_ROW_HEIGHT, MAX_CARD_HEIGHT);
+        let top = SearchPalette::window_top(viewport_height);
+        let card_max_height = (viewport_height - top - 36.0).clamp(CARD_INSETS, MAX_CARD_HEIGHT);
+        let card = match self.command_palette.picker {
+            Some(PalettePicker::Projects) => self.render_palette_projects(card_max_height, cx),
+            Some(PalettePicker::Branches) => self.render_palette_branches(card_max_height, cx),
+            Some(PalettePicker::Models) => crate::ui::menu::child_menu_surface(
+                self.model_picker_ui.search.clone(),
+                cx.listener(|this, _, window, cx| this.dismiss_command_palette(window, cx)),
+            )
+            .w_full()
+            .max_w(px(SearchPalette::WIDTH))
+            .on_action(
+                cx.listener(|this, _: &crate::ui::menu::DismissMenu, window, cx| {
+                    this.dismiss_command_palette(window, cx);
+                }),
+            )
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(self.render_palette_models(card_max_height, cx))
+            .into_any_element(),
+            None => self.render_command_palette_card(card_max_height, window, cx),
+        };
+
+        let card = div()
+            .relative()
+            .w_full()
+            .max_w(px(SearchPalette::WIDTH))
+            .child(card)
+            .when_some(self.palette_scroll(), |card, scroll| {
+                card.child(SearchPalette::scroll_divider(
+                    Theme::current(cx).border_strong,
+                    move || scroll.scrolled(),
+                ))
+            });
+        let layer = command_palette_layer(top)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.close_command_palette(window, cx)),
+            )
+            .child(card);
+        Some(gpui::deferred(layer).with_priority(3).into_any_element())
+    }
+
+    pub(super) fn bind_palette_navigation(
+        card: gpui::Stateful<Div>,
+        navigate: fn(&mut Self, isize, &mut Context<Self>),
+        cx: &Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        card.key_context("CommandPalette")
+            .on_action(cx.listener(Self::toggle_command_palette_action))
+            .on_action(cx.listener(Self::toggle_chat_search_action))
+            .on_action(cx.listener(move |this, _: &SelectNext, _, cx| navigate(this, 1, cx)))
+            .on_action(cx.listener(move |this, _: &SelectPrevious, _, cx| navigate(this, -1, cx)))
+            .on_action(
+                cx.listener(move |this, _: &SelectFirst, _, cx| navigate(this, isize::MIN, cx)),
+            )
+            .on_action(
+                cx.listener(move |this, _: &SelectLast, _, cx| navigate(this, isize::MAX, cx)),
+            )
+            .on_action(
+                cx.listener(move |this, _: &SelectPageDown, _, cx| navigate(this, PAGE_STEP, cx)),
+            )
+            .on_action(
+                cx.listener(move |this, _: &SelectPageUp, _, cx| navigate(this, -PAGE_STEP, cx)),
+            )
+    }
+
+    fn render_palette_row(
+        &self,
+        index: usize,
+        search_query: &str,
+        window: &Window,
+        theme: Theme,
+        cx: &Context<Self>,
+    ) -> crate::ui::SelectableRow {
+        let item = &self.command_palette.results[index];
+        let highlighted = index == self.command_palette.selected;
+        let text_color = if highlighted {
+            theme.menu_selection.foreground
+        } else {
+            theme.text
+        };
+        let detail_color = if highlighted {
+            text_color
+        } else {
+            theme.text_tertiary
+        };
+        let importing = match &item.action {
+            PaletteAction::ResumeProviderSession(summary) => self
+                .command_palette
+                .provider_session_import
+                .as_ref()
+                .is_some_and(|cursor| same_provider_session(cursor, &summary.cursor)),
+            _ => false,
+        };
+        let detail = if importing {
+            Some(tr!("command_palette.loading_selected_session"))
+        } else {
+            item.detail.clone()
+        };
+        let content_match = item.content_match.clone();
+        let content = div()
+            .min_w_0()
+            .w_full()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(px(2.0))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(7.0))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_style(TextStyle::BODY)
+                            .child(item.label.clone()),
+                    )
+                    .when_some(detail, |row, detail| {
+                        row.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .max_w(gpui::relative(0.42))
+                                .text_style(TextStyle::CALL_OUT)
+                                .text_color(detail_color)
+                                .child(detail),
+                        )
+                    }),
+            )
+            .when_some(content_match, |column, matched| {
+                column.child(
+                    div()
+                        .min_w_0()
+                        .w_full()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_style(TextStyle::BODY)
+                        .child(palette_content_match_text(
+                            &matched,
+                            search_query,
+                            window,
+                            theme,
+                            highlighted,
+                        )),
+                )
+            });
+        let nested = item.action.has_submenu();
+        SearchPalette::row(("command-palette-row", index), content, highlighted, &theme)
+            .map(SearchPalette::clip_row)
+            .h(px(command_palette_row_height(item)))
+            .map(|row| match item.icon {
+                PaletteIcon::Choice(checked) => row.checkmark_at_start().selected(checked),
+                _ if importing => row.leading(motion::spinner(14.0, text_color)),
+                PaletteIcon::Asset(path) => row.leading(icon(path, 14.0, text_color)),
+                PaletteIcon::Provider(provider) => {
+                    row.leading(provider_mark(provider, 14.0, text_color))
+                }
+            })
+            .when_some(
+                match item.action {
+                    PaletteAction::SetMode(_, mode) => Some(mode),
+                    _ => None,
+                },
+                |row, mode| row.tooltip(Tooltip::text(mode.description())),
+            )
+            .when(nested || item.shortcut.is_some(), |row| {
+                row.trailing(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(7.0))
+                        .text_style(TextStyle::CALL_OUT)
+                        .text_color(detail_color)
+                        .children(item.shortcut)
+                        .when(nested, |tail| {
+                            tail.child(SearchPalette::submenu_chevron().color(text_color))
+                        }),
+                )
+            })
+            .on_highlight(cx.listener(move |this, _, _, cx| {
+                this.set_command_palette_selection(index, cx);
+            }))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.execute_command_palette_selection(Some(index), window, cx);
+                cx.stop_propagation();
+            }))
+    }
+
+    fn render_command_palette_card(
+        &self,
+        card_max_height: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::current(cx);
         let selected = self
             .command_palette
             .selected
             .min(self.command_palette.results.len().saturating_sub(1));
-        let search_query = self.command_palette.search.read(cx).content().to_owned();
+        let search_query = self.command_palette.search.read(cx).content();
         let resume_view = self.command_palette.view == CommandPaletteView::Resume;
-        let resume_session_count = self
-            .command_palette
-            .results
-            .iter()
-            .filter(|item| matches!(&item.action, PaletteAction::ResumeProviderSession(_)))
-            .count();
+        let worktrees = (self.command_palette.view
+            == CommandPaletteView::Options(OptionMenu::Workspace))
+        .then_some(&self.command_palette.worktrees);
+        let fixed = worktrees.map_or(self.command_palette.results.len(), |list| list.first);
+        let items = &self.command_palette.results[..fixed];
+        let available = (card_max_height - CARD_INSETS).max(0.0);
+
+        let result_count = if resume_view {
+            items
+                .iter()
+                .filter(|item| matches!(&item.action, PaletteAction::ResumeProviderSession(_)))
+                .count()
+        } else {
+            self.command_palette.results.len()
+        };
         let results_pending = match self.command_palette.view {
             CommandPaletteView::Resume => self.command_palette.provider_sessions_pending,
-            CommandPaletteView::Commands => self.command_palette.message_search_pending,
-            CommandPaletteView::ResumeProviders => false,
+            CommandPaletteView::Chats => self.command_palette.message_search_pending,
+            CommandPaletteView::Commands
+            | CommandPaletteView::ResumeProviders
+            | CommandPaletteView::Options(_) => false,
         };
         let show_empty_state = should_show_command_palette_empty_state(
-            if resume_view {
-                resume_session_count
-            } else {
-                self.command_palette.results.len()
-            },
-            results_pending,
+            result_count,
+            results_pending || worktrees.is_some_and(|list| list.height(available) > 0.0),
         );
-        let show_loading_state = resume_view
-            && resume_session_count == 0
-            && self.command_palette.provider_sessions_pending;
+        let show_loading_state =
+            resume_view && result_count == 0 && self.command_palette.provider_sessions_pending;
         let show_placeholder_state = show_empty_state || show_loading_state;
-        let results_height =
-            command_palette_results_height(&self.command_palette.results, show_placeholder_state)
-                .min((card_max_height - SEARCH_ROW_HEIGHT).max(0.0));
-        let card_height = SEARCH_ROW_HEIGHT + results_height;
+        let fixed_height = command_palette_results_height(items, show_placeholder_state, available);
+        let worktree_height = worktrees.map_or(0.0, |list| list.height(available - fixed_height));
+        let results_height = (fixed_height + worktree_height).min(available);
+        let card_height = CARD_INSETS + results_height;
 
-        let first_section = self
-            .command_palette
-            .results
-            .first()
-            .filter(|_| !show_placeholder_state)
-            .map(|item| item.section);
-        let mut results = command_palette_results_container(
-            results_height,
-            first_section,
-            &self.command_palette.scroll,
-        );
+        let chat_list = self.command_palette.view == CommandPaletteView::Chats && !items.is_empty();
+        let mut results = if chat_list {
+            let state = &self.command_palette.chat_list;
+            let search_query = search_query.to_owned();
+            div()
+                .id("active-chats")
+                .relative()
+                .w_full()
+                .map(|body| SearchPalette::viewport(body, results_height))
+                .child(
+                    list(
+                        state.clone(),
+                        cx.processor(move |this, index, window, cx| {
+                            this.render_palette_row(index, &search_query, window, theme, cx)
+                                .into_any_element()
+                        }),
+                    )
+                    .size_full()
+                    .pt(px(RESULTS_GAP))
+                    .pb(px(SearchPalette::INSET)),
+                )
+                .child(
+                    scrollbar::vertical(state, &self.command_palette.chat_scrollbar)
+                        .h(px(results_height)),
+                )
+        } else if worktrees.is_some() {
+            // The worktree list owns scrolling. Keep Local and New worktree fixed.
+            div()
+                .id("workspace-results")
+                .map(|body| SearchPalette::viewport(body, results_height))
+                .overflow_hidden()
+                .when(!show_placeholder_state, |body| body.pt(px(RESULTS_GAP)))
+        } else {
+            command_palette_results_container(
+                results_height,
+                !show_placeholder_state,
+                &self.command_palette.scroll,
+            )
+        };
 
         if show_placeholder_state {
             let error = resume_view
@@ -1800,6 +2159,20 @@ impl Michelle {
                     "exclamationmark.triangle",
                     tr!("command_palette.could_not_load_sessions"),
                     Some(error),
+                    false,
+                )
+            } else if self.command_palette.view == CommandPaletteView::Chats {
+                (
+                    "magnifyingglass",
+                    tr!("command_palette.no_chats"),
+                    Some(tr!("command_palette.chats_hint")),
+                    false,
+                )
+            } else if matches!(self.command_palette.view, CommandPaletteView::Options(_)) {
+                (
+                    "magnifyingglass",
+                    tr!("command_palette.no_options"),
+                    None,
                     false,
                 )
             } else if resume_view {
@@ -1831,7 +2204,7 @@ impl Michelle {
                     })
                     .child(
                         div()
-                            .mt(px(12.0))
+                            .mt(px(8.0))
                             .text_size(px(13.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.text_secondary)
@@ -1840,7 +2213,9 @@ impl Michelle {
                     .when_some(hint, |empty, hint| {
                         empty.child(
                             div()
-                                .max_w(px(540.0))
+                                .w_full()
+                                .px(px(10.0))
+                                .text_center()
                                 .mt(px(5.0))
                                 .text_size(px(12.5))
                                 .text_color(theme.text_tertiary)
@@ -1851,7 +2226,7 @@ impl Michelle {
                         let provider = self.command_palette.resume_provider;
                         empty.child(
                             div()
-                                .mt(px(12.0))
+                                .mt(px(8.0))
                                 .flex()
                                 .items_center()
                                 .gap(px(7.0))
@@ -1870,7 +2245,7 @@ impl Michelle {
                             div()
                                 .relative()
                                 .id("command-palette-resume-provider")
-                                .mt(px(12.0))
+                                .mt(px(8.0))
                                 .h(px(28.0))
                                 .px(px(9.0))
                                 .flex()
@@ -1894,7 +2269,7 @@ impl Michelle {
                                         .text_color(theme.text_secondary)
                                         .child(provider.display_name().to_owned()),
                                 )
-                                .child(icon("chevron.down", 11.0, theme.text_tertiary))
+                                .child(icon("chevron.down", 11.0, theme.text_secondary))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_command_palette_resume_provider_view(cx);
                                     cx.stop_propagation();
@@ -1902,286 +2277,84 @@ impl Michelle {
                         )
                     }),
             );
-        } else {
+        } else if !chat_list {
             let mut previous_section = None;
-            for (index, item) in self.command_palette.results.iter().enumerate() {
+            for (index, item) in items.iter().enumerate() {
                 let starts_section = previous_section != Some(item.section);
                 if starts_section {
                     if item.section.has_header() {
-                        results = results.child(
-                            div()
-                                .h(px(SECTION_HEADER_HEIGHT))
-                                .px(px(9.0))
-                                .pt(px(10.0))
-                                .flex()
-                                .items_center()
-                                .text_size(px(12.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme.text_tertiary)
-                                .child(item.section.label()),
-                        );
+                        results =
+                            results.child(SearchPalette::heading(item.section.label(), &theme));
                     }
                     previous_section = Some(item.section);
                 }
 
-                let highlighted = index == selected;
-                let text_color = if highlighted {
-                    theme.menu_selection.foreground
-                } else {
-                    theme.text
-                };
-                let detail_color = if highlighted {
-                    text_color
-                } else {
-                    theme.text_tertiary
-                };
-                let row_mark = match item.icon {
-                    PaletteIcon::Asset(path) => icon(path, 18.0, text_color).into_any_element(),
-                    PaletteIcon::Provider(provider) => {
-                        provider_mark(provider, 18.0, text_color).into_any_element()
-                    }
-                };
-                let importing = match &item.action {
-                    PaletteAction::ResumeProviderSession(summary) => self
-                        .command_palette
-                        .provider_session_import
-                        .as_ref()
-                        .is_some_and(|cursor| same_provider_session(cursor, &summary.cursor)),
-                    _ => false,
-                };
-                let detail = if importing {
-                    Some(tr!("command_palette.loading_selected_session"))
-                } else {
-                    item.detail.clone()
-                };
-                let content_match = item.content_match.clone();
-                let shortcut = item.shortcut;
                 results = results.child(
-                    div()
-                        .id(SharedString::from(format!("command-palette-row-{index}")))
-                        .relative()
+                    self.render_palette_row(index, search_query, window, theme, cx)
                         .when(
                             index > 0 && starts_section && !item.section.has_header(),
-                            |row| row.mt(px(UNLABELED_SECTION_TOP_MARGIN)),
-                        )
-                        .h(px(command_palette_row_height(item)))
-                        .px(px(11.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(12.0))
-                        .cursor_default()
-                        .when(highlighted, |row| {
-                            row.child(
-                                squircle()
-                                    .rounded(px(10.0))
-                                    .bg(theme.menu_selection.background)
-                                    .absolute_expand(),
-                            )
-                        })
-                        .when(!highlighted, |row| row.active(|row| row.opacity(0.82)))
-                        .on_hover(cx.listener(move |this, hovering: &bool, _, cx| {
-                            if *hovering {
-                                this.set_command_palette_selection(index, cx);
-                            }
-                        }))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.execute_command_palette_selection(Some(index), window, cx);
-                            cx.stop_propagation();
-                        }))
-                        .child(
-                            div()
-                                .relative()
-                                .size(px(28.0))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(
-                                    squircle()
-                                        .rounded(px(10.0))
-                                        .bg(text_color.opacity(if highlighted {
-                                            0.18
-                                        } else {
-                                            0.16
-                                        }))
-                                        .absolute_expand(),
-                                )
-                                .child(if importing {
-                                    motion::spinner(16.0, text_color)
-                                } else {
-                                    row_mark
-                                }),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .flex()
-                                .flex_col()
-                                .justify_center()
-                                .gap(px(2.0))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .flex()
-                                        .items_baseline()
-                                        .gap(px(7.0))
-                                        .child(
-                                            div()
-                                                .min_w_0()
-                                                .truncate()
-                                                .text_style(TextStyle::BODY)
-                                                .text_color(text_color)
-                                                .child(item.label.clone()),
-                                        )
-                                        .when_some(detail, |row, detail| {
-                                            row.child(
-                                                div()
-                                                    .min_w_0()
-                                                    .truncate()
-                                                    .text_style(TextStyle::BODY)
-                                                    .text_color(detail_color)
-                                                    .child(detail),
-                                            )
-                                        }),
-                                )
-                                .when_some(content_match, |column, matched| {
-                                    column.child(
-                                        div()
-                                            .min_w_0()
-                                            .w_full()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_style(TextStyle::BODY)
-                                            .child(palette_content_match_text(
-                                                &matched,
-                                                &search_query,
-                                                window,
-                                                theme,
-                                                highlighted,
-                                            )),
-                                    )
-                                }),
-                        )
-                        .when_some(shortcut, |row, shortcut| {
-                            row.child(
-                                div()
-                                    .flex_none()
-                                    .ml(px(12.0))
-                                    .mr(px(9.0))
-                                    .text_style(TextStyle::BODY)
-                                    .text_color(detail_color)
-                                    .child(shortcut),
-                            )
-                        }),
+                            |row| row.mt(px(RESULTS_GAP)),
+                        ),
                 );
             }
         }
 
-        let card =
-            div()
-                .id("command-palette-card")
-                .key_context("CommandPalette")
-                .on_action(cx.listener(Self::toggle_command_palette_action))
-                .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
-                    this.move_command_palette_selection(1, cx)
-                }))
-                .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| {
-                    this.move_command_palette_selection(-1, cx)
-                }))
-                .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
-                    this.move_command_palette_selection(isize::MIN, cx)
-                }))
-                .on_action(cx.listener(|this, _: &SelectLast, _, cx| {
-                    this.move_command_palette_selection(isize::MAX, cx)
-                }))
-                .on_action(cx.listener(|this, _: &SelectPageDown, _, cx| {
-                    this.move_command_palette_selection(PAGE_STEP, cx)
-                }))
-                .on_action(cx.listener(|this, _: &SelectPageUp, _, cx| {
-                    this.move_command_palette_selection(-PAGE_STEP, cx)
-                }))
-                .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                    this.execute_command_palette_selection(None, window, cx)
-                }))
-                .on_action(cx.listener(|this, action: &OpenRecentTask, window, cx| {
-                    if let Some(index) =
-                        recent_task_result_index(&this.command_palette.results, action.0)
-                    {
-                        this.execute_command_palette_selection(Some(index), window, cx);
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
-                    this.dismiss_command_palette(window, cx)
-                }))
-                .w_full()
-                .max_w(px(780.0))
-                .h(px(card_height))
-                .overflow_hidden()
-                .rounded(px(16.0))
-                .shadow(if theme.is_dark {
-                    // shortcut: A tighter blur hides long 8-bit bands until GPUI dithers shadows.
-                    vec![
-                        gpui::BoxShadow::new(px(0.0), px(10.0), theme.shadow.opacity(0.4))
-                            .blur_radius(px(12.0)),
-                    ]
-                } else {
-                    vec![
-                        gpui::BoxShadow::new(px(0.0), px(36.0), theme.shadow.opacity(0.24))
-                            .blur_radius(px(100.0)),
-                        gpui::BoxShadow::new(px(0.0), px(4.0), theme.shadow.opacity(0.08))
-                            .blur_radius(px(12.0)),
-                    ]
-                })
-                .relative()
-                .flex()
-                .flex_col()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
-                    squircle()
-                        .rounded(px(16.0))
-                        .bg(theme.background_raised)
-                        .border(px(1.0))
-                        .border_color(theme.border_strong)
-                        .border_inside()
-                        .absolute_expand(),
-                )
-                .child(
-                    div()
-                        .h(px(SEARCH_ROW_HEIGHT))
-                        .mx(px(20.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .border_b_1()
-                        .border_color(theme.border)
-                        .text_size(px(15.5))
-                        .text_color(theme.text)
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .child(self.command_palette.search.clone()),
-                        ),
-                )
-                .child(results);
+        if let Some(worktrees) = worktrees.filter(|_| worktree_height > 0.0) {
+            results = results.child(worktrees.render(results_height - fixed_height, selected, cx));
+        }
 
-        let layer = div()
-            .id("command-palette-layer")
-            .absolute()
-            .inset_0()
-            .occlude()
-            .px(px(24.0))
-            .pt(px(top))
-            .flex()
-            .items_start()
-            .justify_center()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| this.close_command_palette(window, cx)),
-            )
-            .child(card);
-        Some(gpui::deferred(layer).with_priority(3).into_any_element())
+        let palette = SearchPalette::new(self.command_palette.search.clone());
+        let palette = match self.command_palette.view {
+            CommandPaletteView::Commands => palette,
+            CommandPaletteView::Chats => palette.scope(tr!("sidebar.chats")),
+            CommandPaletteView::Options(menu) => palette.scope(menu.label()),
+            CommandPaletteView::Resume => palette.scope(
+                tr!("command_palette.resume")
+                    .trim_end_matches('…')
+                    .to_owned(),
+            ),
+            CommandPaletteView::ResumeProviders => {
+                palette.scope(tr!("command_palette.change_provider"))
+            }
+        };
+        let card = palette
+            .build_window(&theme)
+            .id("command-palette-card")
+            .map(|card| {
+                Self::bind_palette_navigation(card, Self::move_command_palette_selection, cx)
+            })
+            .on_action(cx.listener(|this, _: &OpenSubmenu, window, cx| {
+                if this.command_palette.can_enter_submenu(cx) {
+                    this.execute_command_palette_selection(None, window, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Back, window, cx| {
+                if this.command_palette.can_go_back(cx) {
+                    this.dismiss_command_palette(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                this.execute_command_palette_selection(None, window, cx)
+            }))
+            .on_action(cx.listener(|this, action: &OpenRecentTask, window, cx| {
+                if let Some(index) =
+                    recent_task_result_index(&this.command_palette.results, action.0)
+                {
+                    this.execute_command_palette_selection(Some(index), window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                if !this.command_palette.clear_root_query(cx) {
+                    this.dismiss_command_palette(window, cx);
+                }
+            }))
+            .h(px(card_height))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(results);
+
+        card.into_any_element()
     }
 }
 
@@ -2194,6 +2367,222 @@ mod tests {
         let mut matcher = crate::composer_complete::matcher();
         let mut buf = Vec::new();
         pattern.score(Utf32Str::new(candidate, &mut buf), &mut matcher)
+    }
+
+    #[gpui::test]
+    fn direct_panels_close_and_nested_panels_restore_their_parent(cx: &mut gpui::TestAppContext) {
+        let (input, _) = cx.add_window_view(TextInput::new);
+        let mut palette = CommandPaletteUi::new(input);
+        for entry in [PaletteEntry::Direct, PaletteEntry::Commands] {
+            palette.entry = Some(entry);
+            let expected = |parent| {
+                if entry == PaletteEntry::Commands {
+                    parent
+                } else {
+                    DismissTarget::Close
+                }
+            };
+            palette.view = CommandPaletteView::Commands;
+            assert_eq!(palette.dismiss_target(), DismissTarget::Close);
+            for picker in [
+                PalettePicker::Projects,
+                PalettePicker::Models,
+                PalettePicker::Branches,
+            ] {
+                palette.picker = Some(picker);
+                assert_eq!(
+                    palette.dismiss_target(),
+                    expected(DismissTarget::PickerParent)
+                );
+            }
+            palette.picker = None;
+            for menu in [
+                OptionMenu::Mode,
+                OptionMenu::Reasoning,
+                OptionMenu::Workspace,
+            ] {
+                palette.view = CommandPaletteView::Options(menu);
+                assert_eq!(
+                    palette.dismiss_target(),
+                    expected(DismissTarget::CommandsFromOptions(menu))
+                );
+            }
+            palette.view = CommandPaletteView::Chats;
+            assert_eq!(
+                palette.dismiss_target(),
+                expected(DismissTarget::CommandsFromChats)
+            );
+            palette.view = CommandPaletteView::Resume;
+            assert_eq!(
+                palette.dismiss_target(),
+                expected(DismissTarget::CommandsFromResume)
+            );
+            palette.view = CommandPaletteView::ResumeProviders;
+            assert_eq!(palette.dismiss_target(), DismissTarget::Resume);
+        }
+    }
+
+    #[gpui::test]
+    fn submenu_keys_follow_the_cursor_and_leave_text_editing_intact(cx: &mut gpui::TestAppContext) {
+        struct Harness(CommandPaletteUi);
+        impl Harness {
+            fn dismiss(&mut self) {
+                match self.0.dismiss_target() {
+                    DismissTarget::Close => self.0.entry = None,
+                    DismissTarget::CommandsFromChats
+                    | DismissTarget::CommandsFromOptions(_)
+                    | DismissTarget::CommandsFromResume => {
+                        self.0.view = CommandPaletteView::Commands;
+                    }
+                    DismissTarget::Resume => self.0.view = CommandPaletteView::Resume,
+                    DismissTarget::PickerParent => self.0.picker = None,
+                }
+            }
+        }
+        impl gpui::Render for Harness {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .key_context("CommandPalette")
+                    .on_action(cx.listener(|this, _: &OpenSubmenu, _, cx| {
+                        if !this.0.can_enter_submenu(cx) {
+                            cx.propagate();
+                            return;
+                        }
+                        this.0.view = match this.0.results[this.0.selected].action {
+                            PaletteAction::Chats => CommandPaletteView::Chats,
+                            PaletteAction::Resume => CommandPaletteView::Resume,
+                            PaletteAction::ChooseResumeProvider => {
+                                CommandPaletteView::ResumeProviders
+                            }
+                            PaletteAction::Options(menu) => CommandPaletteView::Options(menu),
+                            _ => panic!("a leaf command must not open a submenu"),
+                        };
+                    }))
+                    .on_action(cx.listener(|this, _: &Back, _, cx| {
+                        if this.0.can_go_back(cx) {
+                            this.dismiss();
+                        }
+                    }))
+                    .on_action(cx.listener(|this, _: &Dismiss, _, cx| {
+                        if !this.0.clear_root_query(cx) {
+                            this.dismiss();
+                        }
+                    }))
+                    .child(self.0.search.clone())
+            }
+        }
+        cx.update(crate::ui::text_field::init_keys);
+        cx.update(init);
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let input = cx.new(|cx| TextInput::new(window, cx));
+            let mut palette = CommandPaletteUi::new(input);
+            palette.entry = Some(PaletteEntry::Commands);
+            palette.results.push(CommandPaletteItem::command(
+                PaletteSection::Commands,
+                "Resume".into(),
+                "arrow.clockwise",
+                None,
+                PaletteAction::Resume,
+                "",
+                0,
+            ));
+            Harness(palette)
+        });
+        let input = view.read_with(cx, |view, _| view.0.search.clone());
+        cx.update(|window, cx| window.focus(&input.read(cx).focus(), cx));
+        cx.simulate_keystrokes("left backspace right");
+        assert_eq!(
+            view.read_with(cx, |v, _| v.0.view),
+            CommandPaletteView::Resume
+        );
+        view.update(cx, |view, _| {
+            view.0.results[0].action = PaletteAction::ChooseResumeProvider
+        });
+        cx.simulate_keystrokes("right");
+        assert_eq!(
+            view.read_with(cx, |v, _| v.0.view),
+            CommandPaletteView::ResumeProviders
+        );
+        view.update(cx, |view, _| {
+            view.0.results[0].action = PaletteAction::SelectResumeProvider(ProviderKind::Codex)
+        });
+        cx.simulate_keystrokes("right left backspace");
+        assert_eq!(
+            view.read_with(cx, |v, _| v.0.view),
+            CommandPaletteView::Commands
+        );
+        view.update(cx, |view, _| {
+            view.0.results[0].action = PaletteAction::Chats
+        });
+        for key in ["escape", "backspace", "left"] {
+            cx.simulate_keystrokes("right");
+            assert_eq!(
+                view.read_with(cx, |v, _| v.0.view),
+                CommandPaletteView::Chats
+            );
+            cx.simulate_keystrokes(key);
+            assert_eq!(
+                view.read_with(cx, |v, _| v.0.view),
+                CommandPaletteView::Commands
+            );
+        }
+        for menu in [
+            OptionMenu::Reasoning,
+            OptionMenu::Mode,
+            OptionMenu::Workspace,
+        ] {
+            view.update(cx, |view, _| {
+                view.0.results[0].action = PaletteAction::Options(menu)
+            });
+            input.update(cx, |input, cx| input.set_content("ab", cx));
+            cx.simulate_keystrokes("left right backspace");
+            input.read_with(cx, |input, _| assert_eq!(input.content(), "a"));
+            assert_eq!(
+                view.read_with(cx, |v, _| v.0.view),
+                CommandPaletteView::Commands
+            );
+            cx.simulate_keystrokes("right");
+            assert_eq!(
+                view.read_with(cx, |v, _| v.0.view),
+                CommandPaletteView::Options(menu)
+            );
+            cx.simulate_keystrokes("backspace left");
+            assert_eq!(
+                view.read_with(cx, |v, _| v.0.view),
+                CommandPaletteView::Commands
+            );
+        }
+
+        assert!(view.read_with(cx, |v, _| v.0.is_open()));
+        input.update(cx, |input, cx| input.set_content("mode", cx));
+        cx.simulate_keystrokes("escape");
+        input.read_with(cx, |input, _| assert!(input.content().is_empty()));
+        assert!(view.read_with(cx, |v, _| v.0.is_open()));
+        cx.simulate_keystrokes("right");
+        input.update(cx, |input, cx| input.set_content("filter", cx));
+        cx.simulate_keystrokes("escape");
+        assert_eq!(
+            view.read_with(cx, |v, _| v.0.view),
+            CommandPaletteView::Commands
+        );
+        assert!(view.read_with(cx, |v, _| v.0.is_open()));
+
+        for key in ["escape", "backspace"] {
+            view.update(cx, |view, _| {
+                view.0.entry = Some(PaletteEntry::Direct);
+                view.0.view = CommandPaletteView::Options(OptionMenu::Mode);
+            });
+            input.update(cx, |input, cx| input.set_content("ab", cx));
+            cx.simulate_keystrokes("backspace");
+            input.read_with(cx, |input, _| assert_eq!(input.content(), "a"));
+            assert!(view.read_with(cx, |v, _| v.0.is_open()));
+            if key == "backspace" {
+                cx.simulate_keystrokes("backspace");
+                assert!(view.read_with(cx, |v, _| v.0.is_open()));
+            }
+            cx.simulate_keystrokes(key);
+            assert!(!view.read_with(cx, |v, _| v.0.is_open()));
+        }
     }
 
     #[test]
@@ -2249,10 +2638,10 @@ mod tests {
     #[test]
     fn scroll_indexes_include_section_headers() {
         let sections = [
-            PaletteSection::RecentTasks,
+            PaletteSection::Sessions,
             PaletteSection::Providers,
-            PaletteSection::Tasks,
-            PaletteSection::Tasks,
+            PaletteSection::ServiceTier,
+            PaletteSection::ServiceTier,
             PaletteSection::Commands,
             PaletteSection::Settings,
         ];
@@ -2273,8 +2662,8 @@ mod tests {
         assert_eq!(scroll_index(1), 2);
         assert_eq!(scroll_index(2), 4);
         assert_eq!(scroll_index(3), 5);
-        assert_eq!(scroll_index(4), 7);
-        assert_eq!(scroll_index(5), 9);
+        assert_eq!(scroll_index(4), 6);
+        assert_eq!(scroll_index(5), 8);
     }
 
     #[test]
@@ -2289,18 +2678,12 @@ mod tests {
     }
 
     #[test]
-    fn searched_commands_rank_before_tasks() {
-        assert!(PaletteSection::Commands.query_rank() < PaletteSection::Tasks.query_rank());
-        assert!(PaletteSection::Tasks.query_rank() < PaletteSection::Settings.query_rank());
-    }
-
-    #[test]
     fn numeric_shortcuts_address_only_recent_chat_rows() {
         let results = [
-            PaletteSection::RecentTasks,
-            PaletteSection::RecentTasks,
+            PaletteSection::Chats,
+            PaletteSection::Chats,
             PaletteSection::Commands,
-            PaletteSection::Tasks,
+            PaletteSection::Chats,
         ]
         .into_iter()
         .enumerate()
@@ -2309,7 +2692,7 @@ mod tests {
                 section,
                 String::new(),
                 "magnifyingglass",
-                None,
+                (order < 2).then_some("⌘1"),
                 PaletteAction::NewTask,
                 "",
                 order,
@@ -2347,76 +2730,193 @@ mod tests {
             )
         };
         let items = vec![
-            item(PaletteSection::Tasks, 0),
-            item(PaletteSection::Tasks, 1),
-            item(PaletteSection::Commands, 2),
+            item(PaletteSection::Commands, 0),
+            item(PaletteSection::Commands, 1),
+            item(PaletteSection::Settings, 2),
         ];
         assert_eq!(
-            command_palette_results_height(&items, false),
-            SECTION_HEADER_HEIGHT * 2.0 + RESULT_ROW_HEIGHT * 3.0 + RESULTS_BOTTOM_PADDING
+            command_palette_results_height(&items, false, MAX_CARD_HEIGHT),
+            RESULTS_GAP + SECTION_HEADER_HEIGHT + RESULT_ROW_HEIGHT * 3.0
         );
         assert_eq!(
-            command_palette_results_height(&[], true),
-            EMPTY_RESULTS_HEIGHT + RESULTS_BOTTOM_PADDING
+            command_palette_results_height(&[], true, MAX_CARD_HEIGHT),
+            EMPTY_RESULTS_HEIGHT
         );
-        let providers = vec![
-            item(PaletteSection::Providers, 0),
-            item(PaletteSection::Providers, 1),
-        ];
+        let commands = vec![item(PaletteSection::Commands, 0); 30];
         assert_eq!(
-            command_palette_results_height(&providers, false),
-            UNLABELED_SECTION_TOP_MARGIN + RESULT_ROW_HEIGHT * 2.0 + RESULTS_BOTTOM_PADDING
+            command_palette_results_height(&commands, false, MAX_CARD_HEIGHT - CARD_INSETS),
+            MAX_CARD_HEIGHT - CARD_INSETS,
         );
+        for section in [PaletteSection::Providers, PaletteSection::Chats] {
+            let rows = [item(section, 0), item(section, 1)];
+            assert_eq!(
+                command_palette_results_height(&rows, false, MAX_CARD_HEIGHT),
+                RESULTS_GAP + RESULT_ROW_HEIGHT * 2.0
+            );
+        }
     }
 
     #[gpui::test]
-    fn keyboard_and_wheel_scroll_keep_the_last_result_and_bottom_gutter(
+    fn inline_model_search_keeps_the_palette_origin_and_returns_after_editing(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        struct Harness {
+            commands: Entity<TextInput>,
+            models: Entity<TextInput>,
+            nested: bool,
+        }
+
+        impl gpui::Render for Harness {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let theme = Theme::current(cx);
+                let layer = command_palette_layer(60.0);
+                let layer = if self.nested {
+                    layer.child(
+                        crate::ui::menu::child_menu_surface(
+                            self.models.clone(),
+                            cx.listener(|this, _, _, cx| {
+                                this.nested = false;
+                                cx.notify();
+                            }),
+                        )
+                        .w_full()
+                        .max_w(px(SearchPalette::WIDTH))
+                        .child(
+                            SearchPalette::new(self.models.clone())
+                                .scope("Choose model")
+                                .build_window(&theme)
+                                .child(div().h(px(120.0))),
+                        ),
+                    )
+                } else {
+                    layer.child(
+                        SearchPalette::new(self.commands.clone())
+                            .build_window(&theme)
+                            .child(div().h(px(260.0))),
+                    )
+                };
+                div()
+                    .size_full()
+                    .child(gpui::deferred(layer).with_priority(3))
+            }
+        }
+
+        cx.update(crate::ui::text_field::init_keys);
+        cx.update(crate::ui::menu::init);
+        let (view, cx) = cx.add_window_view(|window, cx| Harness {
+            commands: cx.new(|cx| TextInput::new(window, cx)),
+            models: cx.new(|cx| TextInput::new(window, cx)),
+            nested: false,
+        });
+        let (commands, models) =
+            view.read_with(cx, |view, _| (view.commands.clone(), view.models.clone()));
+        commands.update(cx, |input, cx| input.set_content("model", cx));
+        let root = cx.debug_bounds("search-palette-background").unwrap();
+        let focus = models.read_with(cx, |input, _| input.focus());
+        for key in ["left", "backspace"] {
+            view.update(cx, |view, cx| {
+                view.nested = true;
+                cx.notify();
+            });
+            let child = cx.debug_bounds("search-palette-background").unwrap();
+            assert_eq!(child.origin, root.origin);
+            assert_eq!(child.size.width, root.size.width);
+            assert!(child.size.height < root.size.height);
+            cx.update(|window, cx| window.focus(&focus, cx));
+            models.update(cx, |input, cx| input.set_content("ab", cx));
+            cx.simulate_keystrokes("left backspace");
+            models.read_with(cx, |input, _| assert_eq!(input.content(), "b"));
+            cx.simulate_keystrokes("right backspace");
+            assert!(view.read_with(cx, |view, _| view.nested));
+            cx.simulate_keystrokes(key);
+            assert!(!view.read_with(cx, |view, _| view.nested));
+            commands.read_with(cx, |input, _| assert_eq!(input.content(), "model"));
+        }
+    }
+
+    #[gpui::test]
+    fn palette_scroll_reaches_the_card_edge_and_leaves_padding_after_the_last_row(
         cx: &mut gpui::TestAppContext,
     ) {
         struct ResultsHarness {
+            input: Entity<TextInput>,
+            selected: usize,
             scroll: ScrollHandle,
             section: PaletteSection,
         }
 
         impl gpui::Render for ResultsHarness {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                crate::ui::squircle::test_support::clear(window, cx);
+                let theme = Theme::current(cx);
                 let viewport_height = RESULT_ROW_HEIGHT * 3.0;
+                let mut palette = SearchPalette::new(self.input.clone());
+                if self.section == PaletteSection::Providers {
+                    palette = palette.scope("Change provider");
+                }
+                let card =
+                    palette
+                        .build(&theme)
+                        .key_context("CommandPalette")
+                        .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| {
+                            this.selected = this.selected.saturating_sub(1);
+                            reveal_command_palette_item(&this.scroll, this.selected);
+                            cx.notify();
+                        }))
+                        .h(px(CARD_INSETS + viewport_height))
+                        .child(
+                            command_palette_results_container(viewport_height, true, &self.scroll)
+                                .children((0usize..12).map(|index| {
+                                    SearchPalette::row(
+                                        ("result", index),
+                                        "Result",
+                                        index == self.selected,
+                                        &theme,
+                                    )
+                                    .map(SearchPalette::clip_row)
+                                    .on_highlight(cx.listener(move |this, _, _, cx| {
+                                        this.selected = index;
+                                        cx.notify();
+                                    }))
+                                })),
+                        );
+                let scroll = scroll::PaletteScroll::Results(self.scroll.clone());
                 div()
                     .relative()
-                    .w(px(780.0))
-                    .h(px(viewport_height))
-                    .flex()
-                    .flex_col()
-                    .child(
-                        squircle()
-                            .rounded(px(16.0))
-                            .bg(gpui::black())
-                            .absolute_expand()
-                            .debug_selector(|| "command-palette-test-background".to_owned()),
-                    )
-                    .child(
-                        command_palette_results_container(
-                            viewport_height,
-                            Some(self.section),
-                            &self.scroll,
-                        )
-                        .children((0..12).map(|_| div().h(px(RESULT_ROW_HEIGHT)))),
-                    )
+                    .w(px(SearchPalette::WIDTH))
+                    .child(card)
+                    .child(SearchPalette::scroll_divider(
+                        theme.border_strong,
+                        move || scroll.scrolled(),
+                    ))
             }
         }
 
         let viewport_height = RESULT_ROW_HEIGHT * 3.0;
-        let card_height = viewport_height;
+        cx.update(crate::ui::text_field::init_keys);
+        cx.update(init);
+        let card_height = CARD_INSETS + viewport_height;
         let item_count = 12;
-        for (section, top_margin) in [
-            (PaletteSection::Commands, 0.0),
-            (PaletteSection::Providers, UNLABELED_SECTION_TOP_MARGIN),
-        ] {
+        for section in [PaletteSection::Commands, PaletteSection::Providers] {
             let scroll = ScrollHandle::new();
-            let (view, cx) = cx.add_window_view(|_, _| ResultsHarness {
+            let (view, cx) = cx.add_window_view(|window, cx| ResultsHarness {
+                input: cx.new(|cx| TextInput::new(window, cx)),
                 scroll: scroll.clone(),
+                selected: 0,
                 section,
             });
+            let focus = view.read_with(cx, |view, cx| view.input.read(cx).focus());
+            cx.update(|window, cx| window.focus(&focus, cx));
+            let divider_visible = |window: &mut Window, cx: &mut App| {
+                let scale = window.scale_factor();
+                window.painted_quads().iter().any(|quad| {
+                    quad.bounds.top().0 == scroll.bounds().top().as_f32() * scale
+                        && quad.bounds.size.height.0 == 1.0
+                        && quad.bounds.size.width.0 == SearchPalette::WIDTH * scale
+                        && quad.background.as_solid() == Some(Theme::current(cx).border_strong)
+                })
+            };
+            assert!(!cx.update(divider_visible));
             for selected in [5, item_count - 1] {
                 cx.update(|_, cx| {
                     reveal_command_palette_item(&scroll, selected);
@@ -2425,42 +2925,107 @@ mod tests {
                 let item = scroll.bounds_for_item(selected).unwrap();
                 assert_eq!(
                     scroll.bounds().bottom() - (item.bottom() + scroll.offset().y),
-                    px(RESULTS_BOTTOM_PADDING),
+                    px(SearchPalette::INSET),
                 );
             }
+            assert!(cx.update(divider_visible));
             let first = scroll.bounds_for_item(0).unwrap();
             let last = scroll.bounds_for_item(item_count - 1).unwrap();
             let visible_bottom = last.bottom() + scroll.offset().y;
-            assert_eq!(first.top() - scroll.bounds().top(), px(top_margin));
+            assert_eq!(first.top() - scroll.bounds().top(), px(RESULTS_GAP));
             assert_eq!(scroll.bounds().bottom(), px(card_height));
-            assert_eq!(px(card_height) - visible_bottom, px(RESULTS_BOTTOM_PADDING));
+            assert_eq!(px(card_height) - visible_bottom, px(SearchPalette::INSET));
             assert_eq!(
-                cx.debug_bounds("command-palette-test-background")
-                    .unwrap()
-                    .size
-                    .height,
-                px(card_height),
+                cx.debug_bounds("search-palette-background").unwrap().size,
+                gpui::size(px(SearchPalette::WIDTH), px(card_height)),
                 "the squircle must cover the panel's bottom gutter",
             );
             cx.update(|_, cx| {
                 scroll.set_offset(gpui::Point::default());
                 view.update(cx, |_, cx| cx.notify());
             });
+            assert!(!cx.update(divider_visible));
+            // Scrolling puts the fourth row under a pointer resting on the third.
+            let pointer = gpui::point(px(60.0), scroll.bounds().bottom() - px(12.0));
+            cx.simulate_mouse_move(pointer, None, gpui::Modifiers::none());
+            assert_eq!(view.read_with(cx, |view, _| view.selected), 2);
             cx.simulate_event(gpui::ScrollEvent {
-                position: gpui::point(px(20.0), px(20.0)),
-                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-23.0))),
+                position: pointer,
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-17.0))),
                 ..Default::default()
             });
-            assert_eq!(scroll.offset().y, px(-23.0));
+            assert_eq!(scroll.offset().y, px(-17.0));
+            assert!(cx.update(divider_visible));
+            assert_eq!(view.read_with(cx, |view, _| view.selected), 2);
+            cx.update(|window, cx| {
+                let color = Theme::current(cx).menu_selection.background;
+                let surfaces = crate::ui::squircle::test_support::painted_surfaces(window, cx);
+                let mut highlights = surfaces
+                    .iter()
+                    .filter(|quad| quad.background.as_solid() == Some(color));
+                let selected = scroll.bounds_for_item(2).unwrap().top() + scroll.offset().y;
+                assert_eq!(
+                    highlights.next().unwrap().bounds.top().0,
+                    selected.as_f32() * window.scale_factor()
+                );
+                assert!(
+                    highlights.next().is_none(),
+                    "scroll must not paint a second highlight"
+                );
+            });
+            // A small move inside the same hitbox must immediately resume selection.
+            cx.simulate_mouse_move(
+                gpui::point(pointer.x + px(1.0), pointer.y),
+                None,
+                gpui::Modifiers::none(),
+            );
+            assert_eq!(view.read_with(cx, |view, _| view.selected), 3);
+            cx.executor().advance_clock(Duration::from_millis(250));
+            assert_eq!(scroll.offset().y, px(-17.0));
+            cx.update(|window, cx| {
+                let surfaces = crate::ui::squircle::test_support::painted_surfaces(window, cx);
+                let scale = window.scale_factor();
+                let field_width = (SearchPalette::WIDTH - 2.0 * SearchPalette::INSET) * scale;
+                let field = surfaces
+                    .iter()
+                    .find(|quad| {
+                        quad.bounds.size.width.0 == field_width
+                            && quad.background.as_solid() == Some(Theme::current(cx).fill_strong)
+                    })
+                    .expect("the search field must have a background");
+                let top_gap = field.bounds.top().0 / scale - 1.0; // Inside the card border.
+                let bottom_gap = scroll.bounds().top().as_f32() - field.bounds.bottom().0 / scale;
+                assert_eq!((top_gap, bottom_gap), (4.0, 4.0));
+                let highlight = surfaces
+                    .iter()
+                    .find(|quad| {
+                        quad.background.as_solid()
+                            == Some(Theme::current(cx).menu_selection.background)
+                    })
+                    .expect("the hovered row must have a highlight");
+                let clip = highlight.content_mask.bounds.bottom().0;
+                assert!(highlight.bounds.bottom().0 > clip);
+                assert_eq!(clip, card_height * window.scale_factor());
+            });
+            cx.simulate_keystrokes("up");
+            assert_eq!(view.read_with(cx, |view, _| view.selected), 2);
             cx.simulate_event(gpui::ScrollEvent {
-                position: gpui::point(px(20.0), px(20.0)),
+                position: gpui::point(pointer.x + px(1.0), pointer.y),
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-10_000.0))),
                 ..Default::default()
             });
             assert_eq!(scroll.offset().y, -scroll.max_offset().y);
+            assert_eq!(view.read_with(cx, |view, _| view.selected), 2);
             assert_eq!(
                 scroll.bounds().bottom() - (last.bottom() + scroll.offset().y),
-                px(RESULTS_BOTTOM_PADDING),
+                px(SearchPalette::INSET),
+            );
+            cx.simulate_keystrokes("up");
+            assert!(cx.update(divider_visible));
+            let second = scroll.bounds_for_item(1).unwrap();
+            assert_eq!(
+                second.top() + scroll.offset().y - scroll.bounds().top(),
+                px(RESULTS_GAP)
             );
         }
     }

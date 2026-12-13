@@ -3,12 +3,7 @@ use super::*;
 
 impl Michelle {
     pub(super) fn review_branch_snapshot(&self) -> Option<&BranchSnapshot> {
-        let path = self.selected_workspace_path()?;
-        self.branches
-            .visible_snapshot
-            .as_ref()
-            .filter(|(workspace, _)| workspace == path)
-            .map(|(_, branches)| branches)
+        self.current_branch_snapshot()
     }
 
     pub(super) fn render_review_branch_selectors(&self, cx: &mut Context<Self>) -> Option<Div> {

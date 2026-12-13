@@ -4,7 +4,7 @@ use crate::app::presentation::project_label;
 use michelle_client::persistence::SidebarProjectGroup;
 
 pub(in crate::app) struct ProjectPickerModel {
-    pub(in crate::app) matcher: RefCell<nucleo_matcher::Matcher>,
+    pub(in crate::app) matcher: Matcher,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -25,9 +25,7 @@ impl ProjectPickerRow {
 impl ProjectPickerModel {
     pub(in crate::app) fn new() -> Self {
         Self {
-            matcher: RefCell::new(nucleo_matcher::Matcher::new(
-                nucleo_matcher::Config::DEFAULT,
-            )),
+            matcher: Matcher::new(nucleo_matcher::Config::DEFAULT),
         }
     }
 }
@@ -40,6 +38,14 @@ impl Michelle {
     ) {
         match action {
             ProjectPickerAction::Select(project_id) => {
+                if !self
+                    .state
+                    .projects
+                    .iter()
+                    .any(|project| project.id == project_id)
+                {
+                    return;
+                }
                 if self.state.selected_project == Some(project_id)
                     && !self.state.sidebar_hidden_projects.contains(&project_id)
                 {

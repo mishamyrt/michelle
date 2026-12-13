@@ -28,11 +28,13 @@ window.minimize: Свернуть
 window.maximize: Развернуть
 window.restore: Восстановить
 
-command_palette.placeholder: Найти задачу или выполнить команду…
+command_palette.placeholder: Найти команду…
+command_palette.search_chats: Найти чат…
+command_palette.chats_placeholder: Поиск в активных чатах…
+command_palette.no_chats: Активные чаты не найдены
+command_palette.chats_hint: Ищите по названию чата, проекту или сообщению
 command_palette.resume_placeholder: Найти сессию терминала…
 command_palette.resume_provider_placeholder: Выберите провайдера…
-command_palette.recent_tasks: Недавние чаты
-command_palette.tasks: Задачи
 command_palette.sessions: Сессии терминала
 command_palette.providers: Провайдеры
 command_palette.commands: Команды
@@ -42,8 +44,20 @@ command_palette.resume: Продолжить…
 command_palette.change_provider: Сменить провайдера
 command_palette.current_provider: Текущий провайдер
 command_palette.open_project: Открыть проект…
+command_palette.choose_project: Выбрать проект…
 command_palette.choose_model: Выбрать модель…
 command_palette.model_reasoning: Настроить рассуждения…
+command_palette.choose_workspace: Выбрать рабочую папку…
+command_palette.workspace: Рабочая папка
+command_palette.worktrees: Существующие worktree
+command_palette.loading_worktrees: Загружаем worktree…
+command_palette.worktrees_failed: Не удалось загрузить worktree
+command_palette.choose_branch: Выбрать ветку…
+command_palette.new_branch: Новая ветка
+command_palette.choose_mode: Выбрать режим доступа…
+command_palette.mode: Режим доступа
+command_palette.options_placeholder: Найти вариант…
+command_palette.no_options: Нет подходящих вариантов
 command_palette.copy_task_id: Скопировать ID задачи
 command_palette.copy_agent_cli_thread_id: Скопировать ID диалога в CLI агента
 command_palette.task_id_copied: ID задачи скопирован
@@ -56,8 +70,8 @@ command_palette.hide_right_panel: Скрыть правую панель
 command_palette.current: Текущий
 command_palette.you: Вы
 command_palette.agent: Агент
-command_palette.no_results: Задачи и команды не найдены
-command_palette.no_results_hint: Ищите по названию задачи, сообщению, проекту, настройке или команде
+command_palette.no_results: Команды не найдены
+command_palette.no_results_hint: Ищите по названию команды или настройки
 command_palette.no_matching_providers: Провайдеры не найдены
 command_palette.loading_sessions: Загрузка сессий терминала…
 command_palette.no_resume_sessions: Нет сессий терминала для продолжения
@@ -486,7 +500,6 @@ common.close: Закрыть
 common.default: По умолчанию
 composer.no_providers: Установите или включите провайдера, чтобы отправить сообщение
 models.none_found: Модели не найдены
-models.favorite_hint: Отметьте модель звёздочкой, чтобы закрепить её здесь
 models.loading: Загрузка моделей…
 models.none_reported: Провайдер не сообщил о доступных моделях
 models.no_providers: Нет провайдеров
@@ -494,9 +507,6 @@ models.no_providers_title: Нет доступных провайдеров
 models.no_providers_description: Установите CLI агента или включите провайдера в настройках.
 models.open_provider_settings: Открыть настройки провайдеров
 models.choose: Выбрать модель
-models.favorites: Избранные
-models.add_favorite: Добавить в избранное
-models.remove_favorite: Удалить из избранного
 models.standard: Стандартный
 models.reasoning: Рассуждения
 models.service_tier: Уровень обслуживания
@@ -634,7 +644,8 @@ branches.choose: Выберите ветку
 branches.checked_out_elsewhere: Используется в другом рабочем дереве
 workspace.work_in: Среда исполнения
 workspace.local: В папке проекта
-workspace.new_worktree: В отдельном worktree
+workspace.new_worktree: Новый worktree
+workspace.save_changes_first: Сохрани изменения в открытых файлах перед сменой рабочей папки
 workspace.workspace: рабочая папка
 workspace.worktree: Рабочее дерево
 terminal.starting: Запуск терминала…

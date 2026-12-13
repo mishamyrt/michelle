@@ -46,13 +46,35 @@ impl Michelle {
         workspace: SessionWorkspace,
         cx: &mut Context<Self>,
     ) {
-        let Some(session) = self.selected_session_mut() else {
+        let Some(session) = self.selected_session() else {
             return;
         };
         if session.has_started() || session.is_busy() || session.workspace == workspace {
             return;
         }
+        let directory_changed = session.workspace.path() != workspace.path();
+        // Open editors are keyed by relative path. Never let a pending edit
+        // get saved against the same relative path in a different checkout.
+        if directory_changed
+            && self
+                .right_panel_model
+                .file_editors
+                .values()
+                .any(|editor| editor.dirty)
+        {
+            self.show_toast(tr!("workspace.save_changes_first"));
+            cx.notify();
+            return;
+        }
+        let Some(session) = self.selected_session_mut() else {
+            return;
+        };
         session.workspace = workspace;
+        if directory_changed {
+            self.right_panel_model.file_editors.clear();
+            self.invalidate_workspace_queries(cx);
+            self.ensure_right_panel_terminals(cx);
+        }
         self.save();
         cx.notify();
     }

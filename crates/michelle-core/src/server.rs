@@ -1504,6 +1504,7 @@ mod tests {
                 Command::SearchSessionMessages {
                     query: "deleted-project-needle".into(),
                     limit: 10,
+                    session_ids: None,
                 },
             )
             .unwrap()

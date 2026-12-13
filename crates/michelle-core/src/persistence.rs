@@ -736,9 +736,10 @@ fn search_session_messages(
     path: &Path,
     query: &str,
     limit: usize,
+    session_ids: Option<&[Uuid]>,
 ) -> io::Result<Vec<SessionMessageMatch>> {
     let query = query.trim();
-    if query.is_empty() || limit == 0 {
+    if query.is_empty() || limit == 0 || session_ids.is_some_and(<[Uuid]>::is_empty) {
         return Ok(Vec::new());
     }
 
@@ -768,6 +769,7 @@ fn search_session_messages(
                    INNER JOIN sessions ON sessions.id = messages.session_id
                   WHERE messages.streaming = 0
                     AND messages.role IN ('user', 'assistant')
+                    AND (?3 IS NULL OR messages.session_id IN (SELECT value FROM json_each(?3)))
                     AND instr(lower(messages.content), lower(?1)) > 0
              )
              SELECT session_id, role, content
@@ -778,8 +780,12 @@ fn search_session_messages(
         )
         .map_err(to_io_error)?;
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let session_ids = session_ids
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(to_io_error)?;
     let rows = statement
-        .query_map(params![query, limit], |row| {
+        .query_map(params![query, limit, session_ids], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -958,9 +964,10 @@ impl StateStore {
         &self,
         query: String,
         limit: usize,
+        session_ids: Option<Vec<Uuid>>,
     ) -> impl FnOnce() -> io::Result<Vec<SessionMessageMatch>> + Send + 'static {
         let path = self.path.clone();
-        move || search_session_messages(&path, &query, limit)
+        move || search_session_messages(&path, &query, limit, session_ids.as_deref())
     }
 
     pub fn blobs(&self) -> Arc<BlobStore> {
@@ -3091,7 +3098,7 @@ mod tests {
                 .all(|session| session.messages.is_empty())
         );
 
-        let matches = reopened.session_message_search("needle".into(), 50)().unwrap();
+        let matches = reopened.session_message_search("needle".into(), 50, None)().unwrap();
         assert_eq!(
             matches
                 .iter()
@@ -3102,12 +3109,22 @@ mod tests {
                 (assistant_match_id, MessageRole::Assistant),
             ]
         );
+        let scoped =
+            reopened.session_message_search("needle".into(), 1, Some(vec![assistant_match_id]))()
+                .unwrap();
+        assert_eq!(scoped.len(), 1);
+        assert_eq!(scoped[0].session_id, assistant_match_id);
+        assert!(
+            reopened.session_message_search("needle".into(), 50, Some(vec![]))()
+                .unwrap()
+                .is_empty()
+        );
         assert!(matches[0].snippet.contains("user needle"));
         assert!(matches[1].snippet.contains("Final assistant needle"));
         assert!(!matches[1].snippet.contains("Streaming"));
         assert!(!matches[1].snippet.contains("System"));
         assert_eq!(
-            reopened.session_message_search("100%_literal".into(), 50)()
+            reopened.session_message_search("100%_literal".into(), 50, None)()
                 .unwrap()
                 .iter()
                 .map(|matched| matched.session_id)

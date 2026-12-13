@@ -764,6 +764,35 @@ pub(in crate::app) fn sidebar_header_task_counts(
     headers
 }
 
+fn active_thread(
+    session: &AgentSession,
+    unseen: &HashSet<Uuid>,
+    now: u64,
+    refresh_at: &mut Option<u64>,
+) -> bool {
+    if session.status.is_busy() || unseen.contains(&session.id) {
+        return true;
+    }
+    let expires_at = sidebar_thread_timestamp(session).saturating_add(ACTIVE_THREAD_WINDOW_SECONDS);
+    if expires_at <= now {
+        return false;
+    }
+    *refresh_at = Some(refresh_at.map_or(expires_at, |at| at.min(expires_at)));
+    true
+}
+
+pub(in crate::app) fn active_sidebar_sessions<'a>(
+    state: &'a PersistedState,
+    unseen: &HashSet<Uuid>,
+    now: u64,
+) -> impl Iterator<Item = &'a AgentSession> {
+    state.sessions.iter().filter(move |session| {
+        session.has_started()
+            && !state.sidebar_hidden_projects.contains(&session.project_id)
+            && active_thread(session, unseen, now, &mut None)
+    })
+}
+
 fn sidebar_thread_rows(
     sessions: &[&AgentSession],
     scope: SidebarScope,
@@ -793,21 +822,7 @@ fn sidebar_thread_rows(
         waiting += usize::from(is_waiting);
         let included = match scope {
             SidebarScope::Waiting => is_waiting,
-            SidebarScope::Active => {
-                if session.status.is_busy() || unseen.contains(&session.id) {
-                    true
-                } else {
-                    let expires_at = sidebar_thread_timestamp(session)
-                        .saturating_add(ACTIVE_THREAD_WINDOW_SECONDS);
-                    if expires_at > now {
-                        active_refresh_at =
-                            Some(active_refresh_at.map_or(expires_at, |at| at.min(expires_at)));
-                        true
-                    } else {
-                        false
-                    }
-                }
-            }
+            SidebarScope::Active => active_thread(session, unseen, now, &mut active_refresh_at),
             SidebarScope::Folder(_) => folder_projects.contains(&session.project_id),
             SidebarScope::Project(SidebarGroup::Project(id)) => session.project_id == id,
             SidebarScope::Project(SidebarGroup::Projectless) => {
@@ -992,6 +1007,53 @@ mod tests {
             )
         );
         assert_eq!(list(first_deadline + 1), (Vec::new(), 0, None));
+    }
+
+    #[test]
+    fn chat_search_covers_the_entire_active_scope_across_projects() {
+        let now = ACTIVE_THREAD_WINDOW_SECONDS * 3;
+        let mut state = PersistedState::fresh(PathBuf::from("/tmp/chat-search"));
+        let project = state.projects[0].id;
+        let hidden = Uuid::new_v4();
+        state.sidebar_hidden_projects.insert(hidden);
+        let mut unseen = HashSet::new();
+        // Keep the initial draft, plus more started sessions than fit on one page.
+        for index in 0..65 {
+            let mut session = state.new_session(
+                if index == 0 { hidden } else { project },
+                ProviderKind::Codex,
+            );
+            session.detail_loaded = false;
+            session.created_at = if index < 4 {
+                now - ACTIVE_THREAD_WINDOW_SECONDS
+            } else {
+                now
+            };
+            if index < 2 {
+                session.status = SessionStatus::Working;
+            } else if index == 2 {
+                unseen.insert(session.id);
+            }
+            state.sessions.push(session);
+        }
+        let started = state
+            .sessions
+            .iter()
+            .filter(|s| s.has_started())
+            .collect::<Vec<_>>();
+        let (sidebar, _, _) = sidebar_thread_rows(
+            &started,
+            SidebarScope::Active,
+            &HashSet::new(),
+            &state,
+            &unseen,
+            now,
+        );
+        let chats = active_sidebar_sessions(&state, &unseen, now)
+            .map(|session| SidebarRow::Session(session.id))
+            .collect::<Vec<_>>();
+        assert_eq!(chats.len(), 63);
+        assert_eq!(chats, sidebar);
     }
 
     #[test]

@@ -7,20 +7,27 @@ use gpui::{
     Window, point, px, size,
 };
 
-use super::geometry::SquirclePath;
+use super::geometry::{BottomClip, SquirclePath};
 
 pub trait SquircleExt:
     Element<PrepaintState = Option<Hitbox>> + InteractiveElement + Styled + Sized
 {
     fn squircle(self) -> SquircleElement<Self> {
-        SquircleElement(self)
+        SquircleElement(self, None)
     }
 }
 
 impl SquircleExt for gpui::Div {}
 impl SquircleExt for gpui::Stateful<gpui::Div> {}
 
-pub struct SquircleElement<E>(E);
+pub struct SquircleElement<E>(E, Option<BottomClip>);
+
+impl<E> SquircleElement<E> {
+    pub(crate) fn clip_bottom(mut self, clip: BottomClip) -> Self {
+        self.1 = Some(clip);
+        self
+    }
+}
 
 impl<E: Styled> Styled for SquircleElement<E> {
     fn style(&mut self) -> &mut StyleRefinement {
@@ -152,7 +159,19 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement + Styled> E
             }
         }
         if let Some(background) = style.background.as_ref().and_then(|fill| fill.color()) {
-            paint_fill(window, bounds, radii, background.opacity(opacity));
+            let color = background.opacity(opacity);
+            if let Some(clip) = self.1
+                && !color.is_transparent()
+                && let Some(path) = clip.intersect(
+                    bounds,
+                    radii.top_left,
+                    window.content_mask().bounds.bottom(),
+                )
+            {
+                window.paint_path(path, color);
+            } else {
+                paint_fill(window, bounds, radii, color);
+            }
             #[cfg(test)]
             super::test_support::record(window, cx, bounds, radii, background.opacity(opacity));
         }
@@ -187,7 +206,17 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement + Styled> E
             ),
             size(px(0.0), px(0.0)),
         );
-        window.with_content_mask(style.overflow_mask(bounds, window.rem_size()), |window| {
+        let mut content_mask = style.overflow_mask(bounds, window.rem_size());
+        if let Some(clip) = self.1
+            && bounds.bottom() > mask.bottom() - clip.border
+        {
+            // The label and icons already sit inside the corners. Keep glyphs
+            // that cross the bottom edge off the inside stroke.
+            let mut inner = window.content_mask();
+            inner.bounds.size.height -= clip.border;
+            content_mask = Some(content_mask.map_or(inner, |mask| mask.intersect(&inner)));
+        }
+        window.with_content_mask(content_mask, |window| {
             self.0
                 .paint(id, inspector, hidden_bounds, layout, hitbox, window, cx);
         });

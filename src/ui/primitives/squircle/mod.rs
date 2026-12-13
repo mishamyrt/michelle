@@ -29,6 +29,7 @@ use gpui::{
     PathBuilder, Pixels, StatefulInteractiveElement, StyleRefinement, Styled, Window, point, px,
 };
 mod geometry;
+pub(crate) use geometry::BottomClip;
 use geometry::SquirclePath;
 
 mod element;

@@ -520,6 +520,23 @@ pub(super) fn on_menu_key(
     }
 }
 
+/// A nested picker replaces its parent in the same panel.
+/// Let the field handle editing until the query is completely empty.
+pub(crate) fn child_menu_surface(
+    search: gpui::Entity<crate::ui::TextInput>,
+    back: impl Fn(&BackToParent, &mut Window, &mut App) + 'static,
+) -> gpui::Div {
+    div().key_context("MichelleMenu ChildMenu").on_action(
+        move |action: &BackToParent, window, cx| {
+            if !search.read(cx).content().is_empty() {
+                cx.propagate();
+            } else {
+                back(action, window, cx);
+            }
+        },
+    )
+}
+
 /// Bind the menu's own keys. Called once at startup.
 ///
 /// Must run after [`crate::ui::text_field::init_keys`]: these share a context depth with the
@@ -529,6 +546,10 @@ pub fn init(cx: &mut App) {
     use gpui::KeyBinding;
     cx.bind_keys([
         KeyBinding::new("escape", DismissMenu, Some(MENU_CONTEXT)),
+        KeyBinding::new("left", BackToParent, Some("ChildMenu")),
+        KeyBinding::new("backspace", BackToParent, Some("ChildMenu")),
+        KeyBinding::new("left", BackToParent, Some("ChildMenu > TextInput")),
+        KeyBinding::new("backspace", BackToParent, Some("ChildMenu > TextInput")),
         KeyBinding::new("down", SelectNextEntry, Some(PANEL_FIELD_CONTEXT)),
         KeyBinding::new("up", SelectPreviousEntry, Some(PANEL_FIELD_CONTEXT)),
         KeyBinding::new("tab", SelectNextTab, Some(PANEL_FIELD_CONTEXT)),

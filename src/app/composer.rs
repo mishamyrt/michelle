@@ -1,4 +1,4 @@
-use super::model_picker::MODEL_PICKER_MENU_ID;
+use super::command_palette::OptionMenu;
 use super::*;
 use crate::ui::components::menu_chip::chip_icon;
 use crate::ui::squircle::{SquircleExt, SquircleStyled, squircle, squircle_image};
@@ -11,6 +11,11 @@ pub(super) mod model;
 pub(super) mod sources;
 
 pub(super) struct ComposerUi {
+    pub(super) model_focus: FocusHandle,
+    pub(super) reasoning_focus: FocusHandle,
+    pub(super) mode_focus: FocusHandle,
+    pub(super) workspace_focus: FocusHandle,
+    pub(super) branch_focus: FocusHandle,
     pub(in crate::app) input: Entity<ComposerInput>,
     pub(in crate::app) autocomplete: autocomplete::AutocompleteUi,
 }
@@ -117,40 +122,6 @@ impl Michelle {
                     }),
                 ),
         )
-    }
-
-    pub(super) fn toggle_composer_menu(
-        &self,
-        id: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let is_searchable_picker =
-            id == MODEL_PICKER_MENU_ID || id == branch_picker::BRANCH_PICKER_MENU_ID;
-        let menus = self.shell_ui.menus.borrow();
-        let Some(handle) = menus.get(id).cloned() else {
-            return;
-        };
-        // A keyboard toggle produces no mouse-down for another open menu's
-        // dismiss-on-down-out to see, so close the rest here.
-        let other_open: Vec<_> = menus
-            .iter()
-            .filter(|(other_id, other)| other_id.as_ref() != id && other.is_open())
-            .map(|(_, other)| other.clone())
-            .collect();
-        drop(menus);
-        // The picker's toggle observers update this entity, so the toggle has
-        // to run after this listener releases it.
-        window.defer(cx, move |window, cx| {
-            for menu in other_open {
-                menu.close(window, cx);
-            }
-            if is_searchable_picker {
-                crate::ui::menu::toggle_popover(&handle, MenuAlign::AboveLeft, window, cx);
-            } else {
-                crate::ui::menu::toggle_dropdown(&handle, MenuAlign::AboveLeft, window, cx);
-            }
-        });
     }
 
     // ── Permission ─────────────────────────────────────────────────────────
@@ -971,41 +942,22 @@ impl Michelle {
     pub(super) fn render_access_control(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::current(cx);
         let session = self.selected_session();
-        let session_id = session.map(|session| session.id);
         let selected_mode = session
             .map(|session| session.runtime_mode)
             .unwrap_or_default();
-        let weak = cx.entity().downgrade();
-        let handle = self.menu_handle("runtime-mode", cx);
-        native_dropdown_menu(
-            MenuChip::new("runtime-mode")
-                .text_style(TextStyle::SUBHEADLINE)
-                .icon(selected_mode.icon(), theme.text_secondary)
-                .label(selected_mode.label())
-                .caret(false)
-                .selected(handle.is_open()),
-            "runtime-mode-menu",
-            &handle,
-            MenuAlign::AboveLeft,
-            move |_| {
-                RuntimeMode::ACCESS_OPTIONS
-                    .into_iter()
-                    .map(|option| {
-                        let weak = weak.clone();
-                        let selected = option == selected_mode;
-                        MenuItem::new(option.label(), move |_, cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                if this.state.selected_session == session_id {
-                                    this.set_runtime_mode(option, cx);
-                                }
-                            });
-                        })
-                        .selected(selected)
-                        .tooltip(option.description())
-                    })
-                    .collect()
-            },
-        )
+        MenuChip::new("runtime-mode")
+            .text_style(TextStyle::SUBHEADLINE)
+            .icon(selected_mode.icon(), theme.text_secondary)
+            .label(selected_mode.label())
+            .caret(false)
+            .track_focus(&self.composer_ui.mode_focus)
+            .tab_stop(session.is_some())
+            .disabled(session.is_none())
+            .selected(self.command_palette.showing_options(OptionMenu::Mode))
+            .on_activation(cx, |this, window, cx| {
+                this.toggle_palette_options(OptionMenu::Mode, window, cx);
+            })
+            .into_any_element()
     }
 
     /// The thread-goal chip: present only while the provider reports a goal,
@@ -1743,13 +1695,17 @@ impl Michelle {
         )
     }
 
+    pub(super) fn can_configure_workspace(&self) -> bool {
+        self.selected_project()
+            .is_some_and(|project| !project.is_projectless())
+            && self
+                .selected_session()
+                .is_some_and(|session| !session.has_started() && !session.is_busy())
+    }
+
     pub(super) fn render_workspace_footer(&mut self, cx: &mut Context<Self>) -> Div {
         let theme = Theme::current(cx);
-        let projectless_selected = self.selected_project().is_some_and(Project::is_projectless);
-        let can_configure_workspace = self
-            .selected_session()
-            .is_some_and(|session| !session.has_started() && !session.is_busy());
-
+        let can_configure_workspace = self.can_configure_workspace();
         let workspace = self
             .selected_session()
             .map(|session| session.workspace.clone())
@@ -1766,50 +1722,19 @@ impl Michelle {
         } else {
             "folder.fill.badge.plus"
         };
-        let worktree_handle = self.menu_handle("workspace-worktree", cx);
-        let worktree_trigger = MenuChip::new("workspace-worktree")
+        let worktree_selector = MenuChip::new("workspace-worktree")
             .text_style(TextStyle::CAPTION_2)
             .icon(workspace_icon, theme.text_secondary)
             .label(workspace_label)
             .caret(false)
             .disabled(!can_configure_workspace)
-            .selected(can_configure_workspace && worktree_handle.is_open())
+            .track_focus(&self.composer_ui.workspace_focus)
+            .tab_stop(can_configure_workspace)
+            .selected(self.command_palette.showing_options(OptionMenu::Workspace))
+            .on_activation(cx, |this, window, cx| {
+                this.toggle_palette_options(OptionMenu::Workspace, window, cx);
+            })
             .max_w(px(180.0));
-        let worktree_selector = if can_configure_workspace {
-            let local_selected = workspace.is_local();
-            let worktree_selected = workspace.is_worktree();
-            let weak = cx.entity().downgrade();
-            dropdown_menu(
-                worktree_trigger,
-                "workspace-worktree-menu",
-                &worktree_handle,
-                MenuAlign::AboveLeft,
-                move |_| {
-                    let local = weak.clone();
-                    let worktree = weak.clone();
-                    vec![
-                        MenuItem::new(tr!("workspace.local"), move |_, cx| {
-                            let _ = local.update(cx, |this, cx| {
-                                this.select_workspace(SessionWorkspace::Local, cx);
-                            });
-                        })
-                        .selected(local_selected),
-                        MenuItem::new(tr!("workspace.new_worktree"), move |_, cx| {
-                            let _ = worktree.update(cx, |this, cx| {
-                                this.select_workspace(
-                                    SessionWorkspace::NewWorktree { base_branch: None },
-                                    cx,
-                                );
-                            });
-                        })
-                        .selected(worktree_selected)
-                        .disabled(projectless_selected),
-                    ]
-                },
-            )
-        } else {
-            worktree_trigger.into_any_element()
-        };
 
         let branch_selector = self.render_branch_selector(cx);
 

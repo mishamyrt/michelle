@@ -56,6 +56,89 @@ impl Corner {
             arc,
         }
     }
+
+    /// Horizontal distance from the side at a given depth below the top edge.
+    /// The two cubics mirror one another across the corner diagonal.
+    fn inset(self, depth: f32) -> f32 {
+        if depth >= self.p {
+            return 0.0;
+        }
+        let cubic_x = |t: f32| {
+            let u = 1.0 - t;
+            self.p
+                - t * (3.0 * u * u * self.a
+                    + 3.0 * u * t * (self.a + self.b)
+                    + t * t * (self.a + self.b + self.c))
+        };
+        if depth < self.d {
+            return cubic_x((depth.max(0.0) / self.d).cbrt());
+        }
+        if depth <= self.d + self.arc {
+            return self.radius - (depth * (2.0 * self.radius - depth)).sqrt();
+        }
+        // On the side cubic, solve x(t) = depth, then read y(t).
+        let (mut lo, mut hi) = (0.0, 1.0);
+        for _ in 0..10 {
+            let t = (lo + hi) / 2.0;
+            if cubic_x(t) > depth {
+                lo = t;
+            } else {
+                hi = t;
+            }
+        }
+        self.d * hi * hi * hi
+    }
+}
+
+/// Inner edge of a scroll surface around a horizontally inset, symmetric row.
+#[derive(Clone, Copy)]
+pub(crate) struct BottomClip {
+    pub radius: Pixels,
+    pub inset: Pixels,
+    pub border: Pixels,
+}
+
+impl BottomClip {
+    pub(super) fn intersect(
+        self,
+        bounds: Bounds<Pixels>,
+        radius: Pixels,
+        bottom: Pixels,
+    ) -> Option<gpui::Path> {
+        let bottom = bottom - self.border;
+        if bounds.bottom() <= bottom - self.inset || bounds.top() >= bottom {
+            return None;
+        }
+        let height = bounds.size.height.as_f32();
+        let depth = (bottom - bounds.top()).as_f32();
+        let visible = height.min(depth);
+        let row = Corner::new(radius.as_f32(), 0.6, true, height / 2.0);
+        let panel = Corner::new(self.radius.as_f32(), 0.6, true, f32::INFINITY);
+
+        // GPUI only clips rectangles. Intersect the two convex outlines at
+        // each depth, concentrating samples where the tangents go horizontal.
+        // Only a highlighted row touching the bottom needs this path.
+        const STEPS: usize = 32;
+        let edge: [_; STEPS + 1] = std::array::from_fn(|i| {
+            let t = i as f32 / STEPS as f32;
+            let y = visible * (t * t * (3.0 - 2.0 * t));
+            let x = row
+                .inset(y.min(height - y))
+                .max(panel.inset(depth - y) - self.inset.as_f32());
+            (px(x), bounds.top() + px(y))
+        });
+        let mut builder = PathBuilder::fill();
+        let (x, y) = edge[0];
+        builder.move_to(point(bounds.left() + x, y));
+        for &(x, y) in &edge {
+            builder.line_to(point(bounds.right() - x, y));
+        }
+        for &(x, y) in edge[1..].iter().rev() {
+            builder.line_to(point(bounds.left() + x, y));
+        }
+        builder.close();
+        builder.build().ok()
+    }
 }
 
 pub(super) struct SquirclePath {
@@ -242,6 +325,35 @@ mod tests {
     use super::super::test_support::{assert_path_bounds, path_curves};
     use super::*;
     use gpui::size;
+
+    #[test]
+    fn clipped_row_tracks_both_lower_corners_and_stops_inside_the_stroke() {
+        let clip = BottomClip {
+            radius: px(15.5),
+            inset: px(4.5),
+            border: px(0.5),
+        };
+        let bounds = Bounds::new(point(px(5.0), px(60.0)), size(px(320.0), px(28.0)));
+        assert!(clip.intersect(bounds, px(11.0), px(93.0)).is_none());
+        for visible in [1.0, 7.5, 19.0, 28.0] {
+            let bottom = bounds.top() + px(visible);
+            let path = clip.intersect(bounds, px(11.0), bottom).unwrap();
+            let curves = path_curves(path);
+            let edge = (bottom - clip.border).as_f32();
+            let mut left = false;
+            let mut right = false;
+            for p in curves.iter().flat_map(|curve| [curve.p0, curve.p1]) {
+                assert!(p.y <= edge + 0.001);
+                if (p.y - edge).abs() < 0.001 {
+                    // The flat part begins where the smoothed corner ends.
+                    let start = 0.5 + 15.5 * 1.6;
+                    left |= (p.x - start).abs() < 0.01;
+                    right |= (p.x - (330.0 - start)).abs() < 0.01;
+                }
+            }
+            assert!(left && right);
+        }
+    }
 
     #[test]
     fn smoothing_matches_upstream_corner_geometry() {

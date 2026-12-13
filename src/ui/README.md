@@ -53,6 +53,7 @@ for local refinements.
 | `TextField`, `SearchField`, `TextArea` | Settings, Skills, FindBar, [commit](../app/commit_dialog.rs) and [goal](../app/goal_dialog.rs) dialogs |
 | `Toggle`, `Checkbox`, `ActionRow`, `KeyHint`, `Dialog` | Settings, Skills and commit/goal dialogs |
 | `MenuChip`, `Picker`, `MenuItem`, `ContextMenuHandle` | Settings and [model](../app/model_picker.rs), [project](../app/project_picker.rs), [branch](../app/branch_picker.rs) pickers |
+| `SearchPalette` | [Command palette](../app/command_palette.rs), project and model pickers |
 | `SidebarItem`, `SelectableRow`, `Segment`, `SegmentedControl`, `TabItem`, `TabBar` | Settings navigation, pickers, [Usage](../app/usage_page.rs), right-panel tabs |
 | `DisclosureGroup` | [Transcript activity](../app/transcript_view.rs) |
 | `Badge`, `InlineNotice`, `ProgressBar`, `ProgressRing`, `Skeleton`, `Toast` | [Daemon settings](../app/settings.rs), Usage, [usage meter](../app/usage_meter.rs), [notifications](../app/notifications.rs) |
@@ -340,9 +341,15 @@ geometry, disclosure and selection. The legacy `sidebar_item` signature remains
 available. Supply the owner's stable focus and `on_activation`; arrow navigation,
 page filtering and persistence stay in Settings.
 
+`SearchPalette` provides the compact card, search field, group headings and
+28px result rows. Use `scope` to replace the magnifier with a parent command.
+The owner supplies the input entity, list, keyboard actions and optional pinned
+rows. Use `SearchPalette::ROW_HEIGHT` for uniform list measurements.
+
 `SelectableRow` accepts prepared content plus optional leading/trailing elements.
 `selected` draws a checkmark; `highlighted` paints the keyboard cursor independently.
-`checkmark_at_start` reserves the model, project and branch menus' leading checkmark column.
+Model rows show the checkmark on the right. Project and branch menus use
+`checkmark_at_start` to reserve a leading checkmark column.
 Local geometry and state refinements remain
 explicit; model rows retain their squircle highlight and inherited foreground.
 Disabled rows keep the ghost foreground and omit semantic activation and pointer
@@ -350,8 +357,8 @@ state styles. Raw handlers keep their owner's guards. Picker search fields and
 cursor actions own keyboard navigation; rows do not acquire new focus entities.
 A supplied `track_focus` registers a Tab stop for independently focused rows.
 
-Use stable data IDs, including the provider and favorites/catalog section for
-models which appear twice. Selection, favorites, filtering, ranking, row snapshots,
+Use stable data IDs, including both provider and model ID for model rows.
+Selection, filtering, ranking, row snapshots,
 `ListState` and scrollbars stay with the owner. A row never prepares a collection.
 
 ```rust,ignore

@@ -76,7 +76,7 @@ impl Palette {
             is_dark,
             background,
             background_raised: if is_dark { shade(0.035) } else { shade(0.03) },
-            background_raised_strong: if is_dark { shade(0.05) } else { background },
+            background_raised_strong: if is_dark { shade(0.05) } else { shade(0.03) },
             background_inset,
             material_tint: background.opacity(if is_dark { 0.96 } else { 0.9 }),
             fill_subtle,

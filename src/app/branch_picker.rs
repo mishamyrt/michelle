@@ -1,650 +1,552 @@
-//! Branch picker: search, create form, virtualized rows and keyboard navigation.
+//! Branch browsing and creation inside the command palette.
+use super::command_palette::{self, PalettePicker};
 use super::*;
-use crate::ui::squircle::{SquircleExt, SquircleStyled, squircle};
-use crate::ui::{IconSize, SelectableRow, SfSymbol};
-use crate::ui::{StyledTypography, TextStyle};
-use gpui::BoxShadow;
+use crate::git_branch::BranchEntry;
+use crate::ui::{ActivationExt, IconSize, SearchPalette, SfSymbol, StyledTypography, TextStyle};
 pub(super) mod model;
-use model::visible_branch_entries;
-pub(super) const BRANCH_PICKER_MENU_ID: &str = "workspace-branch-picker";
-const BRANCH_PICKER_ROW_HEIGHT: f32 = 28.0;
 
 fn branch_picker_enabled(session: Option<&AgentSession>, operation_pending: bool) -> bool {
     !operation_pending && session.is_some_and(|session| !session.is_busy())
 }
 
-fn styled_branch_picker_row(
-    row: SelectableRow,
-    highlighted: bool,
-    disabled: bool,
-    theme: &Theme,
-) -> SelectableRow {
-    row.h(px(BRANCH_PICKER_ROW_HEIGHT))
-        .px(px(11.0))
-        .gap(px(4.0))
-        .rounded(px(8.0))
-        .highlighted(highlighted)
-        .disabled(disabled)
-        .checkmark_at_start()
-        .font_weight(FontWeight::MEDIUM)
-        .bg(if highlighted && !disabled {
-            theme.menu_selection.background
-        } else {
-            gpui::transparent_black()
-        })
-        .text_color(if disabled {
-            theme.text_faint
-        } else if highlighted {
-            theme.menu_selection.foreground
-        } else {
-            theme.text
-        })
-        .hover(|style| {
-            style
-                .bg(theme.menu_selection.background)
-                .text_color(theme.menu_selection.foreground)
-        })
-        .active(|style| style.opacity(1.0))
+fn selected_branch(workspace: &SessionWorkspace, snapshot: &BranchSnapshot) -> String {
+    match workspace {
+        SessionWorkspace::Local => snapshot.display_branch(),
+        SessionWorkspace::NewWorktree { base_branch } => base_branch
+            .as_deref()
+            .or(snapshot.default_branch.as_deref())
+            .or_else(|| snapshot.display_branch()),
+        SessionWorkspace::Worktree { branch, .. } => snapshot.current.as_deref().or(Some(branch)),
+    }
+    .map(str::to_owned)
+    .unwrap_or_else(|| tr!("branches.detached_head"))
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(super) enum BranchPickerMode {
-    #[default]
-    Browse,
-    Create,
+/// Keyboard navigation skips unavailable branches. The final index represents
+/// the fixed creation row, which is outside the scrolling list.
+#[derive(Default)]
+struct BranchRows {
+    entries: Vec<BranchEntry>,
+    selectable: Vec<usize>,
+    selected: String,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum BranchPickerAction {
-    Checkout(String),
-    Create,
+impl BranchRows {
+    fn new(snapshot: &BranchSnapshot, workspace: &SessionWorkspace, query: &str) -> Self {
+        let selected = selected_branch(workspace, snapshot);
+        let entries = model::visible_branch_entries(&snapshot.branches, &selected, query);
+        let choosing_base = matches!(workspace, SessionWorkspace::NewWorktree { .. });
+        let selectable = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| choosing_base || !entry.checked_out_elsewhere)
+            .map(|(index, _)| index)
+            .chain((!choosing_base).then_some(entries.len()))
+            .collect();
+        Self {
+            entries,
+            selectable,
+            selected,
+        }
+    }
+
+    fn can_create(&self) -> bool {
+        self.selectable.last() == Some(&self.entries.len())
+    }
+
+    fn next(&self, current: usize, delta: isize) -> Option<usize> {
+        let position = self.selectable.binary_search(&current).ok()?;
+        let next = command_palette::next_selection_index(position, self.selectable.len(), delta)?;
+        Some(self.selectable[next])
+    }
 }
 
-pub(in crate::app) struct BranchPickerUi {
-    pub(in crate::app) search: Entity<TextInput>,
-    pub(in crate::app) create_input: Entity<TextInput>,
-    pub(in crate::app) mode: BranchPickerMode,
-    pub(in crate::app) highlight: Option<usize>,
-    pub(in crate::app) list_state: ListState,
-    pub(in crate::app) rows: RefCell<Vec<crate::git_branch::BranchEntry>>,
+pub(super) struct BranchPickerUi {
+    pub(super) search: Entity<TextInput>,
+    pub(super) create_input: Entity<TextInput>,
+    session: Option<Uuid>,
+    creating: bool,
+    highlight: Option<usize>,
+    list_state: ListState,
+    scrollbar: Rc<ScrollbarState>,
+    rows: Rc<BranchRows>,
 }
 
 impl BranchPickerUi {
-    pub(in crate::app) fn new(
-        branch_search: Entity<TextInput>,
-        branch_create_input: Entity<TextInput>,
-        branch_picker_list_state: ListState,
+    pub(super) fn new(
+        search: Entity<TextInput>,
+        create_input: Entity<TextInput>,
+        list_state: ListState,
     ) -> Self {
         Self {
-            search: branch_search,
-            create_input: branch_create_input,
-            mode: BranchPickerMode::Browse,
+            search,
+            create_input,
+            session: None,
+            creating: false,
             highlight: None,
-            list_state: branch_picker_list_state,
-            rows: RefCell::new(Vec::new()),
+            list_state,
+            scrollbar: ScrollbarState::new(),
+            rows: Rc::default(),
         }
+    }
+
+    pub(super) fn scroll_list(&self) -> Option<ListState> {
+        (!self.creating && !self.rows.entries.is_empty()).then(|| self.list_state.clone())
+    }
+
+    fn input(&self) -> &Entity<TextInput> {
+        if self.creating {
+            &self.create_input
+        } else {
+            &self.search
+        }
+    }
+
+    fn replace_rows(&mut self, rows: BranchRows, preserve_selection: bool) {
+        let previous = &self.rows;
+        let restored = self
+            .highlight
+            .filter(|_| preserve_selection)
+            .and_then(|index| {
+                if index == previous.entries.len() {
+                    return rows.can_create().then_some(rows.entries.len());
+                }
+                let name = &previous.entries.get(index)?.name;
+                rows.selectable.iter().copied().find(|&index| {
+                    rows.entries
+                        .get(index)
+                        .is_some_and(|entry| &entry.name == name)
+                })
+            });
+        self.highlight = restored.or_else(|| rows.selectable.first().copied());
+        if !preserve_selection || previous.entries != rows.entries {
+            self.list_state
+                .reset_with_uniform_height(rows.entries.len(), px(SearchPalette::ROW_HEIGHT));
+            if let Some(index) = self.highlight.filter(|&index| index < rows.entries.len()) {
+                self.list_state.scroll_to_reveal_item(index);
+            }
+        }
+        self.rows = Rc::new(rows);
     }
 }
 
 impl Michelle {
+    pub(super) fn current_branch_snapshot(&self) -> Option<&BranchSnapshot> {
+        let path = self.selected_workspace_path()?;
+        self.branches
+            .visible_snapshot
+            .as_ref()
+            .filter(|(workspace, _)| workspace == path)
+            .map(|(_, snapshot)| snapshot.as_ref())
+    }
+
+    pub(super) fn can_choose_branch(&self) -> bool {
+        branch_picker_enabled(self.selected_session(), self.branches.operation_pending)
+            && self
+                .selected_project()
+                .is_some_and(|project| !project.is_projectless())
+            && self.current_branch_snapshot().is_some()
+    }
+
     pub(super) fn toggle_branch_picker_action(
         &mut self,
         _: &crate::ToggleBranchPicker,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !branch_picker_enabled(self.selected_session(), self.branches.operation_pending)
-            || !self
-                .selected_project()
-                .is_some_and(|project| !project.is_projectless())
-        {
-            return;
-        }
-        let Some(path) = self.selected_workspace_path().map(Path::to_path_buf) else {
-            return;
-        };
-        if self.branch_snapshot_for_workspace(&path, cx).is_none() {
-            return;
-        }
-        self.toggle_composer_menu(BRANCH_PICKER_MENU_ID, window, cx);
+        self.toggle_palette_picker(PalettePicker::Branches, window, cx);
     }
 
-    pub(in crate::app) fn render_branch_selector(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let theme = Theme::current(cx);
-        let session = self.selected_session()?;
-        let workspace = session.workspace.clone();
-        let workspace_path = self.workspace_path_for_session(session)?.to_path_buf();
+    pub(super) fn render_branch_selector(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.selected_project()
             .filter(|project| !project.is_projectless())?;
-        let branch_enabled = branch_picker_enabled(Some(session), self.branches.operation_pending);
-        let planned_worktree = matches!(workspace, SessionWorkspace::NewWorktree { .. });
-        let snapshot = self.branch_snapshot_for_workspace(&workspace_path, cx)?;
-        let selected_branch = match &workspace {
-            SessionWorkspace::Local => snapshot.display_branch().map(str::to_owned),
-            SessionWorkspace::NewWorktree { base_branch } => base_branch
-                .clone()
-                .or_else(|| snapshot.default_branch.clone())
-                .or_else(|| snapshot.display_branch().map(str::to_owned)),
-            SessionWorkspace::Worktree { branch, .. } => snapshot
-                .current
-                .clone()
-                .or_else(|| Some(branch.clone()))
-                .or_else(|| snapshot.detached_head.clone()),
-        }
-        .unwrap_or_else(|| tr!("branches.detached_head"));
-
-        let weak = cx.entity().downgrade();
-        let search = self.branch_picker_ui.search.clone();
-        let create_input = self.branch_picker_ui.create_input.clone();
-        let search_focus = search.read(cx).focus_handle(cx);
-        let handle = {
-            let toggle_weak = weak.clone();
-            let reset_search = search.clone();
-            let reset_create = create_input.clone();
-            let picker_focus = search_focus.clone();
-            self.menu_handle_with(BRANCH_PICKER_MENU_ID, cx, move |open, window, cx| {
-                let _ = toggle_weak.update(cx, |this, cx| {
-                    if open {
-                        this.branch_picker_ui.mode = BranchPickerMode::Browse;
-                        this.branch_picker_ui.highlight = None;
-                        let project_name = this
-                            .selected_project()
-                            .map(|project| this.state.project_display_name(project))
-                            .unwrap_or_else(|| tr!("project.project_lower"));
-                        reset_search.update(cx, |input, cx| {
-                            input.set_placeholder(
-                                tr!("branches.search_project", project = project_name),
-                                cx,
-                            );
-                            input.clear(cx);
-                        });
-                        reset_create.update(cx, |input, cx| input.clear(cx));
-                        this.refresh_selected_branch_snapshot(cx);
-                    } else {
-                        this.branch_picker_ui.mode = BranchPickerMode::Browse;
-                        let focus = this.composer_focus(cx);
-                        window.focus(&focus, cx);
-                    }
-                    cx.notify();
-                });
-                if open {
-                    let picker_focus = picker_focus.clone();
-                    window.on_next_frame(move |window, _| {
-                        window.on_next_frame(move |window, cx| window.focus(&picker_focus, cx));
-                    });
-                }
-            })
-        };
-
-        let trigger = MenuChip::new("workspace-branch")
-            .text_style(TextStyle::CAPTION_2)
-            .icon("arrow.triangle.branch", theme.text_secondary)
-            .label(if self.branches.operation_pending {
-                tr!("branches.switching")
-            } else {
-                selected_branch.clone()
-            })
-            .caret(false)
-            .disabled(!branch_enabled)
-            .selected(branch_enabled && handle.is_open())
-            .max_w(px(210.0));
-        if !branch_enabled {
-            return Some(trigger.into_any_element());
-        }
-
-        let normalized_query = self
-            .branch_picker_ui
-            .search
-            .read(cx)
-            .content()
-            .trim()
-            .to_ascii_lowercase();
-        let visible_branches = Rc::new(
-            if handle.is_open() && self.branch_picker_ui.mode == BranchPickerMode::Browse {
-                visible_branch_entries(&snapshot.branches, &selected_branch, &normalized_query)
-            } else {
-                Vec::new()
-            },
-        );
-        let allow_create = !planned_worktree;
-        let actions = Rc::new(
-            visible_branches
-                .iter()
-                .filter(|branch| planned_worktree || !branch.checked_out_elsewhere)
-                .map(|branch| BranchPickerAction::Checkout(branch.name.clone()))
-                .chain(allow_create.then_some(BranchPickerAction::Create))
-                .collect::<Vec<_>>(),
-        );
-        let highlight = self
-            .branch_picker_ui
-            .highlight
-            .filter(|index| *index < actions.len());
-        let mode = self.branch_picker_ui.mode;
-        if handle.is_open() && mode == BranchPickerMode::Browse {
-            self.sync_branch_picker_rows(&visible_branches);
-        }
-        let branch_list = self.branch_picker_ui.list_state.clone();
-
-        Some(popover(
-            trigger,
-            &handle,
-            MenuAlign::AboveLeft,
-            move |popover, window, cx| {
-                let popover = popover.clone();
-                let next_actions = actions.clone();
-                let previous_actions = actions.clone();
-                let confirm_actions = actions.clone();
-                let dismiss_weak = weak.clone();
-                let next_weak = weak.clone();
-                let previous_weak = weak.clone();
-                let confirm_weak = weak.clone();
-                let confirm_popover = popover.clone();
-                let picker_input =
-                    |id: &'static str, input: &Entity<TextInput>, symbol: &'static str| {
-                        let focused = input.read(cx).is_visually_focused(window);
-                        div()
-                            .id(id)
-                            .w_full()
-                            .h(px(32.0))
-                            .flex_none()
-                            .px(px(10.0))
-                            .squircle()
-                            .rounded(px(9.0))
-                            .border(px(0.5))
-                            .border_color(theme.border_strong)
-                            .bg(theme.background_raised)
-                            .shadow(if focused {
-                                vec![
-                                    BoxShadow::new(px(0.0), px(0.0), theme.accent)
-                                        .spread_radius(px(1.5))
-                                        .inset(),
-                                    BoxShadow::new(px(0.0), px(2.0), theme.accent.alpha(0.25))
-                                        .blur_radius(px(3.0)),
-                                ]
-                            } else {
-                                vec![]
-                            })
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(icon(symbol, 14.0, theme.text_tertiary))
-                            .child(div().min_w_0().flex_1().child(input.clone()))
-                    };
-
-                let body = if mode == BranchPickerMode::Create {
-                    div()
-                        .w_full()
-                        .p(px(5.0))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .text_size(sp(13.0))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme.text)
-                                .child(icon("plus", 14.0, theme.text_secondary))
-                                .child(tr!("branches.create_and_checkout")),
-                        )
-                        .child(
-                            picker_input(
-                                "branch-picker-create-input",
-                                &create_input,
-                                "arrow.triangle.branch",
-                            )
-                            .mt(px(12.0)),
-                        )
-                        .child(
-                            div()
-                                .mt(px(9.0))
-                                .text_size(sp(12.5))
-                                .text_color(theme.text_tertiary)
-                                .child(tr!("branches.create_hint")),
-                        )
-                        .into_any_element()
+        let path = self.selected_workspace_path()?.to_path_buf();
+        let snapshot = self.branch_snapshot_for_workspace(&path, cx)?;
+        let session = self.selected_session()?;
+        let enabled = branch_picker_enabled(Some(session), self.branches.operation_pending);
+        Some(
+            MenuChip::new("workspace-branch")
+                .text_style(TextStyle::CAPTION_2)
+                .icon("arrow.triangle.branch", Theme::current(cx).text_secondary)
+                .label(if self.branches.operation_pending {
+                    tr!("branches.switching")
                 } else {
-                    let rows = if visible_branches.is_empty() {
-                        div()
-                            .id("branch-picker-list-empty")
-                            .h(px(64.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(sp(12.5))
-                            .text_color(theme.text_faint)
-                            .child(tr!("branches.none_found"))
-                            .into_any_element()
-                    } else {
-                        let list_branches = visible_branches.clone();
-                        let list_actions = actions.clone();
-                        let list_selected_branch = selected_branch.clone();
-                        let list_weak = weak.clone();
-                        let list_popover = popover.clone();
-                        let height =
-                            (visible_branches.len() as f32 * BRANCH_PICKER_ROW_HEIGHT).min(260.0);
-                        div()
-                            .id("branch-picker-list")
-                            .w_full()
-                            .h(px(height))
-                            .flex_none()
-                            .child(
-                                list(branch_list.clone(), move |index, _window, _cx| {
-                                    let Some(branch) = list_branches.get(index) else {
-                                        return div().into_any_element();
-                                    };
-                                    let selected = branch.name == list_selected_branch;
-                                    let disabled =
-                                        branch.checked_out_elsewhere && !planned_worktree;
-                                    let highlighted = highlight
-                                        .and_then(|index| list_actions.get(index))
-                                        .is_some_and(|action| {
-                                            matches!(
-                                                action,
-                                                BranchPickerAction::Checkout(name)
-                                                    if name == &branch.name
-                                            )
-                                        });
-                                    let row = styled_branch_picker_row(
-                                        SelectableRow::new(
-                                            SharedString::from(format!(
-                                                "branch-row-{}",
-                                                branch.name
-                                            )),
-                                            SharedString::from(branch.name.clone()),
-                                        )
-                                        .selected(selected),
-                                        highlighted,
-                                        disabled,
-                                        &theme,
-                                    )
-                                    .leading(
-                                        SfSymbol::new("arrow.triangle.branch")
-                                            .size(IconSize::Small),
-                                    );
-                                    if disabled {
-                                        row.into_any_element()
-                                    } else {
-                                        let branch_name = branch.name.clone();
-                                        let select_weak = list_weak.clone();
-                                        let select_popover = list_popover.clone();
-                                        row.on_click(move |_, window, cx| {
-                                            let should_close = select_weak
-                                                .update(cx, |this, cx| {
-                                                    this.choose_workspace_branch(
-                                                        branch_name.clone(),
-                                                        cx,
-                                                    )
-                                                })
-                                                .unwrap_or(false);
-                                            if should_close {
-                                                select_popover.close(window, cx);
-                                                window.refresh();
-                                            }
-                                        })
-                                        .into_any_element()
-                                    }
-                                })
-                                .size_full(),
-                            )
-                            .into_any_element()
-                    };
-
-                    let create_row = allow_create.then(|| {
-                        let create_weak = weak.clone();
-                        styled_branch_picker_row(
-                            SelectableRow::new(
-                                "create-workspace-branch",
-                                tr!("branches.create_and_checkout_ellipsis"),
-                            ),
-                            highlight.and_then(|index| actions.get(index))
-                                == Some(&BranchPickerAction::Create),
-                            false,
-                            &theme,
-                        )
-                        .leading(SfSymbol::new("plus").size(IconSize::Small))
-                        .on_click(move |_, window, cx| {
-                            let _ = create_weak.update(cx, |this, cx| {
-                                this.begin_branch_creation(window, cx);
-                            });
-                        })
-                    });
-
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            picker_input("branch-picker-search", &search, "magnifyingglass")
-                                .mb(px(10.0)),
-                        )
-                        .child(
-                            div()
-                                .h(px(BRANCH_PICKER_ROW_HEIGHT))
-                                .px(px(10.0))
-                                .flex()
-                                .items_center()
-                                .text_style(TextStyle::SUBHEADLINE.bold())
-                                .text_color(theme.text_tertiary)
-                                .child(tr!("branches.title")),
-                        )
-                        .child(rows)
-                        .when_some(create_row, |element, create_row| {
-                            element
-                                .child(div().mx(px(6.0)).my(px(4.0)).h(px(1.0)).bg(theme.border))
-                                .child(create_row)
-                        })
-                        .into_any_element()
-                };
-
-                div()
-                    .w(px(320.0))
-                    .max_h(px(390.0))
-                    .relative()
-                    .p(px(5.0))
-                    .rounded(px(12.0))
-                    .text_style(TextStyle::BODY)
-                    .shadow_lg()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        squircle()
-                            .rounded(px(12.0))
-                            .bg(theme.background_raised)
-                            .border(px(0.5))
-                            .border_color(theme.border_strong)
-                            .border_inside()
-                            .absolute_expand(),
-                    )
-                    .on_action(move |_: &SelectNextEntry, _, cx| {
-                        let _ = next_weak.update(cx, |this, cx| {
-                            this.move_branch_picker_highlight("down", &next_actions, cx);
-                        });
-                    })
-                    .on_action(move |_: &SelectPreviousEntry, _, cx| {
-                        let _ = previous_weak.update(cx, |this, cx| {
-                            this.move_branch_picker_highlight("up", &previous_actions, cx);
-                        });
-                    })
-                    .on_action(move |_: &ConfirmEntry, window, cx| {
-                        let should_close = confirm_weak
-                            .update(cx, |this, cx| {
-                                this.confirm_branch_picker_action(&confirm_actions, window, cx)
-                            })
-                            .unwrap_or(false);
-                        if should_close {
-                            confirm_popover.close(window, cx);
-                            window.refresh();
-                        }
-                    })
-                    // Escape backs the create form out to browsing. The rest
-                    // of the peel is the fields' own clear-on-escape: a
-                    // non-empty filter (or typed branch name) clears before
-                    // this handler ever sees the keystroke, and an empty
-                    // browse view propagates on to the menu's own dismiss.
-                    .on_action(move |_: &DismissMenu, window, cx| {
-                        let handled = dismiss_weak
-                            .update(cx, |this, cx| {
-                                if this.branch_picker_ui.mode == BranchPickerMode::Create {
-                                    this.cancel_branch_creation(window, cx);
-                                    return true;
-                                }
-                                false
-                            })
-                            .unwrap_or(false);
-                        if !handled {
-                            cx.propagate();
-                        }
-                    })
-                    .child(body)
-                    .into_any_element()
-            },
-        ))
+                    selected_branch(&session.workspace, &snapshot)
+                })
+                .caret(false)
+                .disabled(!enabled)
+                .track_focus(&self.composer_ui.branch_focus)
+                .tab_stop(enabled)
+                .selected(self.command_palette.showing_picker(PalettePicker::Branches))
+                .on_activation(cx, |this, window, cx| {
+                    this.toggle_palette_picker(PalettePicker::Branches, window, cx);
+                })
+                .max_w(px(210.0))
+                .into_any_element(),
+        )
     }
 
-    pub(super) fn sync_branch_picker_rows(&self, rows: &[crate::git_branch::BranchEntry]) {
-        let mut cached = self.branch_picker_ui.rows.borrow_mut();
-        if cached.as_slice() == rows {
-            return;
-        }
-        *cached = rows.to_vec();
+    pub(super) fn prepare_branch_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.branch_picker_ui.session = self.state.selected_session;
+        self.branch_picker_ui.creating = false;
         self.branch_picker_ui
-            .list_state
-            .reset_with_uniform_height(rows.len(), px(BRANCH_PICKER_ROW_HEIGHT));
-    }
-
-    pub(super) fn begin_branch_creation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_begin_branch_creation() {
-            return;
-        }
-        self.branch_picker_ui.mode = BranchPickerMode::Create;
-        self.branch_picker_ui.highlight = None;
-        self.branch_picker_ui
-            .create_input
+            .search
             .update(cx, |input, cx| input.clear(cx));
-        let focus = self.branch_picker_ui.create_input.read(cx).focus_handle(cx);
-        window.on_next_frame(move |window, _| {
-            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+        self.refresh_branch_picker_rows(false, cx);
+        self.refresh_selected_branch_snapshot(cx);
+        self.focus_branch_input(window, cx);
+    }
+
+    fn focus_branch_input(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let creating = self.branch_picker_ui.creating;
+        let focus = self.branch_picker_ui.input().read(cx).focus();
+        crate::ui::focus_dialog_input(window, cx, focus, move |this, _| {
+            this.command_palette.showing_picker(PalettePicker::Branches)
+                && this.branch_picker_ui.creating == creating
         });
-        cx.notify();
     }
 
-    /// Escape from the create form: back to browsing with the filter
-    /// refocused — the reverse of [`begin_branch_creation`], with the same
-    /// double-frame focus dance because the search field only exists once
-    /// the browse body has rendered.
-    ///
-    /// [`begin_branch_creation`]: Self::begin_branch_creation
-    pub(super) fn cancel_branch_creation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.branch_picker_ui.mode = BranchPickerMode::Browse;
-        self.branch_picker_ui.highlight = None;
-        let focus = self.branch_picker_ui.search.read(cx).focus_handle(cx);
-        window.on_next_frame(move |window, _| {
-            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
-        });
-        cx.notify();
-    }
-
-    pub(super) fn confirm_branch_creation(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.branch_picker_ui.mode != BranchPickerMode::Create {
-            return false;
-        }
-        let branch = self
-            .branch_picker_ui
-            .create_input
-            .read(cx)
-            .content()
-            .trim()
-            .to_owned();
-        self.create_workspace_branch(branch, cx)
-    }
-
-    pub(super) fn move_branch_picker_highlight(
-        &mut self,
-        key: &str,
-        actions: &[BranchPickerAction],
-        cx: &mut Context<Self>,
-    ) {
-        if self.branch_picker_ui.mode != BranchPickerMode::Browse || actions.is_empty() {
+    fn refresh_branch_picker_rows(&mut self, preserve_selection: bool, cx: &mut Context<Self>) {
+        if !self.command_palette.showing_picker(PalettePicker::Branches) {
             return;
         }
-        let current = self
-            .branch_picker_ui
-            .highlight
-            .filter(|index| *index < actions.len());
-        let next = match (key, current) {
-            ("up", Some(0)) => actions.len() - 1,
-            ("up", Some(index)) => index - 1,
-            ("up", None) => actions.len() - 1,
-            (_, Some(index)) => (index + 1) % actions.len(),
-            (_, None) => 0,
+        let rows = match (self.current_branch_snapshot(), self.selected_session()) {
+            (Some(snapshot), Some(session))
+                if Some(session.id) == self.branch_picker_ui.session =>
+            {
+                BranchRows::new(
+                    snapshot,
+                    &session.workspace,
+                    self.branch_picker_ui.search.read(cx).content(),
+                )
+            }
+            _ => BranchRows::default(),
         };
-        self.branch_picker_ui.highlight = Some(next);
-        if let Some(BranchPickerAction::Checkout(branch)) = actions.get(next)
-            && let Some(row) = self
-                .branch_picker_ui
-                .rows
-                .borrow()
-                .iter()
-                .position(|entry| entry.name == *branch)
-        {
-            self.branch_picker_ui.list_state.scroll_to_reveal_item(row);
-        }
+        self.branch_picker_ui.replace_rows(rows, preserve_selection);
         cx.notify();
     }
 
-    /// Apply the keyboard-selected action, returning whether the caller should
-    /// dismiss the picker after releasing its `Michelle` update lease.
-    pub(super) fn confirm_branch_picker_action(
-        &mut self,
-        actions: &[BranchPickerAction],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if self.branch_picker_ui.mode == BranchPickerMode::Create {
-            return self.confirm_branch_creation(cx);
-        }
-        let Some(action) = actions.get(self.branch_picker_ui.highlight.unwrap_or(0)) else {
-            return false;
-        };
-        match action {
-            BranchPickerAction::Checkout(branch) => {
-                self.choose_workspace_branch(branch.clone(), cx)
+    fn move_branch_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let picker = &mut self.branch_picker_ui;
+        if !picker.creating
+            && let Some(index) = picker
+                .highlight
+                .and_then(|index| picker.rows.next(index, delta))
+        {
+            picker.highlight = Some(index);
+            if index < picker.rows.entries.len() {
+                picker.list_state.scroll_to_reveal_item(index);
             }
-            BranchPickerAction::Create => {
-                self.begin_branch_creation(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn back_from_branches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.branch_picker_ui.creating {
+            self.branch_picker_ui.creating = false;
+            self.focus_branch_input(window, cx);
+            cx.notify();
+        } else {
+            self.dismiss_command_palette(window, cx);
+        }
+    }
+
+    fn confirm_branch_choice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.branch_picker_ui.session != self.state.selected_session || !self.can_choose_branch()
+        {
+            return;
+        }
+        let picker = &self.branch_picker_ui;
+        let close = if picker.creating {
+            let name = picker.create_input.read(cx).content().trim().to_owned();
+            self.create_workspace_branch(name, cx)
+        } else if let Some(index) = picker.highlight {
+            if picker.rows.selectable.binary_search(&index).is_err() {
+                return;
+            }
+            if let Some(entry) = picker.rows.entries.get(index) {
+                self.choose_workspace_branch(entry.name.clone(), cx)
+            } else if picker.rows.can_create() && self.can_begin_branch_creation() {
+                self.branch_picker_ui.creating = true;
+                self.branch_picker_ui
+                    .create_input
+                    .update(cx, |input, cx| input.clear(cx));
+                self.focus_branch_input(window, cx);
+                cx.notify();
+                false
+            } else {
                 false
             }
+        } else {
+            false
+        };
+        if close {
+            self.close_command_palette(window, cx);
         }
+    }
+
+    pub(super) fn render_palette_branches(
+        &self,
+        max_height: f32,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let picker = &self.branch_picker_ui;
+        let theme = Theme::current(cx);
+        let scope = if picker.creating {
+            tr!("command_palette.new_branch")
+        } else {
+            tr!("branches.title")
+        };
+        let card = SearchPalette::new(picker.input().clone())
+            .scope(scope)
+            .build_window(&theme)
+            .id("branch-palette")
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_action(
+                cx.listener(|this, _: &command_palette::Dismiss, window, cx| {
+                    this.back_from_branches(window, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &command_palette::Back, window, cx| {
+                if this.branch_picker_ui.input().read(cx).content().is_empty() {
+                    this.back_from_branches(window, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .on_action(
+                cx.listener(|this, _: &command_palette::Confirm, window, cx| {
+                    this.confirm_branch_choice(window, cx);
+                }),
+            );
+        if picker.creating {
+            return card
+                .key_context("CommandPalette")
+                .child(
+                    div()
+                        .px(px(10.0))
+                        .py(px(6.0))
+                        .text_style(TextStyle::CALL_OUT)
+                        .text_color(theme.text_secondary)
+                        .child(tr!("branches.create_hint")),
+                )
+                .into_any_element();
+        }
+        let rows = picker.rows.clone();
+        let highlight = picker.highlight;
+        let count = rows.entries.len();
+        let create = rows.can_create().then(|| {
+            let current = rows.clone();
+            SearchPalette::row(
+                "create-workspace-branch",
+                tr!("branches.create_and_checkout_ellipsis"),
+                highlight == Some(count),
+                &theme,
+            )
+            .leading(SfSymbol::new("plus").size(IconSize::Small))
+            .trailing(SearchPalette::submenu_chevron())
+            .on_highlight(cx.listener(move |this, _, _, cx| {
+                if this.branch_picker_ui.highlight != Some(count) {
+                    this.branch_picker_ui.highlight = Some(count);
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if Rc::ptr_eq(&current, &this.branch_picker_ui.rows) {
+                    this.branch_picker_ui.highlight = Some(count);
+                    this.confirm_branch_choice(window, cx);
+                }
+            }))
+        });
+        let available = max_height
+            - SearchPalette::HEADER_HEIGHT
+            - SearchPalette::INSET
+            - if create.is_some() {
+                SearchPalette::ROW_HEIGHT
+            } else {
+                0.0
+            };
+        let body = if count == 0 {
+            div()
+                .h(px(64.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_style(TextStyle::CALL_OUT)
+                .text_color(theme.text_faint)
+                .child(tr!("branches.none_found"))
+                .into_any_element()
+        } else {
+            let owner = cx.entity().downgrade();
+            let height = SearchPalette::results_height(count, available);
+            let at_bottom = create.is_none();
+            div()
+                .id("branch-picker-list")
+                .relative()
+                .w_full()
+                .map(|body| {
+                    if at_bottom {
+                        SearchPalette::viewport(body, height)
+                    } else {
+                        body.h(px(height))
+                    }
+                })
+                .child(
+                    list(picker.list_state.clone(), move |index, _, _| {
+                        let Some(branch) = rows.entries.get(index) else {
+                            return div().into_any_element();
+                        };
+                        let row = SearchPalette::row(
+                            ("branch-row", index),
+                            SharedString::from(branch.name.clone()),
+                            highlight == Some(index),
+                            &theme,
+                        )
+                        .when(at_bottom, SearchPalette::clip_row)
+                        .selected(branch.name == rows.selected)
+                        .checkmark_at_start();
+                        if branch.checked_out_elsewhere && rows.can_create() {
+                            return row
+                                .disabled(true)
+                                .trailing(SfSymbol::new("lock").size(IconSize::Small))
+                                .tooltip(Tooltip::text(tr!("branches.checked_out_elsewhere")))
+                                .into_any_element();
+                        }
+                        let hover = owner.clone();
+                        let select = owner.clone();
+                        let current = rows.clone();
+                        row.on_highlight(move |_, _, cx| {
+                            let _ = hover.update(cx, |this, cx| {
+                                if this.branch_picker_ui.highlight != Some(index) {
+                                    this.branch_picker_ui.highlight = Some(index);
+                                    cx.notify();
+                                }
+                            });
+                        })
+                        .on_click(move |_, window, cx| {
+                            let _ = select.update(cx, |this, cx| {
+                                if Rc::ptr_eq(&current, &this.branch_picker_ui.rows) {
+                                    this.branch_picker_ui.highlight = Some(index);
+                                    this.confirm_branch_choice(window, cx);
+                                }
+                            });
+                        })
+                        .into_any_element()
+                    })
+                    .size_full()
+                    .pt(px(SearchPalette::RESULTS_GAP))
+                    .when(at_bottom, |list| list.pb(px(SearchPalette::INSET))),
+                )
+                .child(scrollbar::vertical(&picker.list_state, &picker.scrollbar).h(px(height)))
+                .into_any_element()
+        };
+        Self::bind_palette_navigation(card, Self::move_branch_selection, cx)
+            .on_action(
+                cx.listener(|this, _: &command_palette::OpenSubmenu, window, cx| {
+                    let picker = &this.branch_picker_ui;
+                    let input = picker.search.read(cx);
+                    if picker.rows.can_create()
+                        && picker.highlight == Some(picker.rows.entries.len())
+                        && input.selected_range().is_empty()
+                        && input.cursor() == input.content().len()
+                    {
+                        this.confirm_branch_choice(window, cx);
+                    } else {
+                        cx.propagate();
+                    }
+                }),
+            )
+            .child(body)
+            .children(create)
+            .into_any_element()
     }
 }
 
-pub(super) fn subscribe_search(search_input: &Entity<TextInput>, cx: &mut Context<Michelle>) {
-    cx.subscribe(
-        search_input,
-        |this: &mut Michelle, search, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Edited)
-                && this.branch_picker_ui.mode == BranchPickerMode::Browse
-            {
-                if search.read(cx).content().trim().is_empty() {
-                    this.branch_picker_ui.highlight = None;
-                } else {
-                    this.branch_picker_ui.highlight = Some(0);
-                    this.branch_picker_ui.list_state.scroll_to_reveal_item(0);
-                }
-                cx.notify();
-            }
-        },
-    )
+pub(super) fn subscribe_search(search: &Entity<TextInput>, cx: &mut Context<Michelle>) {
+    cx.subscribe(search, |this, _, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Edited) {
+            this.refresh_branch_picker_rows(false, cx);
+        }
+    })
     .detach();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn snapshot() -> BranchSnapshot {
+        BranchSnapshot {
+            repository: PathBuf::from("project"),
+            current: Some("main".into()),
+            detached_head: None,
+            default_branch: Some("release".into()),
+            branches: ["feature", "main", "release"]
+                .into_iter()
+                .map(|name| BranchEntry {
+                    name: name.into(),
+                    checked_out_elsewhere: name == "feature",
+                })
+                .collect(),
+            additions: 0,
+            deletions: 0,
+        }
+    }
+
+    #[test]
+    fn branch_navigation_skips_unavailable_rows_and_includes_creation() {
+        let rows = BranchRows::new(&snapshot(), &SessionWorkspace::Local, "");
+        assert_eq!(rows.selected, "main");
+        assert_eq!(rows.entries[0].name, "main");
+        assert_eq!(rows.selectable, [0, 2, 3]);
+        assert_eq!(rows.next(0, 1), Some(2));
+        assert_eq!(rows.next(0, -1), Some(3));
+        assert_eq!(rows.next(3, 1), Some(0));
+        assert!(rows.can_create());
+        let filtered = BranchRows::new(&snapshot(), &SessionWorkspace::Local, "unlisted");
+        assert!(filtered.entries.is_empty());
+        assert_eq!(filtered.selectable, [0]);
+        assert!(filtered.can_create());
+    }
+
+    #[test]
+    fn planned_worktree_accepts_busy_branches_as_bases_and_never_offers_creation() {
+        let workspace = SessionWorkspace::NewWorktree { base_branch: None };
+        let rows = BranchRows::new(&snapshot(), &workspace, "");
+        assert_eq!(rows.selected, "release");
+        assert_eq!(rows.selectable, [0, 1, 2]);
+        assert!(!rows.can_create());
+        let workspace = SessionWorkspace::NewWorktree {
+            base_branch: Some("feature".into()),
+        };
+        let rows = BranchRows::new(&snapshot(), &workspace, "fea");
+        assert_eq!(rows.entries[0].name, rows.selected);
+        assert!(rows.entries[0].checked_out_elsewhere);
+        assert_eq!(rows.next(0, 1), Some(0));
+        assert!(!BranchRows::new(&snapshot(), &workspace, "unlisted").can_create());
+    }
+
+    #[gpui::test]
+    fn refreshing_branches_preserves_the_highlight_by_name(cx: &mut gpui::TestAppContext) {
+        let (input, _) = cx.add_window_view(TextInput::new);
+        let mut picker = BranchPickerUi::new(
+            input.clone(),
+            input,
+            ListState::new(0, ListAlignment::Top, px(100.0)),
+        );
+        let mut repo = snapshot();
+        picker.replace_rows(BranchRows::new(&repo, &SessionWorkspace::Local, ""), false);
+        picker.highlight = Some(2);
+        repo.branches.remove(0);
+        picker.replace_rows(BranchRows::new(&repo, &SessionWorkspace::Local, ""), true);
+        assert_eq!(picker.highlight, Some(1));
+        assert_eq!(picker.rows.entries[1].name, "release");
+        picker.replace_rows(
+            BranchRows::new(&repo, &SessionWorkspace::Local, "main"),
+            false,
+        );
+        assert_eq!(picker.highlight, Some(0));
+    }
 
     #[test]
     fn branch_picker_cannot_bypass_busy_or_pending_state() {

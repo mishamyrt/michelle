@@ -9,7 +9,6 @@ impl Michelle {
             .map(|session| session.provider);
         visible_picker_rows(
             &self.settings.providers.probes,
-            &self.state.app_settings.favorite_models,
             &self.state.disabled_providers,
             locked,
             &self
@@ -32,11 +31,7 @@ impl Michelle {
             .highlight
             .get()
             .and_then(|index| cached.get(index))
-            .and_then(|row| {
-                rows.iter()
-                    .position(|candidate| candidate.same_model_row(row))
-                    .or_else(|| rows.iter().position(|candidate| candidate.same_model(row)))
-            });
+            .and_then(|row| rows.iter().position(|candidate| candidate.same_model(row)));
         self.model_picker_ui.highlight.set(highlight);
         *cached = Rc::new(rows.to_vec());
         self.model_picker_ui
@@ -61,7 +56,6 @@ impl Michelle {
             .map(|session| session.provider);
         let rows = visible_picker_rows(
             &self.settings.providers.probes,
-            &self.state.app_settings.favorite_models,
             &self.state.disabled_providers,
             locked,
             "",
@@ -148,32 +142,6 @@ impl Michelle {
             self.save();
             cx.notify();
         }
-    }
-
-    pub(in crate::app) fn toggle_favorite_model(
-        &mut self,
-        provider: ProviderKind,
-        model: String,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(index) = self
-            .state
-            .app_settings
-            .favorite_models
-            .iter()
-            .position(|favorite| favorite.provider == provider && favorite.model == model)
-        {
-            self.state.app_settings.favorite_models.remove(index);
-        } else {
-            self.state
-                .app_settings
-                .favorite_models
-                .push(FavoriteModel { provider, model });
-        }
-        let rows = self.current_model_picker_rows(cx);
-        self.sync_model_picker_rows(&rows);
-        self.save();
-        cx.notify();
     }
 
     pub(in crate::app) fn can_configure_model_traits(&self) -> bool {
@@ -313,12 +281,11 @@ pub(in crate::app) fn picker_has_no_providers(
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::app) enum ModelPickerRow {
-    Header(Option<ProviderKind>),
+    Header(ProviderKind),
     Model {
         provider: ProviderKind,
         model_id: String,
         model_name: SharedString,
-        in_favorites: bool,
     },
 }
 
@@ -333,20 +300,11 @@ impl ModelPickerRow {
             Self::Model { provider: other_provider, model_id: other_id, .. }
         ) if provider == other_provider && model_id == other_id)
     }
-
-    pub(in crate::app) fn same_model_row(&self, other: &Self) -> bool {
-        self.same_model(other)
-            && matches!((self, other), (
-            Self::Model { in_favorites, .. },
-            Self::Model { in_favorites: other_favorites, .. }
-        ) if in_favorites == other_favorites)
-    }
 }
 
 /// One ordering for rendering and keyboard selection, including group headings.
 pub(in crate::app) fn visible_picker_rows(
     probes: &[ProviderProbe],
-    favorites: &[FavoriteModel],
     disabled_providers: &[ProviderKind],
     locked_provider: Option<ProviderKind>,
     normalized_query: &str,
@@ -376,36 +334,18 @@ pub(in crate::app) fn visible_picker_rows(
             normalized_query
                 .split_whitespace()
                 .all(|token| searchable.contains(token))
-        })
-        .collect::<Vec<_>>();
+        });
     let mut rows = Vec::new();
-    for favorite in favorites {
-        if let Some((provider, model)) = models
-            .iter()
-            .find(|(kind, model)| *kind == favorite.provider && model.id == favorite.model)
-        {
-            if rows.is_empty() {
-                rows.push(ModelPickerRow::Header(None));
-            }
-            rows.push(ModelPickerRow::Model {
-                provider: *provider,
-                model_id: model.id.clone(),
-                model_name: model.name.clone().into(),
-                in_favorites: true,
-            });
-        }
-    }
     let mut previous_provider = None;
     for (provider, model) in models {
         if previous_provider != Some(provider) {
-            rows.push(ModelPickerRow::Header(Some(provider)));
+            rows.push(ModelPickerRow::Header(provider));
             previous_provider = Some(provider);
         }
         rows.push(ModelPickerRow::Model {
             provider,
             model_id: model.id.clone(),
             model_name: model.name.clone().into(),
-            in_favorites: false,
         });
     }
     rows

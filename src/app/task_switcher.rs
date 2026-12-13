@@ -320,7 +320,7 @@ impl Michelle {
         };
 
         if self.command_palette.is_open() {
-            self.toggle_command_palette_action(&ToggleCommandPalette, window, cx);
+            self.close_command_palette(window, cx);
         }
         let open_menus = self
             .shell_ui

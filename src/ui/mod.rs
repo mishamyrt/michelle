@@ -14,10 +14,10 @@ pub use crate::theme::Theme;
 pub use components::{
     ActionRow, Badge, Button, ButtonRole, ButtonStyle, Checkbox, Dialog, DisclosureGroup, Divider,
     EmptyState, FieldMode, FormRow, IconButton, InfoRow, InlineNotice, InputEvent, KeyHint, Label,
-    MediaPaste, MenuChip, Picker, ProgressBar, ProgressRing, SearchField, Section, Segment,
-    SegmentedControl, SelectableRow, SidebarItem, Skeleton, StatusTone, Surface, TabBar, TabItem,
-    TextArea, TextField, TextInput, Toast, Toggle, ToolbarButton, Tooltip, focus_dialog_input,
-    icon_button, toolbar_button_segment, toolbar_split_button,
+    MediaPaste, MenuChip, Picker, ProgressBar, ProgressRing, SearchField, SearchPalette, Section,
+    Segment, SegmentedControl, SelectableRow, SidebarItem, Skeleton, StatusTone, Surface, TabBar,
+    TabItem, TextArea, TextField, TextInput, Toast, Toggle, ToolbarButton, Tooltip,
+    focus_dialog_input, icon_button, toolbar_button_segment, toolbar_split_button,
 };
 pub use components::{menu, sidebar, text_field, toolbar, tooltip};
 pub use icons::{SfIcon, SfSymbol, SfSymbolWeight, SymbolWeight, file_icon, icon, sf_icon};

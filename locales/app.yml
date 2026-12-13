@@ -56,15 +56,19 @@ window.restore:
   en: Restore
 
 command_palette.placeholder:
-  en: Search tasks or run a command…
+  en: Search commands…
+command_palette.search_chats:
+  en: Search chats…
+command_palette.chats_placeholder:
+  en: Search active chats…
+command_palette.no_chats:
+  en: No matching active chats
+command_palette.chats_hint:
+  en: Search by chat title, project, or message
 command_palette.resume_placeholder:
   en: Search terminal sessions…
 command_palette.resume_provider_placeholder:
   en: Select a provider…
-command_palette.recent_tasks:
-  en: Recent chats
-command_palette.tasks:
-  en: Tasks
 command_palette.sessions:
   en: Terminal sessions
 command_palette.providers:
@@ -83,10 +87,34 @@ command_palette.current_provider:
   en: Current provider
 command_palette.open_project:
   en: Open project…
+command_palette.choose_project:
+  en: Choose project…
 command_palette.choose_model:
   en: Choose model…
 command_palette.model_reasoning:
   en: Choose reasoning…
+command_palette.choose_workspace:
+  en: Choose workspace…
+command_palette.workspace:
+  en: Workspace
+command_palette.worktrees:
+  en: Existing worktrees
+command_palette.loading_worktrees:
+  en: Loading worktrees…
+command_palette.worktrees_failed:
+  en: Couldn’t load worktrees
+command_palette.choose_branch:
+  en: Choose branch…
+command_palette.new_branch:
+  en: New branch
+command_palette.choose_mode:
+  en: Choose mode…
+command_palette.mode:
+  en: Mode
+command_palette.options_placeholder:
+  en: Filter options…
+command_palette.no_options:
+  en: No matching options
 command_palette.copy_task_id:
   en: Copy Task ID
 command_palette.copy_agent_cli_thread_id:
@@ -112,9 +140,9 @@ command_palette.you:
 command_palette.agent:
   en: Agent
 command_palette.no_results:
-  en: No matching tasks or commands
+  en: No matching commands
 command_palette.no_results_hint:
-  en: Try a task title, message, project, setting, or command
+  en: Try a command or setting
 command_palette.no_matching_providers:
   en: No matching providers
 command_palette.loading_sessions:
@@ -977,8 +1005,6 @@ composer.no_providers:
 
 models.none_found:
   en: No models found
-models.favorite_hint:
-  en: Star a model to keep it here
 models.loading:
   en: Loading models…
 models.none_reported:
@@ -993,12 +1019,6 @@ models.open_provider_settings:
   en: Open Provider Settings
 models.choose:
   en: Choose model
-models.favorites:
-  en: Favorites
-models.add_favorite:
-  en: Add to favorites
-models.remove_favorite:
-  en: Remove from favorites
 models.standard:
   en: Standard
 models.reasoning:
@@ -1278,6 +1298,8 @@ workspace.local:
   en: Local
 workspace.new_worktree:
   en: New worktree
+workspace.save_changes_first:
+  en: Save changes in open files before switching workspaces
 workspace.workspace:
   en: workspace
 workspace.worktree:

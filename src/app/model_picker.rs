@@ -1,19 +1,16 @@
 //! Model picker state and option controls.
+use super::command_palette::{OptionMenu, PalettePicker};
 use super::*;
-use crate::ui::{
-    StyledTypography, TextStyle,
-    squircle::{SquircleStyled, squircle},
-};
+use crate::ui::{ActivationExt, SearchPalette, StyledTypography, TextStyle};
 pub(super) mod model;
 mod render;
+pub(super) mod traits;
 use model::ModelPickerRow;
 
-pub(super) const MODEL_PICKER_MENU_ID: &str = "provider-model-picker";
-const ROW_HEIGHT: f32 = 28.0;
+const ROW_HEIGHT: f32 = SearchPalette::ROW_HEIGHT;
 pub(in crate::app) struct ModelPickerUi {
     pub(in crate::app) search: Entity<TextInput>,
     pub(in crate::app) highlight: Cell<Option<usize>>,
-    pub(in crate::app) favorite_focus: FocusHandle,
     pub(in crate::app) rows: RefCell<Rc<Vec<ModelPickerRow>>>,
     pub(in crate::app) list_state: ListState,
     pub(in crate::app) scrollbar: Rc<ScrollbarState>,
@@ -23,13 +20,11 @@ pub(in crate::app) struct ModelPickerUi {
 impl ModelPickerUi {
     pub(in crate::app) fn new(
         model_search: Entity<TextInput>,
-        favorite_focus: FocusHandle,
         model_picker_empty_focus: FocusHandle,
     ) -> Self {
         Self {
             search: model_search,
             highlight: Cell::new(None),
-            favorite_focus,
             rows: RefCell::new(Rc::new(Vec::new())),
             list_state: ListState::new(0, ListAlignment::Top, px(100.0)),
             scrollbar: ScrollbarState::new(),
@@ -39,229 +34,6 @@ impl ModelPickerUi {
 }
 
 impl Michelle {
-    pub(super) fn render_model_traits_control(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = Theme::current(cx);
-        let session = self.selected_session()?;
-        let model = self.model_metadata_for_session(session)?;
-        if model.reasoning_efforts.is_empty()
-            && model.service_tiers.is_empty()
-            && model.context_windows.is_empty()
-        {
-            return None;
-        }
-
-        let cursor_suffix = (session.provider == ProviderKind::Cursor)
-            .then(|| self.model_for_session(session))
-            .flatten()
-            .and_then(|requested| {
-                self.provider_probe(session.provider).and_then(|probe| {
-                    michelle_protocol::model_catalog::cursor_catalog_model(&probe.models, requested)
-                })
-            })
-            .map(|matched| matched.suffix)
-            .unwrap_or_default();
-        let suffix_effort = michelle_protocol::model_catalog::cursor_suffix_reasoning_effort(
-            &cursor_suffix,
-            &model.reasoning_efforts,
-        );
-        let suffix_tier = michelle_protocol::model_catalog::cursor_suffix_service_tier(
-            &cursor_suffix,
-            &model.service_tiers,
-        );
-
-        let selected_effort = session
-            .reasoning_effort
-            .as_deref()
-            .filter(|selected| {
-                model
-                    .reasoning_efforts
-                    .iter()
-                    .any(|option| option.id == *selected)
-            })
-            .or(suffix_effort.as_deref())
-            .or(model.default_reasoning_effort.as_deref())
-            .or_else(|| {
-                model
-                    .reasoning_efforts
-                    .first()
-                    .map(|option| option.id.as_str())
-            })
-            .map(str::to_owned);
-        let effort_label = selected_effort.as_deref().and_then(|selected| {
-            model
-                .reasoning_efforts
-                .iter()
-                .find(|option| option.id == selected)
-                .map(|option| option.label.clone())
-        });
-
-        let selected_tier = session
-            .service_tier
-            .as_deref()
-            .filter(|selected| {
-                *selected == "default"
-                    || model
-                        .service_tiers
-                        .iter()
-                        .any(|option| option.id == *selected)
-            })
-            .or(suffix_tier.as_deref())
-            .or(model.default_service_tier.as_deref())
-            .unwrap_or("default")
-            .to_owned();
-        let tier_label = if selected_tier == "default" {
-            tr!("models.standard")
-        } else {
-            model
-                .service_tiers
-                .iter()
-                .find(|option| option.id == selected_tier)
-                .map(|option| option.label.clone())
-                .unwrap_or_else(|| selected_tier.clone())
-        };
-        let selected_window = session
-            .context_window
-            .as_deref()
-            .filter(|selected| {
-                model
-                    .context_windows
-                    .iter()
-                    .any(|option| option.id == *selected)
-            })
-            .or(model.default_context_window.as_deref())
-            .or_else(|| {
-                model
-                    .context_windows
-                    .first()
-                    .map(|option| option.id.as_str())
-            })
-            .map(str::to_owned);
-        // A non-default window changes what the session costs and how much it
-        // can hold, so it reads on the chip rather than only inside the menu.
-        let window_label = selected_window
-            .as_deref()
-            .filter(|selected| model.default_context_window.as_deref() != Some(selected))
-            .and_then(|selected| {
-                model
-                    .context_windows
-                    .iter()
-                    .find(|option| option.id == selected)
-                    .map(|option| option.label.clone())
-            });
-
-        let fast = selected_tier == "fast" || tier_label.eq_ignore_ascii_case("fast");
-        let trigger_label = match (
-            effort_label.unwrap_or_else(|| tier_label.clone()),
-            window_label,
-        ) {
-            (label, Some(window)) => format!("{label} · {window}"),
-            (label, None) => label,
-        };
-        let reasoning_efforts = model.reasoning_efforts.clone();
-        let default_effort = model.default_reasoning_effort.clone();
-        let service_tiers = model.service_tiers.clone();
-        let context_windows = model.context_windows.clone();
-        let default_window = model.default_context_window.clone();
-        let default_tier = model
-            .default_service_tier
-            .clone()
-            .unwrap_or_else(|| "default".to_owned());
-        let weak = cx.entity().downgrade();
-        let handle = self.menu_handle("model-traits", cx);
-        Some(native_dropdown_menu(
-            MenuChip::new("model-traits")
-                .text_style(TextStyle::SUBHEADLINE)
-                .when(fast, |trigger| trigger.icon("bolt", theme.text_secondary))
-                .label(trigger_label)
-                .caret(false)
-                .selected(handle.is_open()),
-            "model-traits-menu",
-            &handle,
-            MenuAlign::AboveLeft,
-            move |_| {
-                let mut items = Vec::new();
-                if !reasoning_efforts.is_empty() {
-                    for option in reasoning_efforts.clone() {
-                        let weak = weak.clone();
-                        let effort = option.id;
-                        let is_default = default_effort.as_deref() == Some(effort.as_str());
-                        let selected = selected_effort.as_deref() == Some(effort.as_str());
-                        items.push(
-                            MenuItem::new(
-                                traits_choice_label(option.label, is_default),
-                                move |_, cx| {
-                                    let _ = weak.update(cx, |this, cx| {
-                                        this.set_reasoning_effort(effort.clone(), cx);
-                                    });
-                                },
-                            )
-                            .selected(selected),
-                        );
-                    }
-                }
-                if !service_tiers.is_empty() {
-                    if !reasoning_efforts.is_empty() {
-                        items.push(MenuItem::Separator);
-                    }
-                    items.push(MenuItem::Header(tr!("models.service_tier").into()));
-                    let weak_standard = weak.clone();
-                    items.push(
-                        MenuItem::new(
-                            traits_choice_label(tr!("models.standard"), default_tier == "default"),
-                            move |_, cx| {
-                                let _ = weak_standard.update(cx, |this, cx| {
-                                    this.set_service_tier("default".to_owned(), cx);
-                                });
-                            },
-                        )
-                        .selected(selected_tier == "default"),
-                    );
-                    for option in service_tiers.clone() {
-                        let weak = weak.clone();
-                        let tier = option.id;
-                        let is_default = default_tier == tier;
-                        let selected = selected_tier == tier;
-                        items.push(
-                            MenuItem::new(
-                                traits_choice_label(option.label, is_default),
-                                move |_, cx| {
-                                    let _ = weak.update(cx, |this, cx| {
-                                        this.set_service_tier(tier.clone(), cx);
-                                    });
-                                },
-                            )
-                            .selected(selected),
-                        );
-                    }
-                }
-                if !context_windows.is_empty() {
-                    if !reasoning_efforts.is_empty() || !service_tiers.is_empty() {
-                        items.push(MenuItem::Separator);
-                    }
-                    items.push(MenuItem::Header(tr!("models.context_window").into()));
-                    for option in context_windows.clone() {
-                        let weak = weak.clone();
-                        let window = option.id;
-                        let is_default = default_window.as_deref() == Some(window.as_str());
-                        let selected = selected_window.as_deref() == Some(window.as_str());
-                        items.push(
-                            MenuItem::new(
-                                traits_choice_label(option.label, is_default),
-                                move |_, cx| {
-                                    let _ = weak.update(cx, |this, cx| {
-                                        this.set_context_window(window.clone(), cx);
-                                    });
-                                },
-                            )
-                            .selected(selected),
-                        );
-                    }
-                }
-                items
-            },
-        ))
-    }
-
     pub(super) fn render_agent_preset_control(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let session = self
             .selected_session()
@@ -384,7 +156,7 @@ impl Michelle {
         {
             return;
         }
-        self.toggle_composer_menu(MODEL_PICKER_MENU_ID, window, cx);
+        self.toggle_palette_picker(PalettePicker::Models, window, cx);
     }
 
     pub(super) fn toggle_model_traits_action(
@@ -396,7 +168,7 @@ impl Michelle {
         if !self.can_configure_model_traits() {
             return;
         }
-        self.toggle_composer_menu("model-traits", window, cx);
+        self.toggle_palette_options(OptionMenu::Reasoning, window, cx);
     }
 }
 /// The picker's whole body when nothing can back a session: no agent CLI
@@ -407,27 +179,10 @@ impl Michelle {
 fn model_picker_empty_state(
     theme: &Theme,
     focus: &FocusHandle,
-    popover: ContextMenuHandle,
     michelle: WeakEntity<Michelle>,
 ) -> AnyElement {
-    let click_popover = popover.clone();
     let click_michelle = michelle.clone();
-    div()
-        .w(px(320.0))
-        .relative()
-        .rounded(px(18.0))
-        .child(
-            squircle()
-                .rounded(px(18.0))
-                .bg(theme.background_raised)
-                .border(px(0.5))
-                .border_color(theme.border_strong)
-                .border_inside()
-                .absolute_expand(),
-        )
-        .shadow_lg()
-        .flex()
-        .flex_col()
+    SearchPalette::surface(theme)
         .items_center()
         .gap(px(9.0))
         .p(px(15.0))
@@ -480,11 +235,11 @@ fn model_picker_empty_state(
                 .child(icon("gearshape", 11.0, theme.text_tertiary))
                 .child(tr!("models.open_provider_settings"))
                 .on_click(move |_, window, cx| {
-                    open_provider_settings_from_picker(&click_michelle, &click_popover, window, cx);
+                    open_provider_settings_from_picker(&click_michelle, window, cx);
                 })
                 .on_key_down(move |event: &KeyDownEvent, window, cx| {
                     if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                        open_provider_settings_from_picker(&michelle, &popover, window, cx);
+                        open_provider_settings_from_picker(&michelle, window, cx);
                         cx.stop_propagation();
                     }
                 }),
@@ -498,12 +253,11 @@ fn model_picker_empty_state(
 /// pull focus straight back out of the settings view.
 fn open_provider_settings_from_picker(
     michelle: &WeakEntity<Michelle>,
-    popover: &ContextMenuHandle,
     window: &mut Window,
     cx: &mut App,
 ) {
-    popover.close(window, cx);
     let _ = michelle.update(cx, |this, cx| {
+        this.close_command_palette(window, cx);
         this.show_settings(Some(SettingsPage::Providers), window, cx);
     });
 }
@@ -531,12 +285,4 @@ pub(super) fn subscribe_search(search_input: &Entity<TextInput>, cx: &mut Contex
         },
     )
     .detach();
-}
-
-fn traits_choice_label(label: String, is_default: bool) -> String {
-    if is_default {
-        format!("{label} ({})", tr!("common.default"))
-    } else {
-        label
-    }
 }

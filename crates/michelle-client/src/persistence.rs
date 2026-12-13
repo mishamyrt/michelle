@@ -1081,7 +1081,7 @@ impl StateStore {
     pub fn session_message_search(
         &self,
         query: String,
-        limit: usize,
+        session_ids: Vec<Uuid>,
     ) -> impl FnOnce() -> io::Result<Vec<SessionMessageMatch>> + Send + 'static {
         let daemon = self.daemon.clone();
         move || match daemon
@@ -1089,7 +1089,11 @@ impl StateStore {
             .request(
                 Uuid::nil(),
                 Uuid::nil(),
-                Command::SearchSessionMessages { query, limit },
+                Command::SearchSessionMessages {
+                    query,
+                    limit: session_ids.len(),
+                    session_ids: Some(session_ids),
+                },
             )
             .map_err(to_io_error)?
         {

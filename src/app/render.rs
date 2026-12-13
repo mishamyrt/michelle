@@ -12,7 +12,16 @@ fn should_render_empty_state(session: Option<&AgentSession>) -> bool {
         .unwrap_or(true)
 }
 
-fn can_open_project_picker(session: Option<&AgentSession>, project: Option<&Project>) -> bool {
+/// A projectless draft can choose a project from the palette even though
+/// the greeting has no project-name trigger. Onboarding has no draft yet.
+pub(super) fn can_choose_project(session: Option<&AgentSession>, project: Option<Uuid>) -> bool {
+    (session.is_some() || project.is_some()) && should_render_empty_state(session)
+}
+
+pub(super) fn project_picker_shortcut_available(
+    session: Option<&AgentSession>,
+    project: Option<&Project>,
+) -> bool {
     should_render_empty_state(session) && project.is_some_and(|project| !project.is_projectless())
 }
 
@@ -287,7 +296,7 @@ impl Render for Michelle {
             .on_action(cx.listener(Self::new_session_action))
             .on_action(cx.listener(Self::new_project_action))
             .when(
-                can_open_project_picker(self.selected_session(), self.selected_project()),
+                project_picker_shortcut_available(self.selected_session(), self.selected_project()),
                 |element| element.on_action(cx.listener(Self::open_project_picker_action)),
             )
             .on_action(cx.listener(Self::toggle_sidebar_action))
@@ -300,6 +309,7 @@ impl Render for Michelle {
             .on_action(cx.listener(Self::toggle_right_panel_action))
             .on_action(cx.listener(Self::open_terminal_action))
             .on_action(cx.listener(Self::toggle_command_palette_action))
+            .on_action(cx.listener(Self::toggle_chat_search_action))
             .on_action(cx.listener(Self::open_resume_picker_action))
             .on_action(cx.listener(Self::toggle_fps_counter_action))
             .on_action(cx.listener(Self::navigate_back_action))
@@ -440,26 +450,62 @@ mod tests {
     use super::*;
 
     #[test]
+    fn choose_project_is_available_only_for_empty_chats() {
+        let project_id = Uuid::new_v4();
+        let mut session = AgentSession::new(project_id, ProviderKind::Codex);
+        assert!(!can_choose_project(None, None));
+        assert!(can_choose_project(None, Some(project_id)));
+        assert!(can_choose_project(Some(&session), None));
+        assert!(can_choose_project(Some(&session), Some(project_id)));
+
+        session.detail_loaded = false;
+        assert!(!can_choose_project(Some(&session), Some(project_id)));
+        session.detail_loaded = true;
+        session.begin_provider_turn();
+        assert!(!can_choose_project(Some(&session), Some(project_id)));
+        session.turns.clear();
+        session
+            .messages
+            .push(Message::new(MessageRole::User, "Hello"));
+        assert!(!can_choose_project(Some(&session), Some(project_id)));
+    }
+
+    #[test]
     fn project_picker_shortcut_requires_the_project_greeting() {
         let project = Project::from_path("/work/project".into());
         let projectless = Project::from_path(dirs::home_dir().unwrap().join(".michelle"));
         let mut session = AgentSession::new(project.id, ProviderKind::Codex);
 
-        assert!(can_open_project_picker(None, Some(&project)));
-        assert!(can_open_project_picker(Some(&session), Some(&project)));
-        assert!(!can_open_project_picker(Some(&session), None));
-        assert!(!can_open_project_picker(Some(&session), Some(&projectless)));
+        assert!(project_picker_shortcut_available(None, Some(&project)));
+        assert!(project_picker_shortcut_available(
+            Some(&session),
+            Some(&project)
+        ));
+        assert!(!project_picker_shortcut_available(Some(&session), None));
+        assert!(!project_picker_shortcut_available(
+            Some(&session),
+            Some(&projectless)
+        ));
 
         session.detail_loaded = false;
-        assert!(!can_open_project_picker(Some(&session), Some(&project)));
+        assert!(!project_picker_shortcut_available(
+            Some(&session),
+            Some(&project)
+        ));
         session.detail_loaded = true;
         session.begin_provider_turn();
-        assert!(!can_open_project_picker(Some(&session), Some(&project)));
+        assert!(!project_picker_shortcut_available(
+            Some(&session),
+            Some(&project)
+        ));
         session.turns.clear();
         session
             .messages
             .push(Message::new(MessageRole::User, "Hello"));
-        assert!(!can_open_project_picker(Some(&session), Some(&project)));
+        assert!(!project_picker_shortcut_available(
+            Some(&session),
+            Some(&project)
+        ));
     }
 
     #[test]

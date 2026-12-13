@@ -18,7 +18,7 @@ use crate::usage::PlanUsage;
 use crate::usage_history::{UsageHistory, UsageWindow};
 use crate::workspace::{WorkspaceOperation, WorkspaceResult};
 
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 pub const MAX_WIRE_MESSAGE_BYTES: usize = 48 * 1024 * 1024;
 pub const DAEMON_TOKEN_ENV: &str = "MICHELLE_DAEMON_TOKEN";
 pub const DAEMON_ADDRESS_ENV: &str = "MICHELLE_DAEMON_ADDRESS";
@@ -197,6 +197,9 @@ pub enum Command {
     SearchSessionMessages {
         query: String,
         limit: usize,
+        /// Restrict the search before ranking and limiting transcript matches.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_ids: Option<Vec<Uuid>>,
     },
     /// List one provider's resumable CLI conversations on the daemon host.
     ListProviderSessions {
@@ -539,7 +542,7 @@ mod tests {
 
         assert_eq!(json["type"], "forkSessionFromResponse");
         assert_eq!(json["turnCount"], 7);
-        assert_eq!(PROTOCOL_VERSION, 8);
+        assert_eq!(PROTOCOL_VERSION, 9);
     }
 
     #[test]
@@ -586,7 +589,7 @@ mod tests {
 
         assert_eq!(json["type"], "rewindSessionToMessage");
         assert_eq!(json["turnCount"], 4);
-        assert_eq!(PROTOCOL_VERSION, 8);
+        assert_eq!(PROTOCOL_VERSION, 9);
     }
 
     #[test]

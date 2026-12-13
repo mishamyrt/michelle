@@ -1843,13 +1843,17 @@ impl Michelle {
                 }
             })
             .unwrap_or_else(|| tr!("project.your_project"));
-        let handle = self.project_picker_handle(cx);
-        let project_selector = self.render_project_picker(
-            ProjectNameSelector::new("empty-state-project", project_name)
-                .selected(handle.is_open()),
-            &handle,
-            cx,
-        );
+        let project_selector = ProjectNameSelector::new("empty-state-project", project_name)
+            .selected(
+                self.command_palette
+                    .showing_picker(command_palette::PalettePicker::Projects),
+            )
+            .track_focus(&self.transcript_control_focus("empty-state-project", cx))
+            .tab_index(0)
+            .tab_stop(true)
+            .on_activation(cx, |this, window, cx| {
+                this.open_project_picker_action(&crate::OpenProjectPicker, window, cx);
+            });
         div()
             .flex_1()
             .flex()

@@ -50,7 +50,9 @@ pub struct AgentInvocation {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct CreatedWorktree {
+pub struct WorktreeEntry {
     pub path: PathBuf,
     pub branch: String,
 }
+
+pub use WorktreeEntry as CreatedWorktree;

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::composer::{FileEntry, SlashCommand};
-use crate::git::{AgentInvocation, BranchSnapshot, CommitSnapshot, CreatedWorktree};
+use crate::git::{AgentInvocation, BranchSnapshot, CommitSnapshot, CreatedWorktree, WorktreeEntry};
 use crate::model::{Checkpoint, ProviderKind};
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -101,6 +101,9 @@ pub enum WorkspaceOperation {
         cwd: PathBuf,
         branch: String,
         create: bool,
+    },
+    ListWorktrees {
+        project_path: PathBuf,
     },
     CreateWorktree {
         project_path: PathBuf,
@@ -226,6 +229,9 @@ pub enum WorkspaceResult {
     },
     BranchChanged {
         snapshot: BranchSnapshot,
+    },
+    Worktrees {
+        entries: Vec<WorktreeEntry>,
     },
     WorktreeCreated {
         worktree: CreatedWorktree,

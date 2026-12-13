@@ -7,8 +7,8 @@ enum BranchOperation {
 }
 
 pub(in crate::app) struct BranchModel {
-    pub(in crate::app) snapshots: QueryCache<PathBuf, Result<Option<BranchSnapshot>, String>>,
-    pub(in crate::app) visible_snapshot: Option<(PathBuf, BranchSnapshot)>,
+    pub(in crate::app) snapshots: QueryCache<PathBuf, Result<Option<Arc<BranchSnapshot>>, String>>,
+    pub(in crate::app) visible_snapshot: Option<(PathBuf, Arc<BranchSnapshot>)>,
     pub(in crate::app) operation_pending: bool,
 }
 
@@ -38,7 +38,7 @@ impl Michelle {
         &mut self,
         workspace_path: &std::path::Path,
         cx: &mut Context<Self>,
-    ) -> Option<BranchSnapshot> {
+    ) -> Option<Arc<BranchSnapshot>> {
         let workspace_path = workspace_path.to_path_buf();
         let fallback = self
             .branches
@@ -83,7 +83,7 @@ impl Michelle {
                                     },
                                 ) {
                                     Ok(michelle_client::WorkspaceResult::Branches { snapshot }) => {
-                                        Ok(snapshot)
+                                        Ok(snapshot.map(Arc::new))
                                     }
                                     Ok(_) => {
                                         Err("the daemon returned an invalid branch response"
@@ -102,6 +102,7 @@ impl Michelle {
                             .selected_workspace_path()
                             .is_some_and(|path| path == fetch_path);
                         if selected {
+                            let had_branches = michelle.current_branch_snapshot().is_some();
                             match result {
                                 Ok(Some(snapshot)) => {
                                     let mut persisted_branch_changed = false;
@@ -123,6 +124,10 @@ impl Michelle {
                                 Ok(None) => michelle.branches.visible_snapshot = None,
                                 Err(_) => {}
                             }
+                            if had_branches != michelle.current_branch_snapshot().is_some() {
+                                michelle.refresh_branch_command(cx);
+                            }
+                            michelle.refresh_branch_picker_rows(true, cx);
                             cx.notify();
                         }
                     });
@@ -149,9 +154,7 @@ impl Michelle {
     /// ref without touching the ordinary checkout; concrete workspaces run a
     /// real `git switch` on the background executor.
     ///
-    /// `true` asks the caller to dismiss the picker after this entity update
-    /// ends. Closing sooner runs the toggle observer, which re-enters `Michelle`
-    /// and double-leases the entity.
+    /// Returns whether the palette should close.
     pub(in crate::app) fn choose_workspace_branch(
         &mut self,
         branch: String,
@@ -243,7 +246,8 @@ impl Michelle {
                 match result {
                     Ok(snapshot) => {
                         let current = snapshot.current.clone();
-                        michelle.branches.visible_snapshot = Some((path.clone(), snapshot));
+                        michelle.branches.visible_snapshot =
+                            Some((path.clone(), Arc::new(snapshot)));
                         michelle.branches.snapshots.invalidate(&path);
                         let selected_path = michelle
                             .selected_workspace_path()
@@ -276,7 +280,7 @@ impl Michelle {
         branch: String,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.branches.operation_pending || branch.is_empty() {
+        if !self.can_begin_branch_creation() || branch.is_empty() {
             return false;
         }
         let Some(path) = self

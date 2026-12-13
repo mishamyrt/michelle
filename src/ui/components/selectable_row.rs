@@ -1,4 +1,4 @@
-use crate::ui::squircle::SquircleExt;
+use crate::ui::squircle::{BottomClip, SquircleExt};
 use gpui::{
     AnyElement, App, Context, Div, ElementId, FocusHandle, Interactivity, RenderOnce, Stateful,
     StyleRefinement, Window, div, prelude::*, px,
@@ -18,8 +18,10 @@ pub struct SelectableRow {
     trailing: Option<AnyElement>,
     selected: bool,
     highlighted: bool,
+    highlight_on_move: bool,
     checkmark_at_start: bool,
     state: ControlState,
+    bottom_clip: Option<BottomClip>,
 }
 
 impl SelectableRow {
@@ -31,9 +33,16 @@ impl SelectableRow {
             trailing: None,
             selected: false,
             highlighted: false,
+            highlight_on_move: false,
             checkmark_at_start: false,
             state: ControlState::default(),
+            bottom_clip: None,
         }
+    }
+
+    pub(super) fn clip_bottom(mut self, clip: BottomClip) -> Self {
+        self.bottom_clip = Some(clip);
+        self
     }
 
     pub fn leading(mut self, content: impl IntoElement) -> Self {
@@ -56,7 +65,24 @@ impl SelectableRow {
         self
     }
 
-    /// Model menus reserve the checkmark column before the label.
+    /// Use the owner's keyboard highlight for pointer navigation too. GPUI
+    /// recomputes hover during layout, even if only the list has moved.
+    pub fn on_highlight(
+        mut self,
+        listener: impl Fn(&gpui::MouseMoveEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.highlight_on_move = true;
+        if !self.highlighted && !self.state.disabled {
+            self.base = self.base.on_mouse_move(move |event, window, cx| {
+                if event.pressed_button.is_none() && !cx.has_active_drag() {
+                    listener(event, window, cx);
+                }
+            });
+        }
+        self
+    }
+
+    /// Reserve a checkmark column before the label for every row in the menu.
     pub fn checkmark_at_start(mut self) -> Self {
         self.checkmark_at_start = true;
         self
@@ -139,17 +165,27 @@ impl RenderOnce for SelectableRow {
         );
         let base = base
             .focus_visible(|_| focus)
-            .when(!self.state.disabled, |base| {
+            .when(!self.state.disabled && !self.highlight_on_move, |base| {
                 let mut hover = StyleRefinement::default().bg(colors.overlay);
                 if let Some(explicit) = self.state.hover {
                     hover.refine(&explicit);
                 }
+                base.hover(|_| hover)
+            })
+            .when(!self.state.disabled, |base| {
                 let mut active = StyleRefinement::default().opacity(0.85);
                 if let Some(explicit) = self.state.active {
                     active.refine(&explicit);
                 }
-                base.hover(|_| hover).active(|_| active)
+                base.active(|_| active)
             });
+        let checkmark = || {
+            SfSymbol::new("checkmark")
+                .size(IconSize::Tiny)
+                .weight(SymbolWeight::Bold)
+                .w(px(10.0))
+                .h(px(10.0))
+        };
         let base = base
             .when(self.checkmark_at_start, |base| {
                 base.child(
@@ -160,25 +196,13 @@ impl RenderOnce for SelectableRow {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .when(self.selected, |slot| {
-                            slot.child(
-                                SfSymbol::new("checkmark")
-                                    .size(IconSize::Tiny)
-                                    .weight(SymbolWeight::Bold)
-                                    .w(px(10.0))
-                                    .h(px(10.0)),
-                            )
-                        }),
+                        .when(self.selected, |slot| slot.child(checkmark())),
                 )
             })
             .children(self.leading)
             .child(div().min_w_0().flex_1().truncate().child(self.content))
             .when(self.selected && !self.checkmark_at_start, |base| {
-                base.child(
-                    SfSymbol::new("checkmark")
-                        .size(IconSize::Tiny)
-                        .color(colors.text_secondary),
-                )
+                base.child(checkmark())
             })
             .children(self.trailing);
         (match self.state.activate.filter(|_| !self.state.disabled) {
@@ -186,5 +210,6 @@ impl RenderOnce for SelectableRow {
             None => base,
         })
         .squircle()
+        .when_some(self.bottom_clip, |row, clip| row.clip_bottom(clip))
     }
 }

@@ -10,11 +10,11 @@ pub use super::{
     ActionRow, ActivationExt, Badge, Button, ButtonRole, ButtonStyle, Checkbox, ControlSize,
     Dialog, DisclosureGroup, Divider, EmptyState, FormRow, IconButton, IconSize, InfoRow,
     InlineNotice, InputEvent, KeyHint, Label, MenuChip, Picker, ProgressBar, ProgressRing,
-    SearchField, Section, Segment, SegmentedControl, SelectableRow, SfSymbol, SidebarItem,
-    Skeleton, StatusTone, StyledTypography, Surface, SymbolWeight, TOOLBAR_HEIGHT, TabBar, TabItem,
-    TextArea, TextField, TextInput, TextStyle, Theme, Toast, Toggle, ToolbarButton, Tooltip,
-    focus_dialog_input, h_stack, icon, icon_button, sf_icon, spacer, toolbar_button_segment,
-    toolbar_split_button, v_stack,
+    SearchField, SearchPalette, Section, Segment, SegmentedControl, SelectableRow, SfSymbol,
+    SidebarItem, Skeleton, StatusTone, StyledTypography, Surface, SymbolWeight, TOOLBAR_HEIGHT,
+    TabBar, TabItem, TextArea, TextField, TextInput, TextStyle, Theme, Toast, Toggle,
+    ToolbarButton, Tooltip, focus_dialog_input, h_stack, icon, icon_button, sf_icon, spacer,
+    toolbar_button_segment, toolbar_split_button, v_stack,
 };
 pub use gpui::prelude::*;
 pub use gpui::{App, Context, Div, ElementId, FocusHandle, SharedString, Window, div, px};

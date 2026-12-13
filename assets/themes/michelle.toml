@@ -1,7 +1,7 @@
 name = "System"
 
 [light]
-background = "#F6F5F6"
+background = "#FFFFFF"
 foreground = "#242424"
 cursor-color = "#2563EB"
 cursor-text = "#FFFFFF"

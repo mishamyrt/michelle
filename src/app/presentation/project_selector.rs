@@ -1,4 +1,5 @@
 use crate::theme::Theme;
+use crate::ui::ActivationExt;
 use gpui::{
     AnyElement, App, Div, ElementId, InteractiveElement, Interactivity, ParentElement, PathBuilder,
     RenderOnce, SharedString, Stateful, StyleRefinement, Styled, Window, canvas, div, point,
@@ -33,6 +34,17 @@ impl ProjectNameSelector {
     /// Emphasised underline while its menu is open.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+}
+
+impl ActivationExt for ProjectNameSelector {
+    fn on_activation<E: 'static>(
+        mut self,
+        cx: &mut gpui::Context<E>,
+        activate: impl Fn(&mut E, &mut Window, &mut gpui::Context<E>) + 'static,
+    ) -> Self {
+        self.base = self.base.on_activation(cx, activate);
         self
     }
 }

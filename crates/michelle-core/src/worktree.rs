@@ -1,8 +1,7 @@
 //! Daemon-owned isolated Git worktrees for tasks.
 //!
-//! A draft records only the user's choice. The first submission creates the
-//! worktree beneath `~/.michelle/worktrees`, then every workspace consumer uses
-//! the returned project-relative path for the lifetime of the task.
+//! Existing and newly created worktrees both expose the directory corresponding
+//! to the project, even when the project is a subdirectory of its repository.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +14,79 @@ const DEFAULT_SLUG: &str = "new-worktree";
 const MAX_SLUG_BYTES: usize = 48;
 const MAX_CANDIDATES: usize = 100;
 
-pub use michelle_protocol::git::CreatedWorktree;
+pub use michelle_protocol::git::{CreatedWorktree, WorktreeEntry};
+
+/// List usable alternatives to the project's own checkout. Git emits NUL
+/// fields and a second NUL between records, so spaces and newlines are literal.
+pub fn list(project_path: &Path) -> anyhow::Result<Vec<WorktreeEntry>> {
+    let project = fs::canonicalize(project_path)?;
+    let root = std::process::Command::new("git")
+        .args(["rev-parse", "--show-toplevel"])
+        .current_dir(&project)
+        .output()
+        .context("failed to locate the project repository")?;
+    if !root.status.success() {
+        return Ok(Vec::new());
+    }
+    let root = String::from_utf8(root.stdout)?;
+    let repository = fs::canonicalize(root.strip_suffix('\n').unwrap_or(&root))?;
+    let relative = project.strip_prefix(&repository)?;
+    let output = std::process::Command::new("git")
+        .args(["worktree", "list", "--porcelain", "-z"])
+        .current_dir(&repository)
+        .output()
+        .context("failed to list Git worktrees")?;
+    if !output.status.success() {
+        bail!("{}", command_error(&output));
+    }
+
+    let mut entries = Vec::new();
+    for record in String::from_utf8(output.stdout)?.split("\0\0") {
+        let mut fields = record.split('\0');
+        let Some(path) = fields
+            .next()
+            .and_then(|field| field.strip_prefix("worktree "))
+        else {
+            continue;
+        };
+        let mut branch = None;
+        let mut head = None;
+        let mut detached = false;
+        let mut unavailable = false;
+        for field in fields {
+            if let Some(name) = field.strip_prefix("branch refs/heads/") {
+                branch = Some(name.to_owned());
+            } else if let Some(id) = field.strip_prefix("HEAD ") {
+                head = id.get(..8);
+            } else if field == "detached" {
+                detached = true;
+            } else if field == "bare" || field.starts_with("prunable") {
+                unavailable = true;
+            }
+        }
+        if unavailable {
+            continue;
+        }
+        let Some(branch) =
+            branch.or_else(|| detached.then(|| format!("HEAD · {}", head.unwrap_or_default())))
+        else {
+            continue;
+        };
+        let Ok(root) = fs::canonicalize(path) else {
+            continue;
+        };
+        if root == repository {
+            continue;
+        }
+        let Ok(path) = fs::canonicalize(root.join(relative)) else {
+            continue;
+        };
+        if path.starts_with(&root) && path.is_dir() {
+            entries.push(WorktreeEntry { path, branch });
+        }
+    }
+    Ok(entries)
+}
 
 pub fn create(
     project_path: &Path,
@@ -350,6 +421,95 @@ mod tests {
         );
 
         fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn lists_existing_worktrees_for_the_project_subdirectory_without_switching() {
+        let root = std::env::temp_dir().join(format!("michelle-list-worktrees-{}", Uuid::new_v4()));
+        let local = root.join("project");
+        let project = local.join("packages/app");
+        fs::create_dir_all(&project).unwrap();
+        run_git(&local, &["init", "-b", "main"]);
+        fs::write(project.join("app.txt"), "local").unwrap();
+        run_git(&local, &["add", "."]);
+        run_git(
+            &local,
+            &[
+                "-c",
+                "user.name=Michelle Tests",
+                "-c",
+                "user.email=michelle@example.com",
+                "commit",
+                "-m",
+                "initial",
+            ],
+        );
+        assert!(list(&project).unwrap().is_empty());
+
+        let linked = root.join("feature with spaces");
+        let detached = root.join("detached");
+        let missing = root.join("missing");
+        let stale = root.join("stale");
+        run_git(
+            &local,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feature/ui",
+                linked.to_str().unwrap(),
+            ],
+        );
+        for path in [&detached, &missing, &stale] {
+            run_git(
+                &local,
+                &["worktree", "add", "--detach", path.to_str().unwrap()],
+            );
+        }
+        fs::remove_dir_all(missing.join("packages")).unwrap();
+        fs::remove_dir_all(&stale).unwrap();
+        let linked_project = fs::canonicalize(linked.join("packages/app")).unwrap();
+        fs::write(linked_project.join("app.txt"), "linked").unwrap();
+
+        let response =
+            crate::workspace::execute(crate::workspace::WorkspaceOperation::ListWorktrees {
+                project_path: project.clone(),
+            })
+            .unwrap();
+        let crate::workspace::WorkspaceResult::Worktrees { entries } = response else {
+            panic!("expected worktrees")
+        };
+        assert_eq!(entries.len(), 2);
+        let feature = entries
+            .iter()
+            .find(|entry| entry.branch == "feature/ui")
+            .unwrap();
+        assert_eq!(feature.path, linked_project);
+        assert_eq!(
+            fs::read_to_string(feature.path.join("app.txt")).unwrap(),
+            "linked"
+        );
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry.branch.starts_with("HEAD · ")
+                    && entry.path == fs::canonicalize(detached.join("packages/app")).unwrap())
+        );
+        assert_eq!(
+            git_stdout(&local, &["branch", "--show-current"]).unwrap(),
+            "main"
+        );
+        assert_eq!(
+            fs::read_to_string(project.join("app.txt")).unwrap(),
+            "local"
+        );
+
+        let from_linked = list(&linked_project).unwrap();
+        assert!(from_linked.iter().any(
+            |entry| entry.branch == "main" && entry.path == fs::canonicalize(&project).unwrap()
+        ));
+        assert!(!from_linked.iter().any(|entry| entry.path == linked_project));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
