@@ -11,8 +11,11 @@ use crate::ui::{
 };
 
 use super::*;
+use appearance::{AppearanceTarget, appearance_item};
 use model::*;
 use threads::sync_sidebar_list;
+
+mod appearance;
 pub(super) mod model;
 mod remove_project;
 mod threads;
@@ -25,6 +28,7 @@ pub(super) struct SidebarUi {
     pub(in crate::app) onboarding_add_project_focus: FocusHandle,
     pub(in crate::app) onboarding_projectless_focus: FocusHandle,
 
+    pub(in crate::app) appearance: Option<appearance::AppearancePicker>,
     pub(in crate::app) rename_row: Option<SidebarRow>,
     pub(in crate::app) remove_project_dialog: Option<remove_project::RemoveProjectDialog>,
     pub(in crate::app) rename_input: Entity<TextInput>,
@@ -52,6 +56,8 @@ const SIDEBAR_RENAME_FIELD_CONTEXT: &str = "SidebarRename > TextInput";
 /// Sidebar shortcuts, including Escape overrides for navigation and renaming.
 pub fn init(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("tab", SelectNextTab, Some("SidebarAppearance")),
+        KeyBinding::new("shift-tab", SelectPreviousTab, Some("SidebarAppearance")),
         KeyBinding::new("cmd-shift-e", FocusSidebar, None),
         KeyBinding::new("cmd-e", FocusSidebarProjects, None),
         KeyBinding::new("escape", DismissProjectRemoval, Some("RemoveProjectDialog")),
@@ -187,7 +193,6 @@ pub(super) struct SidebarDragPreview {
     destination: Option<(SidebarCollection, Option<Uuid>)>,
     bounds: Bounds<Pixels>,
     cursor_offset: gpui::Point<Pixels>,
-    collapsed: bool,
     task_counts: Option<SidebarTaskCounts>,
 }
 
@@ -499,26 +504,30 @@ impl Render for SidebarDrag {
                     this.render_sidebar_collection(id, window, false, cx)
                 })
                 .unwrap_or_else(|_| div().into_any_element()),
-            _ => sidebar_item(
-                "sidebar-project-drag-preview",
-                "folder",
-                self.label.clone(),
-                SidebarItemProps {
-                    disclosure: if preview.collapsed {
-                        SidebarDisclosure::Collapsed
-                    } else {
-                        SidebarDisclosure::Expanded
+            SidebarRow::Header(group) => {
+                let (symbol, color) = self
+                    .michelle
+                    .read_with(cx, |this, _| group.icon(&this.state, &theme))
+                    .unwrap_or(("cube", theme.text_secondary));
+                sidebar_item(
+                    "sidebar-project-drag-preview",
+                    symbol,
+                    self.label.clone(),
+                    SidebarItemProps {
+                        icon_color: Some(color),
+                        disclosure: SidebarDisclosure::Reserved,
+                        ..Default::default()
                     },
-                    ..Default::default()
-                },
-                &theme,
-            )
-            .children(
-                preview
-                    .task_counts
-                    .map(|counts| render_sidebar_task_counts(counts, &theme)),
-            )
-            .into_any_element(),
+                    &theme,
+                )
+                .children(
+                    preview
+                        .task_counts
+                        .map(|counts| render_sidebar_task_counts(counts, &theme)),
+                )
+                .into_any_element()
+            }
+            _ => return div().into_any_element(),
         };
         div()
             .w(preview.bounds.size.width)
@@ -1207,16 +1216,14 @@ impl Michelle {
         } else {
             label.clone().into_any_element()
         };
+        let (symbol, color) = group.icon(&self.state, &theme);
         let header = sidebar_item(
             SharedString::from(format!("sidebar-group-toggle-{group_key}")),
-            if group == SidebarGroup::Projectless {
-                "bubble.left"
-            } else {
-                "folder"
-            },
+            symbol,
             title,
             SidebarItemProps {
                 selected: self.sidebar_ui.scope == scope,
+                icon_color: Some(color),
                 depth: usize::from(nested),
                 icon_size: if nested {
                     IconSize::Small
@@ -1289,6 +1296,7 @@ impl Michelle {
         let menu = self.menu_handle(format!("sidebar-{group_key}"), cx);
         let keyboard_menu = menu.clone();
         let weak = cx.entity().downgrade();
+        let anchor = menu.clone();
         let header = context_menu(
             header.capture_key_down(move |event, window, cx| {
                 if (event.keystroke.key == "f10" && event.keystroke.modifiers.shift)
@@ -1303,9 +1311,11 @@ impl Michelle {
             move |cx| {
                 weak.upgrade()
                     .map(|michelle| {
-                        michelle
-                            .read(cx)
-                            .sidebar_group_menu_items(group, weak.clone())
+                        michelle.read(cx).sidebar_group_menu_items(
+                            group,
+                            weak.clone(),
+                            anchor.trigger_bounds(),
+                        )
                     })
                     .unwrap_or_default()
             },
@@ -1317,6 +1327,7 @@ impl Michelle {
         &self,
         group: SidebarGroup,
         weak: WeakEntity<Self>,
+        bounds: Option<Bounds<Pixels>>,
     ) -> Vec<MenuItem> {
         let new_task_weak = weak.clone();
         let mut items = vec![
@@ -1336,6 +1347,11 @@ impl Michelle {
                 this.begin_sidebar_rename(SidebarRow::Header(group), window, cx);
             });
         }));
+        items.push(appearance_item(
+            weak.clone(),
+            AppearanceTarget::Project(project),
+            bounds,
+        ));
         let remove = weak;
         items.push(MenuItem::Separator);
         items.push(MenuItem::new(tr!("common.remove"), move |window, cx| {
@@ -1437,9 +1453,17 @@ impl Michelle {
         };
         let header = sidebar_item(
             group_name,
-            "folder",
+            "folder.fill",
             title,
             SidebarItemProps {
+                icon_color: Some(
+                    theme.sidebar_icon_color(
+                        self.state
+                            .sidebar_folder_colors
+                            .get(&id)
+                            .map_or("gray", String::as_str),
+                    ),
+                ),
                 selected: interactive && self.sidebar_ui.scope == SidebarScope::Folder(id),
                 disclosure: if collapsed {
                     SidebarDisclosure::Collapsed
@@ -1531,6 +1555,7 @@ impl Michelle {
             )
         };
         let weak = cx.entity().downgrade();
+        let anchor = menu.clone();
         context_menu(
             div().w_full().child(header),
             format!("project-collection-menu-{collection:?}"),
@@ -1550,6 +1575,11 @@ impl Michelle {
                         let _ = rename
                             .update(cx, |this, cx| this.begin_sidebar_rename(row, window, cx));
                     }),
+                    appearance_item(
+                        weak.clone(),
+                        AppearanceTarget::Folder(id),
+                        anchor.trigger_bounds(),
+                    ),
                     MenuItem::new(tr!("common.remove"), move |window, cx| {
                         let _ = remove.update(cx, |this, cx| {
                             if this.remove_sidebar_collection(id, cx) {
@@ -1705,7 +1735,6 @@ impl Michelle {
                                     destination: None,
                                     bounds: drag_bounds.get(),
                                     cursor_offset: offset,
-                                    collapsed,
                                     task_counts: this.sidebar_header_task_counts(
                                         row,
                                         collapsed || matches!(row, SidebarRow::Header(_)),
@@ -2388,7 +2417,6 @@ mod tests {
             destination: None,
             bounds: Bounds::default(),
             cursor_offset: gpui::Point::default(),
-            collapsed: false,
             task_counts: None,
         };
 
@@ -2505,7 +2533,6 @@ mod tests {
             destination: None,
             bounds: Bounds::default(),
             cursor_offset: gpui::Point::default(),
-            collapsed: false,
             task_counts: None,
         };
         let original = Rc::new(vec![

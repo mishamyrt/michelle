@@ -20,7 +20,7 @@ pub struct SearchPalette {
 impl SearchPalette {
     pub const INSET: f32 = BORDER + PADDING;
     pub const RESULTS_GAP: f32 = PADDING;
-    pub const WIDTH: f32 = 332.0;
+    pub const WIDTH: f32 = 382.0;
     pub const ROW_HEIGHT: f32 = 28.0;
     pub const HEADER_HEIGHT: f32 = Self::INSET + FIELD_HEIGHT + PADDING;
 
@@ -100,20 +100,24 @@ impl SearchPalette {
             .w_full()
             .max_w(px(Self::WIDTH))
             .overflow_hidden()
-            .shadow(if theme.is_dark {
-                // shortcut: A tighter blur hides long 8-bit bands until GPUI dithers shadows.
-                vec![
-                    gpui::BoxShadow::new(px(0.0), px(10.0), theme.shadow.opacity(0.4))
-                        .blur_radius(px(12.0)),
-                ]
-            } else {
-                vec![
-                    gpui::BoxShadow::new(px(0.0), px(8.0), theme.shadow.opacity(0.15))
-                        .blur_radius(px(18.0)),
-                    gpui::BoxShadow::new(px(0.0), px(4.0), theme.shadow.opacity(0.08))
-                        .blur_radius(px(8.0)),
-                ]
-            })
+            .shadow(Self::window_shadow(theme))
+    }
+
+    pub(crate) fn window_shadow(theme: &Theme) -> Vec<gpui::BoxShadow> {
+        if theme.is_dark {
+            // shortcut: A tighter blur hides long 8-bit bands until GPUI dithers shadows.
+            vec![
+                gpui::BoxShadow::new(px(0.0), px(10.0), theme.shadow.opacity(0.4))
+                    .blur_radius(px(12.0)),
+            ]
+        } else {
+            vec![
+                gpui::BoxShadow::new(px(0.0), px(8.0), theme.shadow.opacity(0.15))
+                    .blur_radius(px(18.0)),
+                gpui::BoxShadow::new(px(0.0), px(4.0), theme.shadow.opacity(0.08))
+                    .blur_radius(px(8.0)),
+            ]
+        }
     }
 
     /// Draw over the top edge of the list after it has clamped its offset.

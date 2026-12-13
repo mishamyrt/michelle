@@ -31,21 +31,40 @@ fn shade(base: Oklch, lightness: f32) -> Hsla {
 
 /// Find the lightest shade no brighter than the accent that supports white text.
 pub(super) fn for_white_text(accent: Hsla) -> Hsla {
-    let readable = |color| contrast_ratio(color, gpui::white()) >= 4.5;
-    if readable(accent) {
-        return accent;
+    with_contrast(accent, &[gpui::white()], 4.5)
+}
+
+pub(super) fn for_sidebar_icon(color: Hsla, surfaces: &[Hsla]) -> Hsla {
+    with_contrast(color, surfaces, 3.0)
+}
+
+/// Move L toward the endpoint with the best worst-case contrast, stopping
+/// at the closest readable shade. Already legible palette entries stay exact.
+fn with_contrast(color: Hsla, surfaces: &[Hsla], minimum: f32) -> Hsla {
+    let contrast = |candidate| {
+        surfaces
+            .iter()
+            .map(|&surface| contrast_ratio(surface, candidate))
+            .fold(f32::INFINITY, f32::min)
+    };
+    if contrast(color) >= minimum {
+        return color;
     }
-    let base = from_srgb(accent);
-    let (mut low, mut high) = (0.0, base.l);
-    let mut best = gpui::black();
+    let base = from_srgb(color);
+    let mut best = if contrast(gpui::black()) >= contrast(gpui::white()) {
+        gpui::black()
+    } else {
+        gpui::white()
+    };
+    let (mut failing, mut passing) = (base.l, best.l);
     for _ in 0..12 {
-        let mid = (low + high) / 2.0;
+        let mid = (failing + passing) / 2.0;
         let candidate = shade(base, mid);
-        if readable(candidate) {
+        if contrast(candidate) >= minimum {
             best = candidate;
-            low = mid;
+            passing = mid;
         } else {
-            high = mid;
+            failing = mid;
         }
     }
     best
@@ -54,6 +73,25 @@ pub(super) fn for_white_text(accent: Hsla) -> Hsla {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sidebar_icons_adjust_lightness_only_when_needed() {
+        for (background, low_contrast, legible) in [
+            (gpui::white(), 0xC6DFF6, 0x26456A),
+            (gpui::black(), 0x26456A, 0xC6DFF6),
+        ] {
+            let original = gpui::rgb(low_contrast).into();
+            let adjusted = for_sidebar_icon(original, &[background]);
+            let ratio = contrast_ratio(background, adjusted);
+            assert!((3.0..3.1).contains(&ratio), "{ratio}");
+            let before = from_srgb(original);
+            let after = from_srgb(adjusted);
+            assert!((before.hue - after.hue).into_degrees().abs() < 2.0);
+            assert!((before.chroma - after.chroma).abs() < 0.003);
+            let readable = gpui::rgb(legible).into();
+            assert_eq!(for_sidebar_icon(readable, &[background]), readable);
+        }
+    }
 
     #[test]
     fn keeps_readable_accents_and_darkens_bright_ones_without_shifting_hue() {

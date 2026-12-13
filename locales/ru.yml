@@ -255,6 +255,18 @@ session.new_task: Новая задача
 sidebar.search: Поиск
 sidebar.options: Настройки боковой панели
 sidebar.projects: Проекты
+sidebar.appearance: Оформление…
+sidebar.folder_color: Цвет папки
+sidebar.search_icons: Поиск значков
+sidebar.no_icons: Значков не найдено
+sidebar.color_blue: Синий
+sidebar.color_violet: Фиолетовый
+sidebar.color_pink: Розовый
+sidebar.color_red: Красный
+sidebar.color_orange: Оранжевый
+sidebar.color_green: Зелёный
+sidebar.color_teal: Бирюзовый
+sidebar.color_gray: Серый
 sidebar.create_folder: Создать папку
 sidebar.new_folder: Новая папка
 sidebar.waiting_for_you: "Ждут ответа"

@@ -349,6 +349,12 @@ struct AppState {
     sidebar_project_groups: Vec<SidebarProjectGroup>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     project_display_names: HashMap<Uuid, String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    sidebar_folder_colors: HashMap<Uuid, String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    project_icons: HashMap<Uuid, String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    project_icon_colors: HashMap<Uuid, String>,
     #[serde(default)]
     sidebar_projects_collapsed: bool,
     #[serde(default, skip_serializing_if = "HashSet::is_empty")]
@@ -411,6 +417,12 @@ pub struct PersistedState {
     pub sidebar_project_groups: Vec<SidebarProjectGroup>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     project_display_names: HashMap<Uuid, String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub sidebar_folder_colors: HashMap<Uuid, String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub project_icons: HashMap<Uuid, String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub project_icon_colors: HashMap<Uuid, String>,
     #[serde(default)]
     pub sidebar_projects_collapsed: bool,
     #[serde(default, skip_serializing_if = "HashSet::is_empty")]
@@ -495,6 +507,8 @@ impl PersistedState {
             .map(|session| session.id)
             .collect::<HashSet<_>>();
         self.projects.retain(|project| project.id != id);
+        self.project_icons.remove(&id);
+        self.project_icon_colors.remove(&id);
         self.project_display_names.remove(&id);
         self.sessions.retain(|session| session.project_id != id);
         self.dirty_sessions
@@ -576,6 +590,7 @@ impl PersistedState {
     pub fn remove_sidebar_project_group(&mut self, id: Uuid) -> bool {
         let count = self.sidebar_project_groups.len();
         self.sidebar_project_groups.retain(|group| group.id != id);
+        self.sidebar_folder_colors.remove(&id);
         self.sidebar_project_groups.len() != count
     }
 
@@ -669,6 +684,9 @@ impl PersistedState {
             sidebar_project_order: Vec::new(),
             sidebar_project_groups: Vec::new(),
             project_display_names: HashMap::new(),
+            sidebar_folder_colors: HashMap::new(),
+            project_icons: HashMap::new(),
+            project_icon_colors: HashMap::new(),
             sidebar_projects_collapsed: false,
             sidebar_pinned_projects: HashSet::new(),
             sidebar_pinned_collapsed: false,
@@ -805,6 +823,9 @@ impl PersistedState {
             sidebar_project_order: self.sidebar_project_order.clone(),
             sidebar_project_groups: self.sidebar_project_groups.clone(),
             project_display_names: self.project_display_names.clone(),
+            sidebar_folder_colors: self.sidebar_folder_colors.clone(),
+            project_icons: self.project_icons.clone(),
+            project_icon_colors: self.project_icon_colors.clone(),
             sidebar_projects_collapsed: self.sidebar_projects_collapsed,
             sidebar_pinned_projects: self.sidebar_pinned_projects.clone(),
             sidebar_pinned_collapsed: self.sidebar_pinned_collapsed,
@@ -848,6 +869,9 @@ impl PersistedState {
         self.sidebar_project_order = app_state.sidebar_project_order;
         self.sidebar_project_groups = app_state.sidebar_project_groups;
         self.project_display_names = app_state.project_display_names;
+        self.sidebar_folder_colors = app_state.sidebar_folder_colors;
+        self.project_icons = app_state.project_icons;
+        self.project_icon_colors = app_state.project_icon_colors;
         self.sidebar_projects_collapsed = app_state.sidebar_projects_collapsed;
         self.sidebar_pinned_projects = app_state.sidebar_pinned_projects;
         self.sidebar_pinned_collapsed = app_state.sidebar_pinned_collapsed;
@@ -1524,6 +1548,39 @@ mod tests {
         restored.apply_app_state(serde_json::from_str(&encoded).unwrap());
         assert_eq!(restored.sidebar_width, 530.0);
         assert_eq!(restored.sidebar_navigation_width, Some(210.0));
+    }
+
+    #[test]
+    fn sidebar_appearance_tracks_ids_across_moves_and_reloads() {
+        let project = Project::from_path(PathBuf::from("/work/checkout"));
+        let id = project.id;
+        let mut state = PersistedState::empty();
+        state.projects.push(project.clone());
+        let folder = state.create_sidebar_project_group("Tools").unwrap();
+        let old = serde_json::to_value(state.app_state()).unwrap();
+        assert!(old.get("project_icons").is_none());
+        assert!(old.get("project_icon_colors").is_none());
+        assert!(old.get("sidebar_folder_colors").is_none());
+        state.apply_app_state(serde_json::from_value(old).unwrap());
+        state.project_icons.insert(id, "terminal".into());
+        state.project_icon_colors.insert(id, "violet".into());
+        state.sidebar_folder_colors.insert(folder, "green".into());
+        assert!(state.move_project_to_sidebar_group(id, Some(folder)));
+        assert!(state.rename_project_for_display(id, "CLI"));
+        assert!(state.rename_sidebar_project_group(folder, "Work"));
+
+        let encoded = serde_json::to_string(&state.app_state()).unwrap();
+        let mut restored = PersistedState::empty();
+        restored.projects.push(project);
+        restored.apply_app_state(serde_json::from_str(&encoded).unwrap());
+        assert_eq!(restored.sidebar_folder_colors[&folder], "green");
+        assert!(restored.remove_sidebar_project_group(folder));
+        assert!(restored.sidebar_folder_colors.is_empty());
+        assert_eq!(restored.project_icons[&id], "terminal");
+        assert_eq!(restored.project_icon_colors[&id], "violet");
+        assert!(restored.remove_sidebar_project(id));
+        assert!(restored.project_icons.is_empty());
+        assert!(restored.project_icon_colors.is_empty());
     }
 
     #[test]

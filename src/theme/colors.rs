@@ -61,6 +61,7 @@ pub struct Theme {
     pub(crate) on_accent: Hsla,
     pub(crate) on_danger: Hsla,
     pub(super) ui_palette: [Hsla; 8],
+    pub(super) sidebar_palette: [Hsla; 8],
     pub(crate) terminal_palette: TerminalPalette,
 }
 
@@ -68,6 +69,26 @@ impl Theme {
     /// ANSI slots 0–7 in the standard row for light themes and the bright row for dark themes.
     pub(crate) fn palette_color(&self, slot: usize) -> Hsla {
         self.ui_palette[slot]
+    }
+
+    /// Palette order and ANSI sources (light, dark). Keep saved names stable.
+    pub(crate) const SIDEBAR_SWATCHES: [(&'static str, usize, usize); 8] = [
+        ("gray", 7, 8),
+        ("blue", 4, 12),
+        ("violet", 5, 13),
+        ("pink", 9, 9),
+        ("red", 1, 1),
+        ("orange", 3, 11),
+        ("green", 2, 10),
+        ("teal", 6, 14),
+    ];
+
+    pub(crate) fn sidebar_icon_color(&self, name: &str) -> Hsla {
+        let index = Self::SIDEBAR_SWATCHES
+            .iter()
+            .position(|&(key, _, _)| key == name)
+            .unwrap_or(0);
+        self.sidebar_palette[index]
     }
 
     pub fn light() -> Self {

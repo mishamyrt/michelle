@@ -43,6 +43,7 @@ pub struct SidebarItemProps {
     pub depth: usize,
     pub disclosure: SidebarDisclosure,
     pub icon_size: IconSize,
+    pub icon_color: Option<Hsla>,
     pub icon_weight: SfSymbolWeight,
     pub icon_tile: Option<[u32; 2]>,
 }
@@ -185,9 +186,13 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
     let icon = if let Some(colors) = props.icon_tile {
         symbol_tile(icon, colors).into_any_element()
     } else {
-        sf_icon(icon, props.icon_size.font_size(), theme.accent)
-            .weight(props.icon_weight)
-            .into_any_element()
+        sf_icon(
+            icon,
+            props.icon_size.font_size(),
+            props.icon_color.unwrap_or(theme.accent),
+        )
+        .weight(props.icon_weight)
+        .into_any_element()
     };
     let leading = div()
         .flex_none()

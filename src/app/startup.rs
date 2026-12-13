@@ -808,6 +808,7 @@ impl Michelle {
                     onboarding_projectless_focus,
 
                     rename_row: None,
+                    appearance: None,
                     remove_project_dialog: None,
                     rename_input,
                     group_header_focuses: RefCell::new(HashMap::new()),

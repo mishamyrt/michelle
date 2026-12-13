@@ -511,6 +511,30 @@ sidebar.options:
   en: Sidebar options
 sidebar.projects:
   en: Projects
+sidebar.appearance:
+  en: Appearance…
+sidebar.folder_color:
+  en: Folder Color
+sidebar.search_icons:
+  en: Search icons
+sidebar.no_icons:
+  en: No icons found
+sidebar.color_blue:
+  en: Blue
+sidebar.color_violet:
+  en: Violet
+sidebar.color_pink:
+  en: Pink
+sidebar.color_red:
+  en: Red
+sidebar.color_orange:
+  en: Orange
+sidebar.color_green:
+  en: Green
+sidebar.color_teal:
+  en: Teal
+sidebar.color_gray:
+  en: Gray
 sidebar.create_folder:
   en: Create Folder
 sidebar.new_folder:

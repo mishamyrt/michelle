@@ -72,10 +72,22 @@ impl Palette {
         let shadow = with_lightness(dark, dark.l * 0.35);
         let highlight = with_lightness(light, 1.0 - (1.0 - light.l) * 0.35);
 
+        let background_raised = shade(if is_dark { 0.035 } else { 0.03 });
+        let selection_neutral = foreground.opacity(if is_dark { 0.14 } else { 0.09 });
+        let icon_surfaces = [
+            background,
+            background.blend(selection_neutral),
+            background_raised,
+            background_raised.blend(selection_neutral),
+        ];
+        let sidebar_palette = Theme::SIDEBAR_SWATCHES.map(|(_, light, dark)| {
+            super::oklch::for_sidebar_icon(ansi[if is_dark { dark } else { light }], &icon_surfaces)
+        });
+
         Ok(Theme {
             is_dark,
             background,
-            background_raised: if is_dark { shade(0.035) } else { shade(0.03) },
+            background_raised,
             background_raised_strong: if is_dark { shade(0.05) } else { shade(0.03) },
             background_inset,
             material_tint: background.opacity(if is_dark { 0.96 } else { 0.9 }),
@@ -107,7 +119,7 @@ impl Palette {
                 background: selection_background,
                 foreground: selection_foreground,
             },
-            selection_neutral: foreground.opacity(if is_dark { 0.14 } else { 0.09 }),
+            selection_neutral,
             syntax_string: readable(success),
             syntax_number: readable(warning),
             inverse: foreground,
@@ -122,6 +134,7 @@ impl Palette {
             on_accent: contrast_text(cursor_color, shadow, highlight),
             on_danger: contrast_text(danger, shadow, highlight),
             ui_palette,
+            sidebar_palette,
             terminal_palette: TerminalPalette {
                 foreground,
                 cursor: cursor_color,

@@ -438,6 +438,7 @@ impl Render for Michelle {
             .children(command_palette)
             .children(commit_dialog)
             .children(goal_dialog)
+            .children(self.render_sidebar_appearance(cx))
             .children(remove_project_dialog)
             .children(image_preview)
             .children(task_switcher)

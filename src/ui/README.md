@@ -77,8 +77,8 @@ field consumers. `MenuItem`, `ContextMenuHandle` and menu helpers live under
 
 `src/theme` resolves Ghostty-style palettes into application color roles.
 Components read the active colors through `Theme::current(cx)` and pass the
-resolved `Theme` to helpers that need explicit colors. Main sidebar icons use the
-accent from `cursor-color`. Settings uses white SF Symbols on fixed gradient tiles. Both sidebars use
+resolved `Theme` to helpers that need explicit colors. Sidebar icons use the chosen color.
+Projects and folders default to the gray ANSI swatch. Michelle adjusts sidebar icon lightness in OKLCH when needed for 3:1 contrast. Settings uses white SF Symbols on fixed gradient tiles. Both sidebars use
 `selection_neutral` for the active row. Highlighted menu and picker rows use
 `menu_selection` for both the background and white labels. The theme resolves
 this pair once in OKLCH. Provider marks use the color of their label. Syntax and chart

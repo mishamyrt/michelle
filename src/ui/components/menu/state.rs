@@ -160,6 +160,11 @@ impl ContextMenuHandle {
         &self.focus
     }
 
+    /// Last painted bounds for a secondary panel opened from a menu item.
+    pub(crate) fn trigger_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.trigger_bounds.get()
+    }
+
     /// Stable focus identity for a keyboard-operable menu trigger.
     pub fn trigger_focus_handle(&self) -> &FocusHandle {
         &self.trigger_focus
