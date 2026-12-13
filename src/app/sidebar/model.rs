@@ -131,7 +131,7 @@ impl Michelle {
             .collect::<Vec<_>>();
         sort_sidebar_sessions(&mut sorted_sessions);
 
-        let mut rows = vec![SidebarRow::TopSpacer];
+        let mut rows = Vec::new();
         let projectless_root = self.shell_model.projectless_root.as_deref();
         let projectless_project_ids = self
             .state
@@ -183,10 +183,6 @@ impl Michelle {
                 .map(|(i, p)| (p.id, i))
                 .collect(),
         };
-        rows.extend([
-            SidebarRow::Filter(SidebarScope::Waiting),
-            SidebarRow::Filter(SidebarScope::Active),
-        ]);
         append_sidebar_project_collections(
             &mut rows,
             sections,

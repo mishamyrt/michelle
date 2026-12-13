@@ -28,13 +28,15 @@ pub(crate) fn sidebar_focus_ring(color: Hsla) -> BoxShadow {
         .spread_radius(px(SIDEBAR_FOCUS_RING_WIDTH))
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum SidebarDisclosure {
     #[default]
     None,
     Reserved,
     Collapsed,
     Expanded,
+    /// Fraction open, from zero (right) to one (down).
+    Transition(f32),
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -207,18 +209,22 @@ fn build_sidebar_item<E: Styled + StatefulInteractiveElement + ParentElement + I
                     .flex()
                     .items_center()
                     .justify_center()
-                    .when(props.disclosure == SidebarDisclosure::Collapsed, |slot| {
-                        slot.child(
-                            sf_icon("chevron.right", 9.0, theme.text_secondary)
-                                .weight(SfSymbolWeight::Semibold),
-                        )
-                    })
-                    .when(props.disclosure == SidebarDisclosure::Expanded, |slot| {
-                        slot.child(
-                            sf_icon("chevron.down", 9.0, theme.text_secondary)
-                                .weight(SfSymbolWeight::Semibold),
-                        )
-                    }),
+                    .children(
+                        match props.disclosure {
+                            SidebarDisclosure::Collapsed => {
+                                Some(sf_icon("chevron.right", 9.0, theme.text_secondary))
+                            }
+                            SidebarDisclosure::Expanded => {
+                                Some(sf_icon("chevron.down", 9.0, theme.text_secondary))
+                            }
+                            SidebarDisclosure::Transition(progress) => Some(
+                                sf_icon("chevron.right", 9.0, theme.text_secondary)
+                                    .rotate(gpui::radians(std::f32::consts::FRAC_PI_2 * progress)),
+                            ),
+                            SidebarDisclosure::Reserved | SidebarDisclosure::None => None,
+                        }
+                        .map(|icon| icon.weight(SfSymbolWeight::Semibold)),
+                    ),
             )
         })
         .child(

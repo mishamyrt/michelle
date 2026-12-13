@@ -816,6 +816,7 @@ impl Michelle {
                     scrollbar: ScrollbarState::new(),
                     row_cache: RefCell::new(Vec::new()),
                     drag_preview: Rc::default(),
+                    fold: RefCell::new(None),
                     reorder_animation: RefCell::new(None),
                 },
                 composer_draft: composer::drafts::ComposerDraftState::new(

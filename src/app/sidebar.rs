@@ -6,7 +6,7 @@ use crate::ui::{
     sidebar::{
         SIDEBAR_HORIZONTAL_PADDING, SIDEBAR_ITEM_GAP, SIDEBAR_ITEM_HEIGHT,
         SIDEBAR_SECTION_HEADER_HEIGHT, SIDEBAR_TOP_PADDING, SidebarDisclosure, SidebarItemProps,
-        sidebar_focus_ring, sidebar_item, sidebar_section_header,
+        sidebar_focus_ring, sidebar_item,
     },
 };
 
@@ -16,6 +16,7 @@ use model::*;
 use threads::sync_sidebar_list;
 
 mod appearance;
+mod fold;
 pub(super) mod model;
 mod remove_project;
 mod threads;
@@ -37,6 +38,7 @@ pub(super) struct SidebarUi {
     pub(in crate::app) scrollbar: Rc<ScrollbarState>,
     pub(in crate::app) row_cache: RefCell<Vec<SidebarRow>>,
     pub(in crate::app) drag_preview: Rc<RefCell<Option<sidebar::SidebarDragPreview>>>,
+    pub(in crate::app) fold: RefCell<Option<fold::FolderFold>>,
     pub(in crate::app) reorder_animation: RefCell<Option<sidebar::SidebarReorderAnimation>>,
 }
 
@@ -90,9 +92,7 @@ impl SidebarGroup {
     }
 }
 
-// Let rows fade into the titlebar without moving the first row at rest.
-const SIDEBAR_TOOLBAR_OVERLAP: f32 = 13.0;
-const SIDEBAR_MASK_HEIGHT: f32 = 34.0;
+const PINNED_SCOPES: [SidebarScope; 2] = [SidebarScope::Waiting, SidebarScope::Active];
 
 /// Height of a session item plus the separation reserved beneath it in the
 /// virtualized sidebar list. Keep the gap inside the list row so measured and
@@ -102,7 +102,6 @@ const SIDEBAR_THREAD_HEIGHT: f32 = 50.0;
 const SIDEBAR_GROUP_HEADER_HEIGHT: f32 = SIDEBAR_ITEM_HEIGHT;
 const SIDEBAR_COLLECTION_HEADER_HEIGHT: f32 = SIDEBAR_SECTION_HEADER_HEIGHT;
 const SIDEBAR_PROJECTS_TOP_PADDING: f32 = 16.0;
-const SIDEBAR_PROJECTS_HEADER_HEIGHT: f32 = 24.0;
 const SIDEBAR_GROUP_SPACER_HEIGHT: f32 = 16.0;
 
 /// Compact "how long ago" for task pickers: "just now", then one coarse unit —
@@ -144,8 +143,6 @@ impl SidebarCollection {
 /// One row of the virtualized sidebar session history.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum SidebarRow {
-    /// Leading space that scrolls away with the history.
-    TopSpacer,
     Filter(SidebarScope),
     /// Built-in collection or saved folder.
     Collection(SidebarCollection),
@@ -168,7 +165,7 @@ impl SidebarRow {
     fn is_spacer(self) -> bool {
         matches!(
             self,
-            Self::TopSpacer | Self::GroupSpacer | Self::Collection(SidebarCollection::Projects)
+            Self::GroupSpacer | Self::Collection(SidebarCollection::Projects)
         )
     }
 
@@ -543,29 +540,35 @@ fn sidebar_session_row_index(rows: &[SidebarRow], session_id: Uuid) -> Option<us
         .position(|row| row.session_id() == Some(session_id))
 }
 
-fn sidebar_navigation_target(rows: &[SidebarRow], current: SidebarRow, key: &str) -> Option<usize> {
-    let index = rows.iter().position(|row| *row == current)?;
-    let focusable = |index: &usize| !rows[*index].is_spacer();
+fn sidebar_navigation_target(
+    rows: &[SidebarRow],
+    current: SidebarRow,
+    key: &str,
+) -> Option<SidebarRow> {
+    let pinned = PINNED_SCOPES
+        .into_iter()
+        .filter(|_| current.session_id().is_none())
+        .map(SidebarScope::row);
+    let mut items = pinned
+        .chain(rows.iter().copied())
+        .filter(|row| !row.is_spacer());
     match key {
-        "up" => (0..index).rev().find(focusable),
-        "down" => (index + 1..rows.len()).find(focusable),
-        "home" => (0..rows.len()).find(focusable),
-        "end" => (0..rows.len()).rev().find(focusable),
+        "up" => items.rev().skip_while(|row| *row != current).nth(1),
+        "down" => items.skip_while(|row| *row != current).nth(1),
+        "home" => items.next(),
+        "end" => items.next_back(),
         _ => None,
     }
 }
 
 fn sidebar_row_height(row: SidebarRow) -> Pixels {
     px(match row {
-        SidebarRow::TopSpacer => SIDEBAR_TOP_PADDING + SIDEBAR_TOOLBAR_OVERLAP,
         SidebarRow::Filter(_) => SIDEBAR_ITEM_HEIGHT,
         SidebarRow::Header(_) | SidebarRow::Collection(SidebarCollection::Group(_)) => {
             SIDEBAR_GROUP_HEADER_HEIGHT + SIDEBAR_ITEM_GAP
         }
         SidebarRow::Session(_) => SIDEBAR_THREAD_HEIGHT + SIDEBAR_SESSION_ROW_GAP,
-        SidebarRow::Collection(SidebarCollection::Projects) => {
-            SIDEBAR_PROJECTS_TOP_PADDING + SIDEBAR_PROJECTS_HEADER_HEIGHT
-        }
+        SidebarRow::Collection(SidebarCollection::Projects) => SIDEBAR_PROJECTS_TOP_PADDING,
         SidebarRow::GroupSpacer => SIDEBAR_GROUP_SPACER_HEIGHT,
     })
 }
@@ -591,14 +594,6 @@ fn sidebar_bottom_aligned_offset(
     }
 }
 
-fn sidebar_top_inset(rows: &[SidebarRow]) -> Pixels {
-    if rows.first() == Some(&SidebarRow::TopSpacer) {
-        px(SIDEBAR_MASK_HEIGHT)
-    } else {
-        px(scrollbar::EDGE_FADE_HEIGHT)
-    }
-}
-
 fn sidebar_top_aligned_offset(
     rows: &[SidebarRow],
     index: usize,
@@ -608,7 +603,7 @@ fn sidebar_top_aligned_offset(
     sidebar_bottom_aligned_offset(
         rows,
         index,
-        sidebar_top_inset(rows) + row_height(rows[index]),
+        px(scrollbar::EDGE_FADE_HEIGHT) + row_height(rows[index]),
         row_height,
     )
 }
@@ -624,7 +619,7 @@ fn reveal_sidebar_list_row(
         return;
     }
     if let Some(item) = list.bounds_for_item(index) {
-        if item.top() < viewport.top() + sidebar_top_inset(rows) {
+        if item.top() < viewport.top() + px(scrollbar::EDGE_FADE_HEIGHT) {
             list.scroll_to(sidebar_top_aligned_offset(rows, index, row_height));
         } else if item.bottom() > viewport.bottom() {
             list.scroll_to_reveal_item(index);
@@ -721,7 +716,7 @@ impl Michelle {
             .or_else(|| {
                 rows.iter()
                     .copied()
-                    .find(|row| matches!(row, SidebarRow::Collection(_)))
+                    .find(|row| matches!(row, SidebarRow::Collection(SidebarCollection::Group(_))))
             })
             .unwrap_or(SidebarScope::Active.row());
         self.focus_sidebar_row(fallback, window, cx);
@@ -730,15 +725,13 @@ impl Michelle {
     fn focus_sidebar_scope(&self, window: &mut Window, cx: &mut Context<Self>) {
         let row = self.sidebar_ui.scope.row();
         let rows = self.sidebar_rows_cached();
-        let target = if rows.contains(&row) {
+        let target = if matches!(row, SidebarRow::Filter(_)) || rows.contains(&row) {
             row
         } else if let SidebarRow::Header(SidebarGroup::Project(id)) = row
-            && rows.contains(&SidebarRow::Collection(SidebarCollection::for_project(
-                &self.state,
-                id,
-            )))
+            && let Some(folder) = self.state.sidebar_group_for_project(id)
+            && rows.contains(&SidebarScope::Folder(folder).row())
         {
-            SidebarRow::Collection(SidebarCollection::for_project(&self.state, id))
+            SidebarScope::Folder(folder).row()
         } else {
             SidebarScope::Active.row()
         };
@@ -754,16 +747,12 @@ impl Michelle {
     }
 
     fn focus_sidebar_row(&self, row: SidebarRow, window: &mut Window, cx: &mut Context<Self>) {
-        let rows = self.sidebar_rows_for(row);
-        let Some(index) = rows.iter().position(|candidate| *candidate == row) else {
-            return;
-        };
         let focus = match row {
             SidebarRow::Filter(scope) => self
                 .menu_handle(scope.key(), cx)
                 .trigger_focus_handle()
                 .clone(),
-            SidebarRow::Collection(collection) => self
+            SidebarRow::Collection(collection @ SidebarCollection::Group(_)) => self
                 .menu_handle(format!("project-collection-{collection:?}"), cx)
                 .trigger_focus_handle()
                 .clone(),
@@ -778,12 +767,22 @@ impl Michelle {
                 .menu_handle(SidebarRow::session_key(id), cx)
                 .trigger_focus_handle()
                 .clone(),
-            SidebarRow::TopSpacer | SidebarRow::GroupSpacer => return,
+            SidebarRow::Collection(SidebarCollection::Projects) | SidebarRow::GroupSpacer => return,
+        };
+        if matches!(row, SidebarRow::Filter(_)) {
+            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+            cx.notify();
+            return;
+        }
+        let rows = self.sidebar_rows_for(row);
+        let Some(index) = rows.iter().position(|candidate| *candidate == row) else {
+            return;
         };
         let list = if row.session_id().is_some() {
             self.sync_sidebar_thread_rows(&rows);
             &self.sidebar_ui.thread_list
         } else {
+            self.sidebar_ui.fold.take();
             self.sync_sidebar_rows(&rows);
             &self.sidebar_ui.list_state
         };
@@ -851,17 +850,35 @@ impl Michelle {
             return false;
         }
         let rows = self.sidebar_rows_for(row);
-        if let Some(index) = sidebar_navigation_target(&rows, row, key) {
-            self.focus_sidebar_row(rows[index], window, cx);
+        if let Some(target) = sidebar_navigation_target(&rows, row, key) {
+            self.focus_sidebar_row(target, window, cx);
         }
         cx.stop_propagation();
         true
     }
 
     fn sidebar_menu_items(&self, weak: WeakEntity<Self>) -> Vec<MenuItem> {
+        let project = weak.clone();
         vec![
             MenuItem::new(tr!("project.new_project"), move |_, cx| {
-                let _ = weak.update(cx, |this, cx| this.add_project(cx));
+                let _ = project.update(cx, |this, cx| this.add_project(cx));
+            })
+            .icon("folder.badge.plus"),
+            MenuItem::new(tr!("sidebar.create_folder"), move |window, cx| {
+                let _ = weak.update(cx, |this, cx| {
+                    this.commit_sidebar_rename(cx);
+                    if let Some(id) = this
+                        .state
+                        .create_sidebar_project_group(&tr!("sidebar.new_folder"))
+                    {
+                        this.save_sidebar_presentation(cx);
+                        this.begin_sidebar_rename(
+                            SidebarRow::Collection(SidebarCollection::Group(id)),
+                            window,
+                            cx,
+                        );
+                    }
+                });
             })
             .icon("folder.badge.plus"),
         ]
@@ -887,6 +904,7 @@ impl Michelle {
             rows
         };
         let now = Instant::now();
+        let rows = self.sidebar_fold_rows(rows, now, window, cx);
         if cx.reduce_motion() {
             self.sidebar_ui.reorder_animation.borrow_mut().take();
         } else if self.sidebar_ui.reorder_animation.borrow().is_some()
@@ -911,7 +929,6 @@ impl Michelle {
         let entity = cx.entity().downgrade();
         let history = div()
             .id("sidebar-scroll")
-            .mt(px(TOOLBAR_HEIGHT - SIDEBAR_TOOLBAR_OVERLAP))
             .flex_1()
             .min_h_0()
             .relative()
@@ -941,11 +958,11 @@ impl Michelle {
             )
             .child(scrollbar::top_alpha_mask(
                 self.sidebar_ui.list_state.clone(),
-                px(SIDEBAR_MASK_HEIGHT),
+                px(scrollbar::EDGE_FADE_HEIGHT),
             ))
             .child(
                 scrollbar::vertical(&self.sidebar_ui.list_state, &self.sidebar_ui.scrollbar)
-                    .top(px(SIDEBAR_TOOLBAR_OVERLAP))
+                    .top_0()
                     .bottom_0()
                     .h_auto(),
             );
@@ -977,6 +994,16 @@ impl Michelle {
             .flex()
             .flex_col()
             .bg(transparent_black())
+            .child(
+                div()
+                    .flex_none()
+                    .mt(px(TOOLBAR_HEIGHT + SIDEBAR_TOP_PADDING))
+                    .px(px(SIDEBAR_HORIZONTAL_PADDING))
+                    .children(
+                        PINNED_SCOPES
+                            .map(|scope| self.render_sidebar_filter(scope, cx).into_any_element()),
+                    ),
+            )
             .child(history)
             .child(
                 self.render_toolbar_sidebar(crate::platform::ToolbarControl::Sidebar, window, cx)
@@ -1108,22 +1135,22 @@ impl Michelle {
                 .is_some_and(|preview| preview.row == *row);
         let element = match *row {
             SidebarRow::Filter(scope) => self.render_sidebar_filter(scope, cx).into_any_element(),
-            SidebarRow::TopSpacer => div()
-                .w_full()
-                .h(sidebar_row_height(*row))
-                .into_any_element(),
             SidebarRow::Collection(id @ SidebarCollection::Group(_)) => div()
                 .w_full()
-                .pb(px(SIDEBAR_ITEM_GAP))
-                .child(self.render_sidebar_collection(id, window, true, cx))
+                .child(
+                    div()
+                        .pb(px(SIDEBAR_ITEM_GAP))
+                        .child(self.render_sidebar_collection(id, window, true, cx)),
+                )
+                .children(self.sidebar_fold_preview(id, cx))
                 .into_any_element(),
-            SidebarRow::Collection(id @ SidebarCollection::Projects) => div()
+            // The gap is also the drop target for moving projects out of folders.
+            SidebarRow::Collection(SidebarCollection::Projects) => div()
                 .w_full()
-                .pt(px(SIDEBAR_PROJECTS_TOP_PADDING))
-                .child(self.render_sidebar_collection(id, window, true, cx))
+                .h(px(SIDEBAR_PROJECTS_TOP_PADDING))
                 .into_any_element(),
             SidebarRow::Header(group) => self
-                .render_sidebar_group_header(group, cx)
+                .render_sidebar_group_header(group, true, cx)
                 .into_any_element(),
             SidebarRow::Session(id) => {
                 let pending = self
@@ -1191,20 +1218,17 @@ impl Michelle {
             .copied()
     }
 
-    fn render_sidebar_group_header(&self, group: SidebarGroup, cx: &mut Context<Self>) -> Div {
+    fn render_sidebar_group_header(
+        &self,
+        group: SidebarGroup,
+        interactive: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let theme = Theme::current(cx);
         let scope = SidebarScope::Project(group);
         let row = SidebarRow::Header(group);
-        let renaming = self.sidebar_ui.rename_row == Some(row);
-
+        let renaming = interactive && self.sidebar_ui.rename_row == Some(row);
         let group_key = group.element_key();
-        let header_focus = self
-            .sidebar_ui
-            .group_header_focuses
-            .borrow_mut()
-            .entry(group)
-            .or_insert_with(|| cx.focus_handle())
-            .clone();
         let label = scope.label(self);
         let collection = match group {
             SidebarGroup::Project(id) => SidebarCollection::for_project(&self.state, id),
@@ -1246,6 +1270,20 @@ impl Michelle {
                     }
                 }));
         }
+        let header = header.children(
+            self.sidebar_header_task_counts(row, true)
+                .map(|counts| render_sidebar_task_counts(counts, &theme)),
+        );
+        if !interactive {
+            return div().w_full().pb(px(SIDEBAR_ITEM_GAP)).child(header);
+        }
+        let header_focus = self
+            .sidebar_ui
+            .group_header_focuses
+            .borrow_mut()
+            .entry(group)
+            .or_insert_with(|| cx.focus_handle())
+            .clone();
         let header = header
             .track_focus(&header_focus)
             .tab_index(0)
@@ -1255,10 +1293,6 @@ impl Michelle {
             .rounded(px(8.0))
             .cursor_default()
             .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
-            .children(
-                self.sidebar_header_task_counts(row, true)
-                    .map(|counts| render_sidebar_task_counts(counts, &theme)),
-            )
             .on_click(cx.listener(
                 move |this, event: &gpui::ClickEvent, window, cx| match event {
                     gpui::ClickEvent::Keyboard(event)
@@ -1370,58 +1404,6 @@ impl Michelle {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::current(cx);
-        if collection == SidebarCollection::Projects {
-            let menu = self.menu_handle(format!("project-collection-{collection:?}"), cx);
-            let keyboard_menu = menu.clone();
-            let heading = sidebar_section_header(tr!("sidebar.projects"), &theme)
-                .id("sidebar-projects-heading")
-                .h(px(SIDEBAR_PROJECTS_HEADER_HEIGHT))
-                .pl(px(4.0))
-                .track_focus(menu.trigger_focus_handle())
-                .tab_index(0)
-                .tab_stop(true)
-                .focus_visible(|style| style.shadow(vec![sidebar_focus_ring(theme.accent)]))
-                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                    if this.sidebar_navigation_key_down(
-                        SidebarRow::Collection(SidebarCollection::Projects),
-                        event,
-                        window,
-                        cx,
-                    ) {
-                        return;
-                    }
-                    let stroke = &event.keystroke;
-                    if (stroke.key == "f10" && stroke.modifiers.shift)
-                        || (stroke.key == "enter" && stroke.modifiers.control)
-                    {
-                        keyboard_menu.open_context_menu(window, cx);
-                        cx.stop_propagation();
-                    }
-                }));
-            let weak = cx.entity().downgrade();
-            return context_menu(heading, "sidebar-projects-menu", &menu, move |_| {
-                let weak = weak.clone();
-                vec![
-                    MenuItem::new(tr!("sidebar.create_folder"), move |window, cx| {
-                        let _ = weak.update(cx, |this, cx| {
-                            this.commit_sidebar_rename(cx);
-                            if let Some(id) = this
-                                .state
-                                .create_sidebar_project_group(&tr!("sidebar.new_folder"))
-                            {
-                                this.save_sidebar_presentation(cx);
-                                this.begin_sidebar_rename(
-                                    SidebarRow::Collection(SidebarCollection::Group(id)),
-                                    window,
-                                    cx,
-                                );
-                            }
-                        });
-                    })
-                    .icon("folder.badge.plus"),
-                ]
-            });
-        }
         let SidebarCollection::Group(id) = collection else {
             unreachable!()
         };
@@ -1465,11 +1447,7 @@ impl Michelle {
                     ),
                 ),
                 selected: interactive && self.sidebar_ui.scope == SidebarScope::Folder(id),
-                disclosure: if collapsed {
-                    SidebarDisclosure::Collapsed
-                } else {
-                    SidebarDisclosure::Expanded
-                },
+                disclosure: self.sidebar_disclosure(collection, collapsed),
                 ..Default::default()
             },
             &theme,
@@ -1492,7 +1470,7 @@ impl Michelle {
                     .w(px(16.0))
                     .h_full()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_sidebar_collection_collapsed(collection, !collapsed, cx);
+                        this.fold_sidebar_folder(collection, !collapsed, cx);
                         cx.stop_propagation();
                     })),
             )
@@ -1528,7 +1506,7 @@ impl Michelle {
                         this.begin_sidebar_rename(row, window, cx);
                         cx.stop_propagation();
                     } else if key == "left" || key == "right" {
-                        this.set_sidebar_collection_collapsed(collection, key == "left", cx);
+                        this.fold_sidebar_folder(collection, key == "left", cx);
                         cx.stop_propagation();
                     }
                 }))
@@ -1583,11 +1561,7 @@ impl Michelle {
                     MenuItem::new(tr!("common.remove"), move |window, cx| {
                         let _ = remove.update(cx, |this, cx| {
                             if this.remove_sidebar_collection(id, cx) {
-                                this.focus_sidebar_row(
-                                    SidebarRow::Collection(SidebarCollection::Projects),
-                                    window,
-                                    cx,
-                                );
+                                this.focus_sidebar_scope(window, cx);
                             }
                         });
                     }),
@@ -1652,6 +1626,7 @@ impl Michelle {
         });
         if matches!(row, SidebarRow::Collection(_)) {
             let rows = self.sidebar_rows_cached();
+            self.sidebar_ui.fold.take();
             self.sync_sidebar_rows(&rows);
             if let Some(index) = rows.iter().position(|candidate| *candidate == row) {
                 reveal_sidebar_list_row(
@@ -1918,62 +1893,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sidebar_focus_clears_the_mask_and_home_restores_the_original_inset() {
+    fn keyboard_navigation_crosses_between_pinned_filters_and_scrolling_projects() {
+        let waiting = SidebarScope::Waiting.row();
+        let active = SidebarScope::Active.row();
+        let first = SidebarRow::Header(SidebarGroup::Project(Uuid::from_u128(1)));
+        let last = SidebarRow::Header(SidebarGroup::Projectless);
         let rows = [
-            SidebarRow::TopSpacer,
-            SidebarScope::Waiting.row(),
-            SidebarScope::Active.row(),
-            SidebarRow::Header(SidebarGroup::Projectless),
+            SidebarRow::Collection(SidebarCollection::Projects),
+            first,
+            SidebarRow::GroupSpacer,
+            last,
         ];
-        let offsets = sidebar_row_offsets(&rows);
+        for (current, key, expected) in [
+            (waiting, "up", None),
+            (waiting, "down", Some(active)),
+            (active, "down", Some(first)),
+            (first, "up", Some(active)),
+            (first, "down", Some(last)),
+            (last, "up", Some(first)),
+            (last, "down", None),
+            (first, "home", Some(waiting)),
+            (waiting, "end", Some(last)),
+            (active, "space", None),
+        ] {
+            assert_eq!(sidebar_navigation_target(&rows, current, key), expected);
+        }
+        assert_eq!(sidebar_navigation_target(&[], active, "down"), None);
         let home = sidebar_top_aligned_offset(&rows, 1, sidebar_row_height);
         assert_eq!(home.item_ix, 0);
         assert_eq!(home.offset_in_item, Pixels::ZERO);
-        assert_eq!(
-            offsets[1] - px(SIDEBAR_TOOLBAR_OVERLAP),
-            px(SIDEBAR_TOP_PADDING)
-        );
-        let target = sidebar_top_aligned_offset(&rows, 3, sidebar_row_height);
-        assert_eq!(
-            offsets[3] - offsets[target.item_ix] - target.offset_in_item,
-            px(SIDEBAR_MASK_HEIGHT)
-        );
-    }
-
-    #[test]
-    fn keyboard_navigation_follows_visible_rows_and_stops_at_edges() {
-        let first = SidebarGroup::Project(Uuid::from_u128(1));
-        let collapsed = SidebarGroup::Project(Uuid::from_u128(2));
-        let rows = [
-            SidebarRow::TopSpacer,
-            SidebarScope::Waiting.row(),
-            SidebarScope::Active.row(),
-            SidebarRow::Collection(SidebarCollection::Projects),
-            SidebarRow::Header(first),
-            SidebarRow::GroupSpacer,
-            SidebarRow::Header(collapsed),
-        ];
-        for (current, key, expected) in [
-            (1, "up", None),
-            (1, "down", Some(2)),
-            (2, "down", Some(4)),
-            (4, "down", Some(6)),
-            (6, "up", Some(4)),
-            (6, "down", None),
-            (4, "home", Some(1)),
-            (1, "end", Some(6)),
-            (2, "space", None),
-        ] {
-            assert_eq!(
-                sidebar_navigation_target(&rows, rows[current], key),
-                expected
-            );
-        }
-        assert_eq!(sidebar_navigation_target(&[], rows[0], "down"), None);
-        assert_eq!(
-            sidebar_navigation_target(&rows, SidebarRow::Session(Uuid::nil()), "down"),
-            None,
-        );
     }
 
     #[test]
@@ -1982,8 +1930,14 @@ mod tests {
             SidebarRow::Session(Uuid::from_u128(1)),
             SidebarRow::Session(Uuid::from_u128(2)),
         ];
-        assert_eq!(sidebar_navigation_target(&rows, rows[0], "down"), Some(1));
-        assert_eq!(sidebar_navigation_target(&rows, rows[1], "up"), Some(0));
+        assert_eq!(
+            sidebar_navigation_target(&rows, rows[0], "down"),
+            Some(rows[1])
+        );
+        assert_eq!(
+            sidebar_navigation_target(&rows, rows[1], "up"),
+            Some(rows[0])
+        );
         assert_eq!(sidebar_navigation_target(&rows, rows[0], "up"), None);
         assert_eq!(sidebar_navigation_target(&rows, rows[1], "down"), None);
         assert_eq!(sidebar_navigation_target(&rows, rows[1], "space"), None);
@@ -2615,7 +2569,7 @@ mod tests {
         let chat_a = SidebarRow::Session(Uuid::from_u128(100));
         let chat_b = SidebarRow::Session(Uuid::from_u128(200));
         let old = [
-            SidebarRow::TopSpacer,
+            SidebarRow::Collection(SidebarCollection::Projects),
             a,
             chat_a,
             SidebarRow::GroupSpacer,
@@ -2624,7 +2578,7 @@ mod tests {
             SidebarRow::GroupSpacer,
         ];
         let new = [
-            SidebarRow::TopSpacer,
+            SidebarRow::Collection(SidebarCollection::Projects),
             b,
             chat_b,
             SidebarRow::GroupSpacer,
@@ -2641,7 +2595,11 @@ mod tests {
         assert_eq!(animation.offsets[&b], section_height);
         assert_eq!(animation.offsets[&chat_a], animation.offsets[&a]);
         assert_eq!(animation.offsets[&chat_b], animation.offsets[&b]);
-        assert!(!animation.offsets.contains_key(&SidebarRow::TopSpacer));
+        assert!(
+            !animation
+                .offsets
+                .contains_key(&SidebarRow::Collection(SidebarCollection::Projects))
+        );
         assert!(!animation.offsets.contains_key(&SidebarRow::GroupSpacer));
         assert_eq!(animation.remaining_at(now), 1.0);
         let interrupted_at = now + SIDEBAR_REORDER_DURATION / 2;
@@ -2652,7 +2610,7 @@ mod tests {
                 .unwrap();
         let old_y = sidebar_row_offsets(&old);
         let new_y = sidebar_row_offsets(&new);
-        assert_eq!(old_y[1] - px(SIDEBAR_TOOLBAR_OVERLAP), px(6.0));
+        assert_eq!(old_y[1], px(SIDEBAR_PROJECTS_TOP_PADDING));
         assert_eq!(new_y[1], old_y[1]);
         for (index, row) in old
             .iter()

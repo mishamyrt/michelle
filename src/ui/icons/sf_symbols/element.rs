@@ -54,6 +54,14 @@ impl SfIcon {
         self
     }
 
+    /// Rotate around the symbol center without changing layout or hit testing.
+    pub fn rotate(mut self, angle: gpui::Radians) -> Self {
+        self.base = self
+            .base
+            .with_transformation(gpui::Transformation::rotate(angle));
+        self
+    }
+
     pub(super) fn into_svg(mut self, inherited_color: Hsla) -> Svg {
         let (path, width, height) = font_icon(self.name, self.font_size, self.weight)
             .unwrap_or_else(|| (self.name.into(), self.font_size, self.font_size));
