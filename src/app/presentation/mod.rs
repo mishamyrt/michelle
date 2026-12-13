@@ -2,10 +2,25 @@ mod activity;
 mod project_selector;
 mod providers;
 
+use crate::model::SessionWorkspace;
+use std::borrow::Cow;
+
 pub use activity::{activity_icon, activity_noun, localized_session_title, status_color};
 pub use project_selector::ProjectNameSelector;
 pub(in crate::app) use project_selector::project_label;
 pub use providers::{provider_icon, provider_mark};
+
+/// Keep the thread subtitle and workspace picker in sync as a draft materializes.
+pub(in crate::app) fn worktree_label(workspace: &SessionWorkspace) -> Option<Cow<'_, str>> {
+    match workspace {
+        SessionWorkspace::Local => None,
+        SessionWorkspace::NewWorktree { name: None, .. } => Some(tr_cow!("workspace.new_worktree")),
+        SessionWorkspace::NewWorktree {
+            name: Some(name), ..
+        }
+        | SessionWorkspace::Worktree { branch: name, .. } => Some(Cow::Borrowed(name)),
+    }
+}
 
 /// Collapse provider- or page-supplied text into a label that cannot contain
 /// hard line breaks. GPUI's `truncate()` prevents wrapping, but explicit

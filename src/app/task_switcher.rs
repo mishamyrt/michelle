@@ -180,7 +180,7 @@ fn task_switcher_title(session: &AgentSession) -> String {
 fn task_switcher_branch(workspace: &SessionWorkspace) -> Option<&str> {
     match workspace {
         SessionWorkspace::Local => None,
-        SessionWorkspace::NewWorktree { base_branch } => base_branch.as_deref(),
+        SessionWorkspace::NewWorktree { base_branch, .. } => base_branch.as_deref(),
         SessionWorkspace::Worktree { branch, .. } => Some(branch.as_str()),
     }
     .filter(|branch| !branch.is_empty())

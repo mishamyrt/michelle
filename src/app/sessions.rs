@@ -39,6 +39,7 @@ impl Michelle {
             return;
         };
         self.branches.snapshots.invalidate(&workspace_path);
+        self.load_project_worktrees(true, cx);
         self.refresh_workspace_surfaces(cx);
         self.invalidate_composer_sources(cx);
     }

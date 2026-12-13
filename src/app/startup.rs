@@ -884,6 +884,7 @@ impl Michelle {
                     branch_picker_list_state,
                 ),
                 branches: branch_picker::model::BranchModel::new(),
+                project_worktrees: project_worktrees::ProjectWorktrees::new(),
                 project_picker_ui: project_picker::ProjectPickerUi::new(
                     project_search,
                     project_picker_list_state,
@@ -977,6 +978,7 @@ impl Michelle {
             // The autocomplete indexes prefetch alongside, so typing `/` or
             // `@` into the very first prompt already has data to draw.
             this.refresh_composer_sources(cx);
+            this.load_project_worktrees(false, cx);
             // Re-detect providers after resolving the user's login-shell
             // environment off-thread. Detection then starts model and version
             // discovery for every CLI it finds, including nvm/fnm-managed

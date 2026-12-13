@@ -936,9 +936,16 @@ fn follow_up_queue_round_trips_through_serde() {
 fn planned_worktree_base_branch_is_optional_and_round_trips() {
     let legacy: SessionWorkspace =
         serde_json::from_value(serde_json::json!({ "kind": "newWorktree" })).unwrap();
-    assert_eq!(legacy, SessionWorkspace::NewWorktree { base_branch: None });
+    assert_eq!(
+        legacy,
+        SessionWorkspace::NewWorktree {
+            base_branch: None,
+            name: None
+        }
+    );
 
     let selected = SessionWorkspace::NewWorktree {
+        name: Some("fix-scrolling".into()),
         base_branch: Some("release/next".into()),
     };
     let restored = serde_json::from_value(serde_json::to_value(&selected).unwrap()).unwrap();

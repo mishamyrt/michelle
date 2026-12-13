@@ -13,7 +13,7 @@ use crate::ui::toolbar::{ToolbarButton, toolbar_button_segment, toolbar_split_bu
 use crate::ui::{ActivationExt, IconButton, IconSize, StyledTypography, TabBar, TabItem, sf_icon};
 
 use super::background_work::{rendered_work_status_icon, work_status_icon};
-use super::presentation::project_label;
+use super::presentation::{project_label, worktree_label};
 use super::right_panel::{file_icon_for_path, reusable_surface_index};
 use super::sidebar::model::sidebar_project_is_projectless;
 use super::*;
@@ -103,7 +103,12 @@ fn toolbar_project_name(
         .iter()
         .find(|group| group.projects.contains(&project.id))
         .map(|group| group.name.as_str());
-    Some(project_label(state.project_name(project), group))
+    let mut label = project_label(state.project_name(project), group);
+    if let Some(workspace) = worktree_label(&session.workspace) {
+        label.push_str(" • ");
+        label.push_str(&workspace);
+    }
+    Some(label)
 }
 
 impl Michelle {
@@ -1653,6 +1658,44 @@ mod tests {
             None
         );
         assert_eq!(toolbar_project_name(None, &state, Some(root)), None);
+    }
+
+    #[test]
+    fn thread_subtitle_follows_the_workspace_from_draft_to_checkout() {
+        let project = Project::from_path(PathBuf::from("/dev/michelle"));
+        let mut session = AgentSession::new(project.id, ProviderKind::Codex);
+        let mut state = PersistedState::empty();
+        state.projects.push(project);
+        session.workspace = SessionWorkspace::NewWorktree {
+            name: None,
+            base_branch: Some("main".into()),
+        };
+        assert_eq!(
+            toolbar_project_name(Some(&session), &state, None),
+            Some(format!("michelle • {}", tr!("workspace.new_worktree")))
+        );
+        state.sidebar_project_groups.push(SidebarProjectGroup {
+            id: Uuid::new_v4(),
+            name: "OSS".into(),
+            projects: vec![session.project_id],
+            collapsed: false,
+        });
+        session.workspace = SessionWorkspace::NewWorktree {
+            name: Some("login".into()),
+            base_branch: Some("main".into()),
+        };
+        assert_eq!(
+            toolbar_project_name(Some(&session), &state, None).as_deref(),
+            Some("OSS • michelle • login")
+        );
+        session.workspace = SessionWorkspace::Worktree {
+            path: "/worktrees/login".into(),
+            branch: "michelle/login".into(),
+        };
+        assert_eq!(
+            toolbar_project_name(Some(&session), &state, None).as_deref(),
+            Some("OSS • michelle • michelle/login")
+        );
     }
 
     #[test]

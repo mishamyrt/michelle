@@ -1703,20 +1703,27 @@ impl Michelle {
                 .is_some_and(|session| !session.has_started() && !session.is_busy())
     }
 
+    pub(super) fn toggle_workspace_picker_action(
+        &mut self,
+        _: &crate::ToggleWorkspacePicker,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.can_configure_workspace() {
+            self.toggle_palette_options(OptionMenu::Workspace, window, cx);
+        }
+    }
+
     pub(super) fn render_workspace_footer(&mut self, cx: &mut Context<Self>) -> Div {
         let theme = Theme::current(cx);
         let can_configure_workspace = self.can_configure_workspace();
         let workspace = self
             .selected_session()
-            .map(|session| session.workspace.clone())
-            .unwrap_or_default();
-        let workspace_label = match &workspace {
-            SessionWorkspace::Local => SharedString::from(tr!("workspace.local")),
-            SessionWorkspace::NewWorktree { .. } => {
-                SharedString::from(tr!("workspace.new_worktree"))
-            }
-            SessionWorkspace::Worktree { branch, .. } => SharedString::from(branch.clone()),
-        };
+            .map(|session| &session.workspace)
+            .unwrap_or(&SessionWorkspace::Local);
+        let workspace_label = super::presentation::worktree_label(workspace)
+            .unwrap_or_else(|| tr_cow!("workspace.local"))
+            .into_owned();
         let workspace_icon = if workspace.is_local() {
             "folder.fill"
         } else {
@@ -1732,7 +1739,7 @@ impl Michelle {
             .tab_stop(can_configure_workspace)
             .selected(self.command_palette.showing_options(OptionMenu::Workspace))
             .on_activation(cx, |this, window, cx| {
-                this.toggle_palette_options(OptionMenu::Workspace, window, cx);
+                this.toggle_workspace_picker_action(&crate::ToggleWorkspacePicker, window, cx);
             })
             .max_w(px(180.0));
 

@@ -179,7 +179,7 @@ fn prepare_submission(
     review_guard: Option<michelle_client::workspace::ReviewFixGuard>,
 ) -> anyhow::Result<PreparedSubmission> {
     let workspace = match workspace {
-        SessionWorkspace::NewWorktree { base_branch } => {
+        SessionWorkspace::NewWorktree { base_branch, name } => {
             if project.is_projectless() {
                 anyhow::bail!("a projectless task cannot create a Git worktree");
             }
@@ -189,6 +189,7 @@ fn prepare_submission(
                     project_id: project.id,
                     session_id,
                     prompt: prompt.to_owned(),
+                    name,
                     base_branch,
                 },
             )? {
@@ -1302,6 +1303,30 @@ impl Michelle {
             .iter()
             .find(|project| project.id == session.project_id)?;
         Some(session.workspace.path().unwrap_or(&project.path))
+    }
+
+    fn apply_prepared_workspace(
+        &mut self,
+        session_id: Uuid,
+        workspace: SessionWorkspace,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.state.session_mut(session_id) else {
+            return;
+        };
+        if session.workspace == workspace {
+            return;
+        }
+        session.workspace = workspace;
+        let project_id = session.project_id;
+        if self.state.selected_session == Some(session_id) {
+            self.invalidate_workspace_queries(cx);
+            self.reload_clean_right_panel_file_editors(cx);
+            self.ensure_right_panel_terminals(cx);
+        } else if self.state.selected_project == Some(project_id) {
+            // A new worktree can finish while another draft is already open.
+            self.load_project_worktrees(true, cx);
+        }
     }
 
     pub(super) fn selected_workspace_path(&self) -> Option<&std::path::Path> {
@@ -2501,16 +2526,7 @@ impl Michelle {
             }
             return;
         }
-        let workspace_changed = self.state.session_mut(session_id).is_some_and(|session| {
-            let changed = session.workspace != workspace;
-            session.workspace = workspace;
-            changed
-        });
-        if workspace_changed && self.state.selected_session == Some(session_id) {
-            self.invalidate_workspace_queries(cx);
-            self.reload_clean_right_panel_file_editors(cx);
-            self.ensure_right_panel_terminals(cx);
-        }
+        self.apply_prepared_workspace(session_id, workspace, cx);
         match driver {
             Some(Ok(prepared)) => {
                 if self.sessions.runtime.runtimes.contains_key(&session_id) {
@@ -2973,16 +2989,7 @@ impl Michelle {
             return;
         }
 
-        let workspace_changed = self.state.session_mut(session_id).is_some_and(|session| {
-            let changed = session.workspace != workspace;
-            session.workspace = workspace;
-            changed
-        });
-        if selected && workspace_changed {
-            self.invalidate_workspace_queries(cx);
-            self.reload_clean_right_panel_file_editors(cx);
-            self.ensure_right_panel_terminals(cx);
-        }
+        self.apply_prepared_workspace(session_id, workspace, cx);
         let driver = match prepared_driver {
             None => self
                 .sessions

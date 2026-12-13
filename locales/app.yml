@@ -99,8 +99,6 @@ command_palette.workspace:
   en: Workspace
 command_palette.worktrees:
   en: Existing worktrees
-command_palette.loading_worktrees:
-  en: Loading worktrees…
 command_palette.worktrees_failed:
   en: Couldn’t load worktrees
 command_palette.choose_branch:
@@ -111,6 +109,8 @@ command_palette.choose_mode:
   en: Choose mode…
 command_palette.mode:
   en: Mode
+command_palette.workspace_placeholder:
+  en: Search or name a new worktree…
 command_palette.options_placeholder:
   en: Filter options…
 command_palette.no_options:
@@ -1322,6 +1322,10 @@ workspace.local:
   en: Local
 workspace.new_worktree:
   en: New worktree
+workspace.named_worktree:
+  en: 'New worktree “%{name}”'
+workspace.name_taken:
+  en: 'Name taken · Create “%{name}”'
 workspace.save_changes_first:
   en: Save changes in open files before switching workspaces
 workspace.workspace:

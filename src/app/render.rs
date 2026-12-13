@@ -323,6 +323,7 @@ impl Render for Michelle {
             .on_action(cx.listener(Self::focus_composer_action))
             .on_action(cx.listener(Self::focus_sidebar_action))
             .on_action(cx.listener(Self::focus_sidebar_projects_action))
+            .on_action(cx.listener(Self::toggle_workspace_picker_action))
             .on_action(cx.listener(Self::toggle_branch_picker_action))
             .on_action(cx.listener(Self::toggle_model_picker_action))
             .on_action(cx.listener(Self::toggle_model_traits_action))

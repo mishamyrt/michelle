@@ -104,12 +104,16 @@ pub enum WorkspaceOperation {
     },
     ListWorktrees {
         project_path: PathBuf,
+        #[serde(default)]
+        project_id: Option<Uuid>,
     },
     CreateWorktree {
         project_path: PathBuf,
         project_id: Uuid,
         session_id: Uuid,
         prompt: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
         base_branch: Option<String>,
     },
     InspectCommit {
@@ -232,6 +236,8 @@ pub enum WorkspaceResult {
     },
     Worktrees {
         entries: Vec<WorktreeEntry>,
+        #[serde(default)]
+        occupied_names: std::collections::HashSet<String>,
     },
     WorktreeCreated {
         worktree: CreatedWorktree,

@@ -3,22 +3,25 @@
 //! Existing and newly created worktrees both expose the directory corresponding
 //! to the project, even when the project is a subdirectory of its repository.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use anyhow::{Context as _, anyhow, bail};
+use michelle_protocol::git::worktree_name;
 use uuid::Uuid;
 
 const DEFAULT_SLUG: &str = "new-worktree";
-const MAX_SLUG_BYTES: usize = 48;
-const MAX_CANDIDATES: usize = 100;
 
 pub use michelle_protocol::git::{CreatedWorktree, WorktreeEntry};
 
 /// List usable alternatives to the project's own checkout. Git emits NUL
 /// fields and a second NUL between records, so spaces and newlines are literal.
-pub fn list(project_path: &Path) -> anyhow::Result<Vec<WorktreeEntry>> {
+pub fn list(
+    project_path: &Path,
+    project_id: Option<Uuid>,
+) -> anyhow::Result<(Vec<WorktreeEntry>, HashSet<String>)> {
     let project = fs::canonicalize(project_path)?;
     let root = std::process::Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
@@ -26,7 +29,7 @@ pub fn list(project_path: &Path) -> anyhow::Result<Vec<WorktreeEntry>> {
         .output()
         .context("failed to locate the project repository")?;
     if !root.status.success() {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     }
     let root = String::from_utf8(root.stdout)?;
     let repository = fs::canonicalize(root.strip_suffix('\n').unwrap_or(&root))?;
@@ -85,7 +88,44 @@ pub fn list(project_path: &Path) -> anyhow::Result<Vec<WorktreeEntry>> {
             entries.push(WorktreeEntry { path, branch });
         }
     }
-    Ok(entries)
+    let names = match project_id {
+        Some(id) => occupied_names(&repository, &worktree_root()?.join(id.to_string()))?,
+        None => HashSet::new(),
+    };
+    Ok((entries, names))
+}
+
+fn worktree_root() -> anyhow::Result<PathBuf> {
+    Ok(dirs::home_dir()
+        .ok_or_else(|| anyhow!("could not locate the home directory for ~/.michelle/worktrees"))?
+        .join(".michelle/worktrees"))
+}
+
+/// Include branches without a checkout and leftover folders untracked by Git.
+fn occupied_names(repository: &Path, directory: &Path) -> anyhow::Result<HashSet<String>> {
+    let refs = git_stdout(
+        repository,
+        &[
+            "for-each-ref",
+            "--format=%(refname:strip=3)",
+            "refs/heads/michelle/",
+        ],
+    )?;
+    let mut names: HashSet<_> = refs
+        .lines()
+        .filter_map(|name| name.split('/').next())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    match fs::read_dir(directory) {
+        Ok(entries) => {
+            for entry in entries {
+                names.insert(entry?.file_name().to_string_lossy().to_ascii_lowercase());
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(names)
 }
 
 pub fn create(
@@ -93,17 +133,16 @@ pub fn create(
     project_id: Uuid,
     session_id: Uuid,
     prompt: &str,
+    name: Option<&str>,
     base_branch: Option<&str>,
 ) -> anyhow::Result<CreatedWorktree> {
-    let root = dirs::home_dir()
-        .ok_or_else(|| anyhow!("could not locate the home directory for ~/.michelle/worktrees"))?
-        .join(".michelle/worktrees");
     create_in(
         project_path,
-        &root,
+        &worktree_root()?,
         project_id,
         session_id,
         prompt,
+        name,
         base_branch,
     )
 }
@@ -114,6 +153,7 @@ fn create_in(
     project_id: Uuid,
     session_id: Uuid,
     prompt: &str,
+    name: Option<&str>,
     requested_base: Option<&str>,
 ) -> anyhow::Result<CreatedWorktree> {
     let project_path = fs::canonicalize(project_path)
@@ -145,48 +185,16 @@ fn create_in(
         )
     })?;
 
-    let slug = worktree_slug(prompt);
-    for index in 0..MAX_CANDIDATES {
-        let name = candidate_name(&slug, index);
-        let branch = format!("michelle/{name}");
-        let path = project_worktrees.join(&name);
-        if path.exists() || local_branch_exists(&repository, &branch)? {
-            continue;
-        }
-
-        let output = std::process::Command::new("git")
-            .args(["worktree", "add", "-b"])
-            .arg(&branch)
-            .arg(&path)
-            .arg(&base_ref)
-            .current_dir(&repository)
-            .output()
-            .context("failed to execute git worktree add")?;
-        if !output.status.success() {
-            bail!("{}", command_error(&output));
-        }
-
-        let project_path = path.join(&project_relative);
-        if !project_path.is_dir() {
-            bail!(
-                "Git created the worktree, but its project directory is missing: {}",
-                project_path.display()
-            );
-        }
-        return Ok(CreatedWorktree {
-            path: project_path,
-            branch,
-        });
-    }
-
-    // A UUID fallback makes the final attempt independent of human-readable
-    // name collisions while keeping the common path and branch pleasant.
-    let fallback = format!("{slug}-{}", &session_id.simple().to_string()[..8]);
-    let branch = format!("michelle/{fallback}");
-    let path = project_worktrees.join(&fallback);
-    if path.exists() || local_branch_exists(&repository, &branch)? {
-        bail!("could not allocate a unique Git worktree name");
-    }
+    let slug = match name {
+        Some(name) => worktree_name::normalize(name).context("invalid worktree name")?,
+        None => worktree_slug(prompt),
+    };
+    // A draft can outlive the snapshot used for its suggestion.
+    let occupied = occupied_names(&repository, &project_worktrees)?;
+    let name = worktree_name::available(&slug, session_id, &occupied)
+        .context("could not allocate a unique Git worktree name")?;
+    let branch = worktree_name::branch(&name);
+    let path = project_worktrees.join(&name);
     let output = std::process::Command::new("git")
         .args(["worktree", "add", "-b"])
         .arg(&branch)
@@ -198,10 +206,14 @@ fn create_in(
     if !output.status.success() {
         bail!("{}", command_error(&output));
     }
-    Ok(CreatedWorktree {
-        path: path.join(project_relative),
-        branch,
-    })
+    let path = path.join(project_relative);
+    if !path.is_dir() {
+        bail!(
+            "Git created the worktree, but its project directory is missing: {}",
+            path.display()
+        );
+    }
+    Ok(CreatedWorktree { path, branch })
 }
 
 /// Prefer the local branch named by `origin/HEAD`, so a worktree starts from
@@ -286,14 +298,6 @@ fn command_error(output: &Output) -> String {
     }
 }
 
-fn candidate_name(slug: &str, index: usize) -> String {
-    if index == 0 {
-        slug.to_owned()
-    } else {
-        format!("{slug}-{}", index + 1)
-    }
-}
-
 fn worktree_slug(prompt: &str) -> String {
     let mut slug = prompt
         .to_ascii_lowercase()
@@ -302,7 +306,7 @@ fn worktree_slug(prompt: &str) -> String {
         .take(6)
         .collect::<Vec<_>>()
         .join("-");
-    slug.truncate(MAX_SLUG_BYTES);
+    slug.truncate(worktree_name::MAX_BYTES);
     if slug.is_empty() {
         DEFAULT_SLUG.to_owned()
     } else {
@@ -382,6 +386,7 @@ mod tests {
             Uuid::new_v4(),
             "Build a project selector",
             None,
+            None,
         )
         .unwrap();
         assert_eq!(first.branch, "michelle/build-a-project-selector");
@@ -402,6 +407,7 @@ mod tests {
             Uuid::new_v4(),
             "Build a project selector",
             None,
+            None,
         )
         .unwrap();
         assert_eq!(second.branch, "michelle/build-a-project-selector-2");
@@ -412,14 +418,36 @@ mod tests {
             project_id,
             Uuid::new_v4(),
             "Use selected base",
+            Some("Новая авторизация"),
             Some("feature"),
         )
         .unwrap();
+        assert_eq!(from_feature.branch, "michelle/novaya-avtorizatsiya");
+        assert!(
+            from_feature
+                .path
+                .ends_with("novaya-avtorizatsiya/packages/app")
+        );
         assert_eq!(
             fs::read_to_string(from_feature.path.join("README.md")).unwrap(),
             "feature\n"
         );
 
+        let directory = worktree_root.join(project_id.to_string());
+        fs::create_dir(directory.join("login")).unwrap();
+        run_git(&repository, &["branch", "michelle/login-2"]);
+        let named = create_in(
+            &project,
+            &worktree_root,
+            project_id,
+            Uuid::new_v4(),
+            "ignored",
+            Some("login"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(named.branch, "michelle/login-3");
+        assert_eq!(named.path, directory.join("login-3/packages/app"));
         fs::remove_dir_all(&root).ok();
     }
 
@@ -444,7 +472,8 @@ mod tests {
                 "initial",
             ],
         );
-        assert!(list(&project).unwrap().is_empty());
+        assert_eq!(list(&project, None).unwrap(), Default::default());
+        run_git(&local, &["branch", "michelle/not-checked-out"]);
 
         let linked = root.join("feature with spaces");
         let detached = root.join("detached");
@@ -474,11 +503,20 @@ mod tests {
         let response =
             crate::workspace::execute(crate::workspace::WorkspaceOperation::ListWorktrees {
                 project_path: project.clone(),
+                project_id: Some(Uuid::new_v4()),
             })
             .unwrap();
-        let crate::workspace::WorkspaceResult::Worktrees { entries } = response else {
+        let crate::workspace::WorkspaceResult::Worktrees {
+            entries,
+            occupied_names,
+        } = response
+        else {
             panic!("expected worktrees")
         };
+        assert_eq!(
+            occupied_names,
+            HashSet::from(["not-checked-out".to_owned()])
+        );
         assert_eq!(entries.len(), 2);
         let feature = entries
             .iter()
@@ -504,7 +542,7 @@ mod tests {
             "local"
         );
 
-        let from_linked = list(&linked_project).unwrap();
+        let (from_linked, _) = list(&linked_project, None).unwrap();
         assert!(from_linked.iter().any(
             |entry| entry.branch == "main" && entry.path == fs::canonicalize(&project).unwrap()
         ));
@@ -519,6 +557,6 @@ mod tests {
             worktree_slug("Fix Project/Worktree Picker!"),
             "fix-project-worktree-picker"
         );
-        assert!(worktree_slug(&"a".repeat(100)).len() <= MAX_SLUG_BYTES);
+        assert!(worktree_slug(&"a".repeat(100)).len() <= worktree_name::MAX_BYTES);
     }
 }

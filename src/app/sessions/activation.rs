@@ -295,6 +295,7 @@ impl Michelle {
             // retain the clean snapshot captured before its agent made edits.
             self.refresh_selected_branch_snapshot(cx);
         }
+        self.load_project_worktrees(false, cx);
         self.refresh_composer_sources(cx);
         self.reset_transcript_rows(self.transcript_row_count());
         self.save();

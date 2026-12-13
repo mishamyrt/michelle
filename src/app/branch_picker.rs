@@ -12,7 +12,7 @@ fn branch_picker_enabled(session: Option<&AgentSession>, operation_pending: bool
 fn selected_branch(workspace: &SessionWorkspace, snapshot: &BranchSnapshot) -> String {
     match workspace {
         SessionWorkspace::Local => snapshot.display_branch(),
-        SessionWorkspace::NewWorktree { base_branch } => base_branch
+        SessionWorkspace::NewWorktree { base_branch, .. } => base_branch
             .as_deref()
             .or(snapshot.default_branch.as_deref())
             .or_else(|| snapshot.display_branch()),
@@ -511,12 +511,16 @@ mod tests {
 
     #[test]
     fn planned_worktree_accepts_busy_branches_as_bases_and_never_offers_creation() {
-        let workspace = SessionWorkspace::NewWorktree { base_branch: None };
+        let workspace = SessionWorkspace::NewWorktree {
+            base_branch: None,
+            name: None,
+        };
         let rows = BranchRows::new(&snapshot(), &workspace, "");
         assert_eq!(rows.selected, "release");
         assert_eq!(rows.selectable, [0, 1, 2]);
         assert!(!rows.can_create());
         let workspace = SessionWorkspace::NewWorktree {
+            name: None,
             base_branch: Some("feature".into()),
         };
         let rows = BranchRows::new(&snapshot(), &workspace, "fea");
@@ -561,7 +565,10 @@ mod tests {
         assert!(!branch_picker_enabled(Some(&session), false));
 
         session.status = SessionStatus::Idle;
-        session.workspace = SessionWorkspace::NewWorktree { base_branch: None };
+        session.workspace = SessionWorkspace::NewWorktree {
+            base_branch: None,
+            name: None,
+        };
         assert!(branch_picker_enabled(Some(&session), false));
     }
 }

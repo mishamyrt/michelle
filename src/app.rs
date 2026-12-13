@@ -193,6 +193,7 @@ pub struct Michelle {
     model_picker_ui: model_picker::ModelPickerUi,
     branch_picker_ui: branch_picker::BranchPickerUi,
     branches: branch_picker::model::BranchModel,
+    project_worktrees: project_worktrees::ProjectWorktrees,
     project_picker_ui: project_picker::ProjectPickerUi,
     project_picker: project_picker::model::ProjectPickerModel,
     /// Owns the headless provider process for exactly as long as the desktop
@@ -237,6 +238,7 @@ mod notifications;
 use notifications::model::paused_toast_duration;
 pub(crate) mod presentation;
 mod project_picker;
+mod project_worktrees;
 mod render;
 mod right_panel;
 use right_panel::RightPanelSurface;

@@ -1,6 +1,5 @@
-//! Worktrees are discovered on the daemon host each time the workspace picker opens.
+//! The workspace picker renders the shared project snapshot, filtered by its query.
 use super::*;
-use michelle_protocol::git::WorktreeEntry;
 
 struct WorktreeRow {
     branch: SharedString,
@@ -9,9 +8,7 @@ struct WorktreeRow {
 }
 
 pub(super) struct WorktreeList {
-    generation: u64,
-    pub(super) entries: Vec<WorktreeEntry>,
-    status: Option<String>,
+    pub(super) failed: bool,
     rows: Rc<Vec<WorktreeRow>>,
     pub(super) first: usize,
     list: ListState,
@@ -21,9 +18,7 @@ pub(super) struct WorktreeList {
 impl WorktreeList {
     pub(super) fn new() -> Self {
         Self {
-            generation: 0,
-            entries: Vec::new(),
-            status: None,
+            failed: false,
             rows: Rc::default(),
             first: 0,
             list: ListState::new(0, ListAlignment::Top, px(100.0)),
@@ -31,7 +26,7 @@ impl WorktreeList {
         }
     }
 
-    /// The two fixed choices precede the filtered, virtualized worktrees.
+    /// The fixed choices precede the filtered, virtualized worktrees.
     pub(super) fn update(&mut self, results: &[CommandPaletteItem], selected: usize) {
         self.first = results.partition_point(|item| item.section == PaletteSection::Workspace);
         self.rows = Rc::new(
@@ -45,7 +40,7 @@ impl WorktreeList {
                 .collect(),
         );
         self.list
-            .reset_with_uniform_height(self.rows.len(), px(CONTENT_RESULT_ROW_HEIGHT));
+            .reset_with_uniform_height(self.rows.len(), px(RESULT_ROW_HEIGHT));
         self.reveal(selected);
     }
 
@@ -63,13 +58,13 @@ impl WorktreeList {
     }
 
     pub(super) fn height(&self, available: f32) -> f32 {
-        if self.status.is_some() {
+        if self.failed {
             RESULT_ROW_HEIGHT
         } else if self.rows.is_empty() {
             0.0
         } else {
             SECTION_HEADER_HEIGHT
-                + (self.rows.len() as f32 * CONTENT_RESULT_ROW_HEIGHT)
+                + (self.rows.len() as f32 * RESULT_ROW_HEIGHT)
                     .min((available - SECTION_HEADER_HEIGHT).max(0.0))
         }
     }
@@ -81,7 +76,7 @@ impl WorktreeList {
         cx: &Context<Michelle>,
     ) -> AnyElement {
         let theme = Theme::current(cx);
-        if let Some(status) = &self.status {
+        if self.failed {
             return div()
                 .px(px(10.0))
                 .h(px(RESULT_ROW_HEIGHT))
@@ -89,7 +84,7 @@ impl WorktreeList {
                 .items_center()
                 .text_style(TextStyle::CALL_OUT)
                 .text_color(theme.text_secondary)
-                .child(status.clone())
+                .child(tr!("command_palette.worktrees_failed"))
                 .into_any_element();
         }
         let list_height = (height - SECTION_HEADER_HEIGHT).max(0.0);
@@ -112,43 +107,16 @@ impl WorktreeList {
                                 return div().into_any_element();
                             };
                             let index = first + index;
-                            let highlighted = selected == index;
-                            let detail_color = if highlighted {
-                                theme.menu_selection.foreground
-                            } else {
-                                theme.text_tertiary
-                            };
-                            let content = div()
-                                .min_w_0()
-                                .w_full()
-                                .flex()
-                                .flex_col()
-                                .justify_center()
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_style(TextStyle::BODY)
-                                        .child(row.branch.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_ellipsis_start()
-                                        .text_style(TextStyle::CALL_OUT)
-                                        .text_color(detail_color)
-                                        .child(row.path.clone()),
-                                );
                             let hover = owner.clone();
                             let select = owner.clone();
                             let snapshot = rows.clone();
                             SearchPalette::row(
                                 ("workspace-worktree-row", index),
-                                content,
-                                highlighted,
+                                row.branch.clone(),
+                                selected == index,
                                 &theme,
                             )
                             .map(SearchPalette::clip_row)
-                            .h(px(CONTENT_RESULT_ROW_HEIGHT))
                             .checkmark_at_start()
                             .selected(row.checked)
                             .tooltip(Tooltip::text(row.path.clone()))
@@ -181,53 +149,13 @@ impl WorktreeList {
 }
 
 impl Michelle {
-    pub(super) fn load_palette_worktrees(&mut self, cx: &mut Context<Self>) {
-        let state = &mut self.command_palette.worktrees;
-        state.generation = state.generation.wrapping_add(1);
-        let generation = state.generation;
-        state.entries.clear();
-        state.status = None;
-        if !self.can_configure_workspace() {
+    pub(in crate::app) fn refresh_open_worktree_picker(&mut self, cx: &mut Context<Self>) {
+        if !self.command_palette.showing_options(OptionMenu::Workspace) {
             return;
         }
-        let Some(project) = self.selected_project() else {
-            return;
-        };
-        let project_path = project.path.clone();
-        let session_id = self.state.selected_session;
-        self.command_palette.worktrees.status = Some(tr!("command_palette.loading_worktrees"));
-        let client = michelle_client::WorkspaceClient::new(self.daemon.client());
-        cx.spawn(async move |owner, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    client.request(michelle_client::WorkspaceOperation::ListWorktrees {
-                        project_path,
-                    })
-                })
-                .await;
-            let _ = owner.update(cx, |this, cx| {
-                if this.command_palette.worktrees.generation != generation
-                    || !this.command_palette.is_open()
-                    || this.command_palette.view
-                        != CommandPaletteView::Options(OptionMenu::Workspace)
-                    || this.state.selected_session != session_id
-                {
-                    return;
-                }
-                let state = &mut this.command_palette.worktrees;
-                if let Ok(michelle_client::WorkspaceResult::Worktrees { entries }) = result {
-                    state.entries = entries;
-                    state.status = None;
-                } else {
-                    state.status = Some(tr!("command_palette.worktrees_failed"));
-                }
-                let query = this.command_palette.search.read(cx).content().to_owned();
-                let preserve = !query.is_empty() || this.command_palette.selected != 0;
-                this.refresh_command_palette_results(&query, preserve, cx);
-                cx.notify();
-            });
-        })
-        .detach();
+        let query = self.command_palette.search.read(cx).content().to_owned();
+        let preserve = !query.is_empty() || self.command_palette.selected != 0;
+        self.refresh_command_palette_results(&query, preserve, cx);
+        cx.notify();
     }
 }

@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::ProviderKind;
 
+pub mod worktree_name;
+
 pub use crate::git_path::unquote_path;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -1,7 +1,7 @@
 //! Inline session settings share the command palette's input, cursor and scroll.
 use super::*;
 use crate::app::model_picker::traits::{ModelTrait, TraitChoice};
-use michelle_protocol::git::WorktreeEntry;
+use michelle_protocol::git::{WorktreeEntry, worktree_name};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::app) enum OptionMenu {
@@ -59,17 +59,52 @@ fn mode_choices(session_id: Uuid, current: RuntimeMode) -> Vec<CommandPaletteIte
         .collect()
 }
 
+fn planned_base(current: &SessionWorkspace) -> Option<String> {
+    match current {
+        SessionWorkspace::NewWorktree { base_branch, .. } => base_branch.clone(),
+        _ => None,
+    }
+}
+
+fn named_worktree_choice(
+    session_id: Uuid,
+    current: &SessionWorkspace,
+    query: &str,
+    occupied: &std::collections::HashSet<String>,
+) -> Option<CommandPaletteItem> {
+    let slug = worktree_name::normalize(query)?;
+    let name = worktree_name::available(&slug, session_id, occupied)?;
+    let label = if name == slug {
+        tr!("workspace.named_worktree", name = &name)
+    } else {
+        tr!("workspace.name_taken", name = &name)
+    };
+    let branch = worktree_name::branch(&name);
+    let workspace = SessionWorkspace::NewWorktree {
+        base_branch: planned_base(current),
+        name: Some(name),
+    };
+    let mut item = CommandPaletteItem::command(
+        PaletteSection::Workspace,
+        label,
+        "plus",
+        Some("↵"),
+        PaletteAction::SetWorkspace(session_id, workspace),
+        "",
+        0,
+    );
+    item.detail = Some(branch);
+    Some(item)
+}
+
 fn workspace_choices(
     session_id: Uuid,
     current: &SessionWorkspace,
     entries: &[WorktreeEntry],
 ) -> Vec<CommandPaletteItem> {
-    // Re-selecting a planned worktree must preserve its selected base branch.
-    let planned = matches!(current, SessionWorkspace::NewWorktree { .. });
-    let worktree = if planned {
-        current.clone()
-    } else {
-        SessionWorkspace::NewWorktree { base_branch: None }
+    let worktree = SessionWorkspace::NewWorktree {
+        base_branch: planned_base(current),
+        name: None,
     };
     let mut choices = vec![
         choice(
@@ -84,7 +119,8 @@ fn workspace_choices(
             PaletteSection::Workspace,
             1,
             tr!("workspace.new_worktree"),
-            planned,
+            // Clearing a draft name and pressing Return keeps worktree mode.
+            matches!(current, SessionWorkspace::NewWorktree { .. }),
             PaletteAction::SetWorkspace(session_id, worktree),
             "new git worktree",
         ),
@@ -149,7 +185,7 @@ impl Michelle {
             OptionMenu::Workspace if self.can_configure_workspace() => workspace_choices(
                 session.id,
                 &session.workspace,
-                &self.command_palette.worktrees.entries,
+                &self.project_worktrees.visible.entries,
             ),
             OptionMenu::Workspace => Vec::new(),
             OptionMenu::Mode => mode_choices(session.id, session.runtime_mode),
@@ -157,17 +193,54 @@ impl Michelle {
         }
     }
 
+    /// Insert after fuzzy matching so names in any supported script always work.
+    pub(super) fn offer_named_worktree(&self, query: &str, results: &mut Vec<CommandPaletteItem>) {
+        let Some(session) = self
+            .selected_session()
+            .filter(|_| self.can_configure_workspace())
+        else {
+            return;
+        };
+        if let Some(item) = named_worktree_choice(
+            session.id,
+            &session.workspace,
+            query,
+            &self.project_worktrees.visible.occupied_names,
+        ) {
+            results.retain(|row| {
+                !matches!(
+                    row.action,
+                    PaletteAction::SetWorkspace(_, SessionWorkspace::NewWorktree { .. })
+                )
+            });
+            results.insert(0, item);
+        }
+    }
+
     pub(super) fn open_palette_options(&mut self, menu: OptionMenu, cx: &mut Context<Self>) {
         self.save_command_palette_query(cx);
         self.command_palette.view = CommandPaletteView::Options(menu);
+        let mut query = String::new();
         if menu == OptionMenu::Workspace {
-            self.load_palette_worktrees(cx);
+            self.load_project_worktrees(false, cx);
+            if let Some(SessionWorkspace::NewWorktree {
+                name: Some(name), ..
+            }) = self.selected_session().map(|session| &session.workspace)
+            {
+                query = name.clone();
+            }
         }
+        let placeholder = self.command_palette.view.placeholder();
         self.command_palette.search.update(cx, |input, cx| {
-            input.set_placeholder(tr!("command_palette.options_placeholder"), cx);
-            input.clear(cx);
+            input.set_placeholder(placeholder, cx);
+            if query.is_empty() {
+                input.clear(cx);
+            } else {
+                input.set_content(query.clone(), cx);
+                input.select_all_text(cx);
+            }
         });
-        self.refresh_command_palette_results("", false, cx);
+        self.refresh_command_palette_results(&query, false, cx);
         cx.notify();
     }
 
@@ -199,6 +272,7 @@ mod tests {
     fn workspace_options_preserve_the_planned_base_and_target_the_current_session() {
         let session = Uuid::new_v4();
         let planned = SessionWorkspace::NewWorktree {
+            name: None,
             base_branch: Some("release".into()),
         };
         let items = workspace_choices(session, &planned, &[]);
@@ -218,7 +292,52 @@ mod tests {
             local[1].action,
             PaletteAction::SetWorkspace(
                 session,
-                SessionWorkspace::NewWorktree { base_branch: None }
+                SessionWorkspace::NewWorktree {
+                    base_branch: None,
+                    name: None
+                }
+            )
+        );
+    }
+
+    #[test]
+    fn named_worktree_previews_and_edits_preserve_the_base() {
+        let session = Uuid::new_v4();
+        let draft = SessionWorkspace::NewWorktree {
+            name: Some("previous".into()),
+            base_branch: Some("release".into()),
+        };
+        let occupied = std::collections::HashSet::from(["fix-scrolling".to_owned()]);
+        let choice = named_worktree_choice(session, &draft, "Fix Scrolling", &occupied).unwrap();
+        assert_eq!(choice.detail.as_deref(), Some("michelle/fix-scrolling-2"));
+        assert!(choice.label.contains("fix-scrolling-2"));
+        assert_eq!(
+            command_palette_row_height(&choice),
+            CONTENT_RESULT_ROW_HEIGHT
+        );
+        assert_eq!(
+            choice.action,
+            PaletteAction::SetWorkspace(
+                session,
+                SessionWorkspace::NewWorktree {
+                    name: Some("fix-scrolling-2".into()),
+                    base_branch: Some("release".into()),
+                }
+            )
+        );
+        let renamed = named_worktree_choice(session, &draft, "Новая ветка", &occupied).unwrap();
+        assert_eq!(renamed.detail.as_deref(), Some("michelle/novaya-vetka"));
+        assert!(named_worktree_choice(session, &draft, "", &occupied).is_none());
+        let reset = workspace_choices(session, &draft, &[]);
+        assert_eq!(reset[1].icon, PaletteIcon::Choice(true));
+        assert_eq!(
+            reset[1].action,
+            PaletteAction::SetWorkspace(
+                session,
+                SessionWorkspace::NewWorktree {
+                    name: None,
+                    base_branch: Some("release".into()),
+                }
             )
         );
     }
@@ -268,7 +387,10 @@ mod tests {
             items[1].action,
             PaletteAction::SetWorkspace(
                 session,
-                SessionWorkspace::NewWorktree { base_branch: None }
+                SessionWorkspace::NewWorktree {
+                    base_branch: None,
+                    name: None
+                }
             )
         );
         let mut list = worktrees::WorktreeList::new();
@@ -276,13 +398,13 @@ mod tests {
         assert_eq!(list.first, 2);
         assert_eq!(
             list.height(MAX_CARD_HEIGHT),
-            SECTION_HEADER_HEIGHT + 2.0 * CONTENT_RESULT_ROW_HEIGHT
+            SECTION_HEADER_HEIGHT + 2.0 * RESULT_ROW_HEIGHT
         );
         list.update(&items[3..], 0);
         assert_eq!(list.first, 0);
         assert_eq!(
             list.height(MAX_CARD_HEIGHT),
-            SECTION_HEADER_HEIGHT + CONTENT_RESULT_ROW_HEIGHT
+            SECTION_HEADER_HEIGHT + RESULT_ROW_HEIGHT
         );
         list.update(&items[..2], 0);
         assert_eq!(list.height(MAX_CARD_HEIGHT), 0.0);

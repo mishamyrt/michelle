@@ -51,6 +51,8 @@ pub enum SessionWorkspace {
     /// ordinary project directory.
     NewWorktree {
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         base_branch: Option<String>,
     },
     /// A materialized worktree. `path` preserves a project that points at a

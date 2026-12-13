@@ -102,14 +102,22 @@ pub fn execute(operation: WorkspaceOperation) -> anyhow::Result<WorkspaceResult>
                 crate::git_branch::checkout(&cwd, &branch)?
             },
         },
-        WorkspaceOperation::ListWorktrees { project_path } => WorkspaceResult::Worktrees {
-            entries: crate::worktree::list(&project_path)?,
-        },
+        WorkspaceOperation::ListWorktrees {
+            project_path,
+            project_id,
+        } => {
+            let (entries, occupied_names) = crate::worktree::list(&project_path, project_id)?;
+            WorkspaceResult::Worktrees {
+                entries,
+                occupied_names,
+            }
+        }
         WorkspaceOperation::CreateWorktree {
             project_path,
             project_id,
             session_id,
             prompt,
+            name,
             base_branch,
         } => WorkspaceResult::WorktreeCreated {
             worktree: crate::worktree::create(
@@ -117,6 +125,7 @@ pub fn execute(operation: WorkspaceOperation) -> anyhow::Result<WorkspaceResult>
                 project_id,
                 session_id,
                 &prompt,
+                name.as_deref(),
                 base_branch.as_deref(),
             )?,
         },

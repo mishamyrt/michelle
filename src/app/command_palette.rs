@@ -248,6 +248,9 @@ impl CommandPaletteView {
         match self {
             CommandPaletteView::Commands => tr!("command_palette.placeholder"),
             CommandPaletteView::Chats => tr!("command_palette.chats_placeholder"),
+            CommandPaletteView::Options(OptionMenu::Workspace) => {
+                tr!("command_palette.workspace_placeholder")
+            }
             CommandPaletteView::Options(_) => tr!("command_palette.options_placeholder"),
             CommandPaletteView::Resume => tr!("command_palette.resume_placeholder"),
             CommandPaletteView::ResumeProviders => {
@@ -272,6 +275,13 @@ pub(super) struct CommandPaletteItem {
 }
 
 impl CommandPaletteItem {
+    fn is_named_worktree(&self) -> bool {
+        matches!(
+            self.action,
+            PaletteAction::SetWorkspace(_, SessionWorkspace::NewWorktree { name: Some(_), .. })
+        )
+    }
+
     fn command(
         section: PaletteSection,
         label: String,
@@ -407,7 +417,7 @@ fn palette_content_match_text(
 }
 
 fn command_palette_row_height(item: &CommandPaletteItem) -> f32 {
-    if item.content_match.is_some() {
+    if item.content_match.is_some() || item.is_named_worktree() {
         CONTENT_RESULT_ROW_HEIGHT
     } else {
         RESULT_ROW_HEIGHT
@@ -954,7 +964,7 @@ impl Michelle {
                 "folder",
                 Some("⌘O"),
                 PaletteAction::OpenProject,
-                "open add folder project workspace repository repo",
+                "open add folder project repository repo",
                 next(),
             ),
         ];
@@ -1019,7 +1029,7 @@ impl Michelle {
                 PaletteSection::Commands,
                 tr!("command_palette.choose_workspace"),
                 "folder.fill",
-                None,
+                Some("⌃⌘W"),
                 PaletteAction::Options(OptionMenu::Workspace),
                 "choose change workspace local worktree рабочая папка воркспейс",
                 next(),
@@ -1328,6 +1338,11 @@ impl Michelle {
             });
             candidates = scored.into_iter().map(|scored| scored.item).collect();
         }
+        if self.command_palette.view == CommandPaletteView::Options(OptionMenu::Workspace)
+            && !query.is_empty()
+        {
+            self.offer_named_worktree(query, &mut candidates);
+        }
         self.command_palette.results = candidates;
         self.command_palette.selected = selected_action
             .flatten()
@@ -1348,6 +1363,7 @@ impl Michelle {
             })
             .unwrap_or(0);
         if self.command_palette.view == CommandPaletteView::Options(OptionMenu::Workspace) {
+            self.command_palette.worktrees.failed = self.project_worktrees.visible.failed;
             self.command_palette
                 .worktrees
                 .update(&self.command_palette.results, self.command_palette.selected);
@@ -1958,10 +1974,15 @@ impl Michelle {
                 .is_some_and(|cursor| same_provider_session(cursor, &summary.cursor)),
             _ => false,
         };
-        let detail = if importing {
+        let mut detail = if importing {
             Some(tr!("command_palette.loading_selected_session"))
         } else {
             item.detail.clone()
+        };
+        let branch_preview = if item.is_named_worktree() {
+            detail.take()
+        } else {
+            None
         };
         let content_match = item.content_match.clone();
         let content = div()
@@ -1996,6 +2017,17 @@ impl Michelle {
                         )
                     }),
             )
+            .when_some(branch_preview, |column, branch| {
+                column.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_ellipsis_start()
+                        .text_style(TextStyle::CALL_OUT)
+                        .text_color(detail_color)
+                        .child(branch),
+                )
+            })
             .when_some(content_match, |column, matched| {
                 column.child(
                     div()

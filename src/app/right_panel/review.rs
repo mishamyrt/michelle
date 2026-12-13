@@ -74,7 +74,8 @@ impl Michelle {
                 let Some(entity) = weak.upgrade() else {
                     return Vec::new();
                 };
-                let Some(snapshot) = entity.read(cx).review_branch_snapshot() else {
+                let this = entity.read(cx);
+                let Some(snapshot) = this.review_branch_snapshot() else {
                     return Vec::new();
                 };
                 snapshot
@@ -86,7 +87,7 @@ impl Michelle {
                         let disabled = name == other;
                         let other = other.clone();
                         let weak = weak.clone();
-                        MenuItem::new(name.clone(), move |_, cx| {
+                        let item = MenuItem::new(name.clone(), move |_, cx| {
                             let (base, target) = if is_base {
                                 (name.clone(), other.clone())
                             } else {
@@ -100,7 +101,13 @@ impl Michelle {
                             });
                         })
                         .selected(selected)
-                        .disabled(disabled)
+                        .disabled(disabled);
+                        match this.project_worktrees.visible.path_for_branch(&entry.name) {
+                            Some(path) => item
+                                .icon("folder.fill")
+                                .tooltip(path.to_string_lossy().into_owned()),
+                            None => item,
+                        }
                     })
                     .collect()
             },

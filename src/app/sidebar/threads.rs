@@ -180,6 +180,9 @@ impl Michelle {
         self.commit_sidebar_rename(cx);
         let height_changed = self.sidebar_ui.scope.thread_height() != scope.thread_height();
         self.sidebar_ui.scope = scope;
+        if let SidebarScope::Project(SidebarGroup::Project(id)) = scope {
+            self.prefetch_sidebar_worktrees(id, cx);
+        }
         self.sidebar_model.rows_fingerprint.set(None);
         let rows = self.sidebar_thread_rows_cached();
         if height_changed {
