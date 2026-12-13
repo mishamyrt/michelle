@@ -9,6 +9,7 @@ pub enum MenuItem {
         label: SharedString,
         tooltip: Option<SharedString>,
         icon: Option<&'static str>,
+        inline_icon: bool,
         /// A full-color raster icon — a real app icon — where `icon` would
         /// draw a tinted glyph.
         image: Option<std::sync::Arc<gpui::Image>>,
@@ -48,6 +49,7 @@ impl MenuItem {
             label: label.into(),
             tooltip: None,
             icon: None,
+            inline_icon: false,
             image: None,
             selected: false,
             disabled: false,
@@ -110,6 +112,15 @@ impl MenuItem {
             *icon = Some(path);
         }
         self
+    }
+
+    /// Keep a single action's symbol out of the shared menu icon column.
+    pub fn inline_icon(self, path: &'static str) -> Self {
+        let mut item = self.icon(path);
+        if let Self::Entry { inline_icon, .. } = &mut item {
+            *inline_icon = true;
+        }
+        item
     }
 
     pub fn image(mut self, value: std::sync::Arc<gpui::Image>) -> Self {

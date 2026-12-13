@@ -75,6 +75,7 @@ version = "0.3"
 features = [
     "std",
     "block2",
+    "objc2",
 ]
 default-features = false
 
@@ -202,6 +203,7 @@ features = [
     "objc2-core-foundation",
     "std",
     "NSThread",
+    "NSPort",
     "NSNotification",
     "NSOperation",
     "NSProcessInfo",

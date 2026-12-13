@@ -8,6 +8,9 @@ use objc2_foundation::{NSObject, NSObjectProtocol, NSRunLoop, NSRunLoopCommonMod
 pub use objc2_quartz_core::CADisplayLink;
 use std::cell::{Cell, RefCell};
 
+#[cfg(target_os = "macos")]
+mod pacing;
+
 struct DisplayLinkTargetIvars {
     callback: Box<dyn Fn()>,
 }
@@ -42,8 +45,7 @@ impl DisplayLinkTarget {
     }
 }
 
-/// A main-run-loop `CADisplayLink` shared across Apple platforms (macOS 14+ and
-/// iOS/iPadOS).
+/// A `CADisplayLink` delivering frames on the main thread (macOS 14+ and iOS/iPadOS).
 ///
 /// Unlike `CAMetalDisplayLink`, `CADisplayLink` only paces frames: the renderer
 /// acquires drawables from `CAMetalLayer` and presents them immediately instead
@@ -51,6 +53,8 @@ impl DisplayLinkTarget {
 pub struct DisplayLink {
     link: Retained<CADisplayLink>,
     target: Retained<DisplayLinkTarget>,
+    #[cfg(target_os = "macos")]
+    relay: Retained<pacing::GPUIFrameRelay>,
     invalidated: Cell<bool>,
     _main_thread: MainThreadMarker,
 }
@@ -66,8 +70,7 @@ impl DisplayLink {
         Self::build(main_thread, false, create, callback)
     }
 
-    /// Creates a `CADisplayLink` registered on the main run loop in common
-    /// modes, initially paused until [`Self::set_paused`] resumes it.
+    /// Creates a `CADisplayLink` initially paused until [`Self::set_paused`] resumes it.
     pub fn new_paused(
         main_thread: MainThreadMarker,
         create: impl FnOnce(&AnyObject, Sel) -> Retained<CADisplayLink>,
@@ -83,15 +86,21 @@ impl DisplayLink {
         callback: impl Fn() + 'static,
     ) -> Self {
         let target = DisplayLinkTarget::new(main_thread, callback);
+        #[cfg(target_os = "macos")]
+        let (link, relay) = pacing::attach(&target, paused, create);
+        #[cfg(not(target_os = "macos"))]
         let link = Self::attach(&target, paused, create);
         Self {
             link,
             target,
+            #[cfg(target_os = "macos")]
+            relay,
             invalidated: Cell::new(false),
             _main_thread: main_thread,
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn attach(
         target: &DisplayLinkTarget,
         paused: bool,
@@ -112,8 +121,17 @@ impl DisplayLink {
             return;
         }
         let paused = self.is_paused();
-        self.link.invalidate();
-        self.link = Self::attach(&self.target, paused, create);
+        #[cfg(target_os = "macos")]
+        {
+            self.relay.invalidate();
+            self.link.invalidate();
+            (self.link, self.relay) = pacing::attach(&self.target, paused, create);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.link.invalidate();
+            self.link = Self::attach(&self.target, paused, create);
+        }
     }
 
     /// Starts delivering vsync ticks for the main display on iOS/iPadOS.
@@ -130,6 +148,8 @@ impl DisplayLink {
     }
 
     pub fn set_paused(&self, paused: bool) {
+        #[cfg(target_os = "macos")]
+        self.relay.set_paused(paused);
         self.link.setPaused(paused);
     }
 
@@ -139,6 +159,8 @@ impl DisplayLink {
 
     pub fn invalidate(&self) {
         if !self.invalidated.replace(true) {
+            #[cfg(target_os = "macos")]
+            self.relay.invalidate();
             self.link.invalidate();
         }
     }

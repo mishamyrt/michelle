@@ -15,3 +15,14 @@ through GPUI scene caching. Keep this quad below overlays and scrollbars.
 The build script locates GPUI through Michelle's lockfile for the target.
 Run `cargo test --locked -p michelle --lib metal_mask_fades` on a Metal device
 after updating the renderer.
+
+The macOS patch in `src/display_link/pacing.rs` registers each view's
+`CADisplayLink` on a shared timing thread. On macOS 27 with a 60 Hz primary
+monitor, AppKit can limit callbacks on its main run loop to 60 Hz even on
+the 120 Hz built-in display. The timing thread coalesces ticks and schedules
+delivery in the main run loop's common modes. This keeps frames moving while
+a native menu holds the main dispatch queue. GPUI still pauses each link
+independently. Run `cargo test --locked -p michelle --test appkit` to check
+menu tracking and link lifetime on each connected display. When updating GPUI,
+check both displays with the FPS counter enabled and verify that rendering
+settles when it is off.

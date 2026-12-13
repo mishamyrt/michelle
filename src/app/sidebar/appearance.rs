@@ -75,7 +75,6 @@ pub(super) fn appearance_item(
             this.open_sidebar_appearance(target, anchor, window, cx);
         });
     })
-    .icon("paintpalette.fill")
 }
 
 impl Michelle {

@@ -3458,6 +3458,7 @@ dependencies = [
  "chrono",
  "crossbeam-channel",
  "dirs 7.0.0",
+ "dispatch2",
  "foreign-types",
  "futures",
  "futures-lite",

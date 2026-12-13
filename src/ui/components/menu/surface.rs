@@ -312,13 +312,7 @@ where
         .on_mouse_down(
             MouseButton::Right,
             move |event: &MouseDownEvent, window, cx| {
-                if handle_for_down.show_context_menu(
-                    event.position,
-                    true,
-                    items.as_ref(),
-                    window,
-                    cx,
-                ) {
+                if handle_for_down.show_context_menu(event.position, items.as_ref(), window, cx) {
                     cx.stop_propagation();
                     window.prevent_default();
                 }

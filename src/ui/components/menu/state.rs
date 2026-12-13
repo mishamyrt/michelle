@@ -128,7 +128,6 @@ impl ContextMenuHandle {
     pub(super) fn show_context_menu(
         &self,
         position: Point<Pixels>,
-        _pointer: bool,
         builder: &MenuItems,
         window: &mut Window,
         cx: &mut App,
@@ -141,7 +140,7 @@ impl ContextMenuHandle {
 
         if super::native::show(
             &items,
-            super::native::MenuPosition::Context(position, _pointer),
+            super::native::MenuPosition::Context(position),
             window,
             cx,
         ) {
@@ -182,7 +181,7 @@ impl ContextMenuHandle {
             // A keyboard listener may still hold the entity that builds the items.
             let handle = self.clone();
             window.defer(cx, move |window, cx| {
-                handle.show_context_menu(position, false, builder.as_ref(), window, cx);
+                handle.show_context_menu(position, builder.as_ref(), window, cx);
             });
         }
     }

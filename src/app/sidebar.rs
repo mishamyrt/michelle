@@ -1342,58 +1342,61 @@ impl Michelle {
             }),
             format!("sidebar-group-menu-{group_key}"),
             &menu,
-            move |cx| {
-                weak.upgrade()
-                    .map(|michelle| {
-                        michelle.read(cx).sidebar_group_menu_items(
-                            group,
-                            weak.clone(),
-                            anchor.trigger_bounds(),
-                        )
-                    })
-                    .unwrap_or_default()
-            },
+            move |_| Self::sidebar_row_menu_items(row, weak.clone(), anchor.trigger_bounds()),
         );
         div().w_full().pb(px(SIDEBAR_ITEM_GAP)).child(header)
     }
 
-    fn sidebar_group_menu_items(
-        &self,
-        group: SidebarGroup,
-        weak: WeakEntity<Self>,
+    fn sidebar_row_menu_items(
+        row: SidebarRow,
+        owner: WeakEntity<Self>,
         bounds: Option<Bounds<Pixels>>,
     ) -> Vec<MenuItem> {
-        let new_task_weak = weak.clone();
-        let mut items = vec![
-            MenuItem::new(tr!("menu.new_task"), move |window, cx| {
-                let _ = new_task_weak.update(cx, |this, cx| {
-                    this.open_new_task_for_sidebar_group(group, window, cx);
+        let create = owner.clone();
+        let (new_item, target) = match row {
+            SidebarRow::Header(group) => {
+                let item = MenuItem::new(tr!("menu.new_task"), move |window, cx| {
+                    let _ = create.update(cx, |this, cx| {
+                        this.open_new_task_for_sidebar_group(group, window, cx);
+                    });
+                });
+                let SidebarGroup::Project(id) = group else {
+                    return vec![item.icon("square.and.pencil")];
+                };
+                (item, AppearanceTarget::Project(id))
+            }
+            SidebarRow::Collection(SidebarCollection::Group(id)) => (
+                MenuItem::new(tr!("project.new_project"), move |_, cx| {
+                    let _ = create.update(cx, |this, cx| {
+                        this.add_project_to_sidebar_group(Some(id), cx);
+                    });
+                }),
+                AppearanceTarget::Folder(id),
+            ),
+            _ => return Vec::new(),
+        };
+        let rename = owner.clone();
+        vec![
+            new_item,
+            MenuItem::new(tr!("common.rename"), move |window, cx| {
+                let _ = rename.update(cx, |this, cx| this.begin_sidebar_rename(row, window, cx));
+            }),
+            appearance_item(owner.clone(), target, bounds),
+            MenuItem::Separator,
+            MenuItem::new(tr!("common.delete"), move |window, cx| {
+                let _ = owner.update(cx, |this, cx| match target {
+                    AppearanceTarget::Folder(id) => {
+                        if this.remove_sidebar_collection(id, cx) {
+                            this.focus_sidebar_scope(window, cx);
+                        }
+                    }
+                    AppearanceTarget::Project(id) | AppearanceTarget::ProjectColor(id) => {
+                        this.open_remove_project_dialog(id, window, cx);
+                    }
                 });
             })
-            .icon("square.and.pencil"),
-        ];
-        let SidebarGroup::Project(project) = group else {
-            return items;
-        };
-        let rename = weak.clone();
-        items.push(MenuItem::new(tr!("common.rename"), move |window, cx| {
-            let _ = rename.update(cx, |this, cx| {
-                this.begin_sidebar_rename(SidebarRow::Header(group), window, cx);
-            });
-        }));
-        items.push(appearance_item(
-            weak.clone(),
-            AppearanceTarget::Project(project),
-            bounds,
-        ));
-        let remove = weak;
-        items.push(MenuItem::Separator);
-        items.push(MenuItem::new(tr!("common.remove"), move |window, cx| {
-            let _ = remove.update(cx, |this, cx| {
-                this.open_remove_project_dialog(project, window, cx);
-            });
-        }));
-        items
+            .inline_icon("trash"),
+        ]
     }
 
     fn render_sidebar_collection(
@@ -1538,35 +1541,7 @@ impl Michelle {
             div().w_full().child(header),
             format!("project-collection-menu-{collection:?}"),
             &menu,
-            move |_| {
-                let new_project = weak.clone();
-                let rename = weak.clone();
-                let remove = weak.clone();
-                vec![
-                    MenuItem::new(tr!("project.new_project"), move |_, cx| {
-                        let _ = new_project.update(cx, |this, cx| {
-                            this.add_project_to_sidebar_group(Some(id), cx);
-                        });
-                    })
-                    .icon("folder.badge.plus"),
-                    MenuItem::new(tr!("common.rename"), move |window, cx| {
-                        let _ = rename
-                            .update(cx, |this, cx| this.begin_sidebar_rename(row, window, cx));
-                    }),
-                    appearance_item(
-                        weak.clone(),
-                        AppearanceTarget::Folder(id),
-                        anchor.trigger_bounds(),
-                    ),
-                    MenuItem::new(tr!("common.remove"), move |window, cx| {
-                        let _ = remove.update(cx, |this, cx| {
-                            if this.remove_sidebar_collection(id, cx) {
-                                this.focus_sidebar_scope(window, cx);
-                            }
-                        });
-                    }),
-                ]
-            },
+            move |_| Self::sidebar_row_menu_items(row, weak.clone(), anchor.trigger_bounds()),
         )
     }
 
@@ -1891,6 +1866,37 @@ impl Michelle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_and_folder_menus_only_show_a_trash_icon_after_the_separator() {
+        let id = Uuid::from_u128(1);
+        for (row, first) in [
+            (
+                SidebarRow::Header(SidebarGroup::Project(id)),
+                tr!("menu.new_task"),
+            ),
+            (
+                SidebarRow::Collection(SidebarCollection::Group(id)),
+                tr!("project.new_project"),
+            ),
+        ] {
+            let items = Michelle::sidebar_row_menu_items(row, WeakEntity::new_invalid(), None);
+            assert_eq!(items.len(), 5);
+            for (item, expected) in
+                items
+                    .iter()
+                    .zip([first, tr!("common.rename"), tr!("sidebar.appearance")])
+            {
+                assert!(
+                    matches!(item, MenuItem::Entry { label, icon: None, image: None, .. } if label.as_ref() == expected)
+                );
+            }
+            assert!(matches!(items[3], MenuItem::Separator));
+            assert!(matches!(&items[4], MenuItem::Entry {
+                label, icon: Some("trash"), inline_icon: true, ..
+            } if label.as_ref() == tr!("common.delete")));
+        }
+    }
 
     #[test]
     fn keyboard_navigation_crosses_between_pinned_filters_and_scrolling_projects() {

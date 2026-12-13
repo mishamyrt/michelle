@@ -1,36 +1,21 @@
-use std::cell::Cell;
-
 use gpui::{App, MouseMoveEvent, Pixels, PlatformInput, Point, Window, point, px};
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
-    rc::Retained,
-    runtime::{NSObject, NSObjectProtocol},
-    sel,
+    MainThreadMarker, MainThreadOnly, msg_send, rc::Retained, runtime::NSObjectProtocol, sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSControlStateValueOn, NSEvent, NSEventType, NSImage, NSMenu, NSMenuItem, NSView,
+    NSAccessibility, NSAttributedStringAttachmentConveniences, NSControlStateValueOn, NSImage,
+    NSMenu, NSMenuItem, NSTextAttachment, NSView,
 };
-use objc2_foundation::{NSPoint, NSString};
+use objc2_foundation::{NSAttributedString, NSMutableAttributedString, NSPoint, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::{MenuAction, MenuAlign, MenuItem, state::OpenMenu};
 
-define_class!(
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[ivars = Cell<Option<usize>>]
-    struct ContextMenuTarget;
-
-    impl ContextMenuTarget {
-        #[unsafe(method(choose:))]
-        fn choose(&self, item: &NSMenuItem) {
-            self.ivars().set(usize::try_from(item.tag()).ok());
-        }
-    }
-);
+mod tracking;
+use tracking::ContextMenuTarget;
 
 pub(super) enum MenuPosition {
-    Context(Point<Pixels>, bool),
+    Context(Point<Pixels>),
     Dropdown(Point<Pixels>, MenuAlign),
 }
 
@@ -74,7 +59,6 @@ struct NativeMenu {
     actions: Vec<MenuAction>,
     view: Retained<NSView>,
     location: NSPoint,
-    event: Option<Retained<NSEvent>>,
 }
 
 impl NativeMenu {
@@ -91,27 +75,12 @@ impl NativeMenu {
         };
         // SAFETY: GPUI owns a live NSView and this runs on the main thread.
         let view = unsafe { Retained::retain(handle.ns_view.cast::<NSView>().as_ptr()) }?;
-        let native_window = view.window()?;
-        let event = matches!(position, MenuPosition::Context(_, true))
-            .then(|| NSApplication::sharedApplication(mtm).currentEvent())
-            .flatten()
-            .filter(|event| {
-                matches!(
-                    event.r#type(),
-                    NSEventType::RightMouseDown | NSEventType::LeftMouseDown
-                ) && event.windowNumber() == native_window.windowNumber()
-            });
-        // SAFETY: Initialize the target's NSObject superclass with its ivars set.
-        let target: Retained<ContextMenuTarget> = unsafe {
-            msg_send![
-                super(ContextMenuTarget::alloc(mtm).set_ivars(Cell::new(None))),
-                init
-            ]
-        };
+        view.window()?;
+        let target = ContextMenuTarget::new(mtm);
         let mut actions = Vec::new();
         let menu = build_menu(items, &target, &mut actions, cx)?;
         let point = match position {
-            MenuPosition::Context(point, _) | MenuPosition::Dropdown(point, _) => point,
+            MenuPosition::Context(point) | MenuPosition::Dropdown(point, _) => point,
         };
         let mut x = f64::from(point.x);
         let mut y = f64::from(point.y);
@@ -140,21 +109,11 @@ impl NativeMenu {
             actions,
             view,
             location,
-            event,
         })
     }
 
     fn track(&self) -> Option<MenuAction> {
-        if let Some(event) = &self.event {
-            NSMenu::popUpContextMenu_withEvent_forView(&self.menu, event, &self.view);
-        } else {
-            self.menu.popUpMenuPositioningItem_atLocation_inView(
-                None,
-                self.location,
-                Some(&self.view),
-            );
-        }
-        let index = self.target.ivars().get()?;
+        let index = self.target.track(&self.menu, self.location, &self.view)?;
         debug_assert!(index < self.actions.len());
         self.actions.get(index).cloned()
     }
@@ -198,6 +157,7 @@ fn build_menu(
                 label,
                 tooltip,
                 icon,
+                inline_icon,
                 image: None,
                 selected,
                 disabled,
@@ -215,12 +175,16 @@ fn build_menu(
                         &NSString::from_str(icon),
                         None,
                     );
-                    entry.setImage(image.as_deref());
-                    if image.is_some()
-                        && entry.respondsToSelector(sel!(setPreferredImageVisibility:))
-                    {
-                        // SAFETY: macOS 27's setter takes NSInteger; 1 is the visible preference.
-                        unsafe { msg_send![&*entry, setPreferredImageVisibility: 1_isize] }
+                    if let Some(image) = image {
+                        if *inline_icon {
+                            set_inline_icon(&entry, &image, label);
+                        } else {
+                            entry.setImage(Some(&image));
+                            if entry.respondsToSelector(sel!(setPreferredImageVisibility:)) {
+                                // SAFETY: macOS 27's setter takes NSInteger; 1 is the visible preference.
+                                unsafe { msg_send![&*entry, setPreferredImageVisibility: 1_isize] }
+                            }
+                        }
                     }
                 }
                 if *selected {
@@ -263,4 +227,18 @@ fn build_menu(
         menu.addItem(&entry);
     }
     Some(menu)
+}
+
+// NSMenuItem.image reserves space on every row, even across separators.
+fn set_inline_icon(entry: &NSMenuItem, image: &NSImage, label: &str) {
+    let attachment = NSTextAttachment::new();
+    attachment.setImage(Some(image));
+    let title = NSMutableAttributedString::from_attributed_nsstring(
+        &NSAttributedString::attributedStringWithAttachment(&attachment),
+    );
+    title.appendAttributedString(&NSAttributedString::from_nsstring(&NSString::from_str(
+        &format!("  {label}"),
+    )));
+    entry.setAttributedTitle(Some(&title));
+    entry.setAccessibilityLabel(Some(&NSString::from_str(label)));
 }

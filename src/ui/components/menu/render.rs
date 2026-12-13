@@ -189,12 +189,13 @@ impl MenuColumns {
             match item {
                 MenuItem::Entry {
                     icon,
+                    inline_icon,
                     image,
                     selected,
                     ..
                 } => {
                     columns.checks |= *selected;
-                    columns.icons |= icon.is_some() || image.is_some();
+                    columns.icons |= (icon.is_some() && !inline_icon) || image.is_some();
                 }
                 MenuItem::Custom {
                     selected,
@@ -241,6 +242,7 @@ fn render_menu_item(
             label,
             tooltip,
             icon: item_icon,
+            inline_icon,
             image,
             selected,
             disabled,
@@ -257,7 +259,7 @@ fn render_menu_item(
             .when(columns.checks, |element| {
                 element.child(check_slot(selected))
             })
-            .when(columns.icons, |element| {
+            .when(columns.icons || inline_icon, |element| {
                 element.child(
                     icon_slot()
                         .when_some(item_icon, |slot, path| {

@@ -88,6 +88,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSResponder",
   "NSRunningApplication",
   "NSSegmentedControl",
+  "NSTextAttachment",
   "NSTouch",
   "NSUserInterfaceItemIdentification",
   "NSView",
@@ -104,6 +105,7 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = ["
 objc2-foundation = { version = "0.3", default-features = false, features = [
   "std",
   "NSArray",
+  "NSAttributedString",
   "NSBundle",
   "NSData",
   "NSDateFormatter",
@@ -145,10 +147,17 @@ raw-window-handle = "0.6"
 # happens instead of coalescing into the display link's next one — a panel
 # resize drew once per mouse-move event rather than once per displayed frame.
 [dev-dependencies]
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2", "block2"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSScreen", "NSTextField", "NSText"] }
 gpui_platform_apple = { version = "=0.3.0", features = ["test-support"] }
 gpui = { version = "=0.3.0", default-features = false, features = [
   "test-support",
 ] }
+
+# AppKit tests must run on the process main thread.
+[[test]]
+name = "appkit"
+harness = false
 
 [profile.release]
 lto = "thin"
