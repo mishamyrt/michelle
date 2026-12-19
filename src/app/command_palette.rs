@@ -2067,6 +2067,25 @@ impl Michelle {
                         )),
                 )
             });
+        let status = match item.action {
+            PaletteAction::SelectTask(id) => self.sidebar_thread_session(id).and_then(|session| {
+                presentation::thread_status(
+                    session.status,
+                    self.notifications.unseen_completions.contains(&id),
+                    if highlighted {
+                        text_color
+                    } else {
+                        status_color(&theme, session.status)
+                    },
+                    if highlighted {
+                        text_color
+                    } else {
+                        theme.accent
+                    },
+                )
+            }),
+            _ => None,
+        };
         let nested = item.action.has_submenu();
         SearchPalette::row(("command-palette-row", index), content, highlighted, &theme)
             .map(SearchPalette::clip_row)
@@ -2087,21 +2106,25 @@ impl Michelle {
                 },
                 |row, mode| row.tooltip(Tooltip::text(mode.description())),
             )
-            .when(nested || item.shortcut.is_some(), |row| {
-                row.trailing(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(7.0))
-                        .text_style(TextStyle::CALL_OUT)
-                        .text_color(detail_color)
-                        .children(item.shortcut)
-                        .when(nested, |tail| {
-                            tail.child(SearchPalette::submenu_chevron().color(text_color))
-                        }),
-                )
-            })
+            .when(
+                nested || item.shortcut.is_some() || status.is_some(),
+                |row| {
+                    row.trailing(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.0))
+                            .text_style(TextStyle::CALL_OUT)
+                            .text_color(detail_color)
+                            .children(status)
+                            .children(item.shortcut)
+                            .when(nested, |tail| {
+                                tail.child(SearchPalette::submenu_chevron().color(text_color))
+                            }),
+                    )
+                },
+            )
             .on_highlight(cx.listener(move |this, _, _, cx| {
                 this.set_command_palette_selection(index, cx);
             }))

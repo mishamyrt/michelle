@@ -188,6 +188,9 @@ impl Michelle {
     }
 
     pub(super) fn refresh_chat_results(&mut self, query: &str, preserve_selection: bool) {
+        // Prime the session index even when the sidebar is hidden. Visible rows
+        // read live statuses by ID without rescanning sessions or rerunning search.
+        self.sidebar_rows_cached();
         let mut sessions = self.active_chats().collect::<Vec<_>>();
         let results = if query.is_empty() {
             sort_sidebar_sessions(&mut sessions);

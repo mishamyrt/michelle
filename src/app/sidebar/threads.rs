@@ -147,7 +147,7 @@ impl Michelle {
         self.sidebar_model.threads.borrow().rows.clone()
     }
 
-    pub(super) fn sidebar_thread_session(&self, id: Uuid) -> Option<&AgentSession> {
+    pub(in crate::app) fn sidebar_thread_session(&self, id: Uuid) -> Option<&AgentSession> {
         let index = *self
             .sidebar_model
             .threads
@@ -585,10 +585,6 @@ impl Michelle {
                     .map(|pending| pending.session_id),
                 session_id,
             );
-        let working = matches!(
-            session.status,
-            SessionStatus::Connecting | SessionStatus::Working
-        );
         let label = SharedString::from(localized_session_title(session));
         let title = div()
             .w_full()
@@ -601,40 +597,19 @@ impl Michelle {
         let michelle = cx.entity().downgrade();
         let keyboard_menu = menu.clone();
         let unseen = self.notifications.unseen_completions.contains(&session_id);
-        let status_color = status_color(&theme, session.status);
-        let status = div()
-            .id("thread-status")
-            .absolute()
-            .top_0()
-            .left(-(status_width + status_gap))
-            .w(status_width)
-            .h_full()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .when(working, |slot| {
-                slot.child(motion::spinner_slow(13.0, status_color))
-            })
-            .when(unseen && !working, |slot| {
-                slot.tooltip(Tooltip::text(tr!("sidebar.status_unseen")))
-                    .child(div().size(px(8.0)).rounded_full().bg(if selected {
-                        theme.text
-                    } else {
-                        theme.accent
-                    }))
-            })
-            .when(
-                !unseen && session.status == SessionStatus::Waiting,
-                |slot| slot.child(icon("exclamationmark.circle", 12.0, status_color)),
-            )
-            .when(
-                !unseen && session.status == SessionStatus::Background,
-                |slot| slot.child(icon("hourglass", 12.0, status_color)),
-            )
-            .when(!unseen && session.status == SessionStatus::Failed, |slot| {
-                slot.child(icon("xmark", 12.0, status_color))
-            });
+        let status = presentation::thread_status(
+            session.status,
+            unseen,
+            status_color(&theme, session.status),
+            if selected { theme.text } else { theme.accent },
+        )
+        .map(|slot| {
+            slot.absolute()
+                .top_0()
+                .left(-(status_width + status_gap))
+                .w(status_width)
+                .h_full()
+        });
         let project_name = scope.shows_project_name().then(|| {
             self.sidebar_thread_project(session.project_id)
                 .filter(|project| {
@@ -669,7 +644,7 @@ impl Michelle {
                         div()
                             .flex()
                             .relative()
-                            .child(status)
+                            .children(status)
                             .items_baseline()
                             .gap(px(5.0))
                             .line_height(px(17.0))

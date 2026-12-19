@@ -1,6 +1,7 @@
 mod activity;
 mod project_selector;
 mod providers;
+mod thread_status;
 
 use crate::model::SessionWorkspace;
 use std::borrow::Cow;
@@ -9,6 +10,7 @@ pub use activity::{activity_icon, activity_noun, localized_session_title, status
 pub use project_selector::ProjectNameSelector;
 pub(in crate::app) use project_selector::project_label;
 pub use providers::{provider_icon, provider_mark};
+pub(in crate::app) use thread_status::thread_status;
 
 /// Keep the thread subtitle and workspace picker in sync as a draft materializes.
 pub(in crate::app) fn worktree_label(workspace: &SessionWorkspace) -> Option<Cow<'_, str>> {
